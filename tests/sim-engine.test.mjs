@@ -351,8 +351,9 @@ console.log('HC-SR04 slider changed during run (no reset): pulseIn + Serial foll
     JSON.stringify(result.elementStates.sonar.customMetrics));
   check('Serial prints ~25cm before change',
     printed.some((m) => /Distance: 2[45](\.\d+)? cm/.test(m)), printed.join(' | '));
-  // User drags the slider mid-run: same session, no reset.
-  sonar.properties.sensorValue = 80;
+  // User drags the slider mid-run: React replaces the component object;
+  // same session, no reset.
+  components[1] = comp('sonar', 'hc-sr04', { sensorValue: 80 });
   printed.length = 0;
   for (let tick = 6; tick < 14; tick++) step(tick);
   check('Badge metric follows slider to 80cm without reset',

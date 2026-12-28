@@ -630,6 +630,11 @@ export class ArduinoRuntime {
   private static OPS_PER_SLICE = 60000;
 
   private host: ArduinoHost;
+  /** Point the running sketch at the latest circuit snapshot (live slider/wire changes). */
+  setHost(host: ArduinoHost): void {
+    this.host = host;
+  }
+
   constructor(source: string, host: ArduinoHost) {
     this.host = host;
     this.macros = new Map();

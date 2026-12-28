@@ -531,6 +531,9 @@ export class CircuitPhysicsEngine {
         }
       }
       if (s.runtime) {
+        // The sketch must see the current components/wires/knobs, not the
+        // snapshot from when it was first created (live slider changes).
+        s.runtime.setHost(host);
         s.runtime.advance(s.clockMs + stepMs);
         if (s.runtime.error && !s.runtimeErrorReported) {
           s.runtimeErrorReported = true;
