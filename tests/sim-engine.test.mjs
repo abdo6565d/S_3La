@@ -545,5 +545,43 @@ console.log('Battery 9V -> LM7805 -> LED; LED without resistor burns');
     JSON.stringify(burned.warnings));
 }
 
+
+/* ------------------------- ESP32 + avometer ------------------------- */
+console.log('ESP32 3.3V logic + avometer voltmeter');
+{
+  const code = 'void setup() { pinMode(2, OUTPUT); digitalWrite(2, HIGH); } void loop() { delay(100); }';
+  const components = [
+    comp('esp', 'esp32-devkit'),
+    comp('r', 'resistor-220', { resistance: '220Ω' }),
+    comp('led', 'led-5mm', { color: 'Red' }),
+    comp('avo', 'avometer-dmm', { mode: 'voltmeter' }),
+  ];
+  const wires = [
+    wire('w1', 'esp', 'd2', 'r', 'pin-a'),
+    wire('w2', 'r', 'pin-b', 'led', 'anode'),
+    wire('w3', 'led', 'cathode', 'esp', 'gnd-l'),
+    wire('w4', 'avo', 'probe-v-omega', 'esp', '3v3'),
+    wire('w5', 'avo', 'probe-com', 'esp', 'gnd-r'),
+  ];
+  resetSimulationSession();
+  let result;
+  for (let tick = 0; tick < 3; tick++) {
+    result = CircuitPhysicsEngine.solve({
+      components, wires, userCode: code, sensorKnobs: knobs,
+      simulationTick: tick, stepMs: 150,
+      avometerConfig: {
+        mode: 'voltmeter',
+        redProbe: { targetCompId: 'esp', targetPinId: '3v3', canvasX: 0, canvasY: 0, isAttached: true },
+        blackProbe: { targetCompId: 'esp', targetPinId: 'gnd-r', canvasX: 0, canvasY: 0, isAttached: true },
+      },
+    });
+  }
+  check('ESP32 pin drives LED at 3.3V logic', result.elementStates.led.isPowered);
+  check('ESP32 pin voltage ~3.3V', Math.abs(result.mcuPins['2'].voltage - 3.3) < 0.4,
+    `${result.mcuPins['2'].voltage}`);
+  check('Avometer reads ~3.3V on ESP32 rail', Math.abs(result.avometerReadout.value - 3.3) < 0.2,
+    result.avometerReadout.displayString);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

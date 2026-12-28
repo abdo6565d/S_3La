@@ -32,3 +32,39 @@ are all visible on GitHub.
 
 ## Documentation
 - [Deployment Guide](docs/deployment.md)
+
+## Circuit simulation (Custom STEAM Builder)
+
+The builder runs one consistent simulation model — code, wires, and
+components share the same state:
+
+- `src/lib/sim/mna.ts` — DC electrical solver (Modified Nodal Analysis):
+  real nets, node voltages, and branch currents. Voltage dividers,
+  pull-up/pull-down resistors, parallel branches, and short circuits
+  behave like the real circuit.
+- `src/lib/sim/arduino.ts` — Arduino sketch interpreter: `setup()` runs
+  once, `loop()` runs continuously with preserved variables and virtual
+  time, so `delay()`, `millis()`, counters, and state machines work.
+  `pinMode` (INPUT / OUTPUT / INPUT_PULLUP), `digitalRead/Write`,
+  `analogRead/Write`, `pulseIn`, `tone`, Serial, Servo, DHT, DS18B20,
+  and LCD I2C are supported.
+- `src/lib/sim/engine.ts` — component models conditioned on actual
+  wiring and power. Disconnecting a wire or removing power changes the
+  result; an unwired servo/motor/LED does not respond to code.
+
+Programming works two ways on the **same runtime**: write Arduino C++
+as text, or use the Tinkercad-style block editor (Input / Output /
+Control / Math / Variables), which generates standard Arduino C++.
+Switching modes never silently overwrites hand-written text.
+
+Run the reference tests (blink, button pull-up/pull-down, divider, LDR,
+servo, motor, ultrasonic, DHT11, LCD, relay, PIR, potentiometer,
+breadboard, short circuit, ESP32, avometer, blocks codegen):
+
+```sh
+npm test
+```
+
+Known limits: DC steady-state only (no capacitor/inductor transients),
+educational component models (not SPICE), and an Arduino C++ subset
+(no classes/templates; arrays and functions are supported).
