@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   Sliders, Code, Copy, Check, Download, Sparkles, RefreshCw,
-  Layers, Settings, Info, Trash2, Cpu, Zap, Radio, Terminal, FileCode, BookOpen, ChevronRight
+  Settings, Info, Trash2, Cpu, Zap, Radio, Terminal, FileCode, BookOpen, ChevronRight
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { 
@@ -12,6 +12,7 @@ import {
 } from '../../types/circuitWorkspace';
 import { STARTER_CODE_TEMPLATES } from './componentCatalog';
 import { InteractiveSensorControlWidget } from './InteractiveSensorControlWidget';
+import { BlockCodeEditor } from './BlockCodeEditor';
 
 interface RightSidebarProps {
   selectedComponent: PlacedComponent | null;
@@ -797,30 +798,7 @@ while True:
 
           {/* Block-based Mode View vs Text Code Editor */}
           {codeMode === 'blocks' ? (
-            <div className="flex-1 p-3 overflow-y-auto space-y-3">
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-slate-300 space-y-2">
-                <span className="font-bold text-sky-400 flex items-center gap-1.5">
-                  <Layers className="w-4 h-4" /> Block-Based Circuit Logic
-                </span>
-                <p className="text-[11px] text-slate-400">
-                  Visual logic blocks automatically synchronize with the C++ Arduino engine.
-                </p>
-                <div className="space-y-2 pt-2">
-                  <div className="bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-lg text-amber-300 text-xs">
-                    [When Arduino Starts] → Initialize Serial 9600 Baud
-                  </div>
-                  <div className="bg-sky-500/10 border border-sky-500/30 p-2.5 rounded-lg text-sky-300 text-xs">
-                    [Forever Loop] → Read HC-SR04 Distance on Trig Pin 9, Echo Pin 10
-                  </div>
-                  <div className="bg-emerald-500/10 border border-emerald-500/30 p-2.5 rounded-lg text-emerald-300 text-xs pl-6">
-                    [If Distance &lt; 15 cm] → Set Digital Pin 13 HIGH (LED ON)
-                  </div>
-                  <div className="bg-rose-500/10 border border-rose-500/30 p-2.5 rounded-lg text-rose-300 text-xs pl-6">
-                    [Else] → Set Digital Pin 13 LOW (LED OFF)
-                  </div>
-                </div>
-              </div>
-            </div>
+            <BlockCodeEditor userCode={userCode} onUpdateCode={onUpdateCode} />
           ) : (
             /* Text-based Editor with Line Numbers */
             <div className="flex-1 flex overflow-hidden relative">

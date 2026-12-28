@@ -44,6 +44,7 @@ interface InteractiveCanvasProps {
   isSimulating: boolean;
   simulationValues?: any;
   elementStates?: Record<string, any>;
+  wireStates?: Record<string, { voltage: number; currentAmps: number }>;
   avometerReadout?: any;
   onUpdateComponentProperty?: (compId: string, key: string, value: any) => void;
   canvasTheme?: 'white' | 'dark';
@@ -84,6 +85,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   isSimulating,
   simulationValues,
   elementStates,
+  wireStates,
   avometerReadout,
   onUpdateComponentProperty,
   canvasTheme = 'white',
@@ -1129,6 +1131,9 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
             const waypoints = wire.waypoints || [];
             const pathData = getWirePathData(start, end, style, gridSize, waypoints);
             const allPoints = [start, ...waypoints, end];
+            const liveWire = wireStates?.[wire.id];
+            const liveCurrentMa = liveWire ? Math.abs(liveWire.currentAmps) * 1000 : 0;
+            const hasCurrent = isSimulating && liveCurrentMa > 0.2;
 
             return (
               <g key={wire.id} className="cursor-pointer group">
@@ -1172,8 +1177,11 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   onContextMenu={(e) => handleContextMenu(e, 'wire', wire.id)}
                 />
 
-                {/* Animated electron current flow pulses during simulation */}
-                {isSimulating && (
+                {/* Animated electron current flow — only when real current flows */}
+                {hasCurrent && (
+                  <title>{`${liveWire!.voltage.toFixed(2)}V · ${liveCurrentMa >= 1000 ? (liveCurrentMa / 1000).toFixed(2) + 'A' : liveCurrentMa.toFixed(1) + 'mA'}`}</title>
+                )}
+                {hasCurrent && (
                   <>
                     {isWhite && (
                       <path

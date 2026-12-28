@@ -1,0 +1,1175 @@
+/**
+ * Arduino sketch interpreter (educational C++ subset).
+ *
+ * Parses a sketch once, then executes setup()/loop() as a generator so that
+ * delay() suspends execution at a virtual time and resumes later with all
+ * variable state preserved — like a real board, unlike regex re-execution.
+ *
+ * Supported: variables/constants, if/else, for, while, do-while, switch,
+ * functions, arrays, ternary, compound assignment, ++/--, bitwise ops,
+ * strings, and the host API injected by the simulation engine
+ * (pinMode/digitalRead/Write/analogRead/Write/pulseIn/tone/Serial/Servo/
+ * DHT/OneWire/DallasTemperature/LiquidCrystal_I2C/map/constrain/...).
+ */
+
+export interface ArduinoHost {
+  pinMode(pin: number, mode: number): void;
+  digitalWrite(pin: number, value: number): void;
+  digitalRead(pin: number): number;
+  analogWrite(pin: number, value: number): void;
+  analogRead(pin: number): number;
+  pulseIn(pin: number, value: number, timeoutUs?: number): number;
+  tone(pin: number, freq: number, durationMs?: number): void;
+  noTone(pin: number): void;
+  serialBegin(baud: number): void;
+  serialPrint(text: string, newline: boolean): void;
+  serialAvailable(): number;
+  /** Advance virtual time; returns after the delay in virtual ms. */
+  nowMs(): number;
+  /** Register a servo object bound to a pin (angle writes go through host). */
+  servoAttach(pin: number): void;
+  servoWrite(pin: number, angle: number): void;
+  servoWriteMicroseconds(pin: number, us: number): void;
+  /** Sensor library reads, conditioned on real wiring by the engine. */
+  dhtRead(pin: number, kind: 'temperature' | 'humidity'): number;
+  ds18b20Read(pin: number): number;
+  lcdInit(address: number, cols: number, rows: number): void;
+  lcdPrint(text: string): void;
+  lcdSetCursor(col: number, row: number): void;
+  lcdClear(): void;
+}
+
+export type YieldEvent =
+  | { type: 'delay'; ms: number }
+  | { type: 'budget' };
+
+export class SketchError extends Error {
+  line?: number;
+  constructor(message: string, line?: number) {
+    super(message);
+    this.line = line;
+  }
+}
+
+/* ------------------------------- Lexer ------------------------------- */
+
+interface Token {
+  kind: 'num' | 'str' | 'id' | 'punct' | 'eof';
+  value: string;
+  line: number;
+}
+
+const PUNCTS = [
+  '<<=', '>>=', '...', '++', '--', '+=', '-=', '*=', '/=', '%=', '==', '!=',
+  '<=', '>=', '&&', '||', '<<', '>>', '&=', '|=', '^=', '->', '::',
+  '+', '-', '*', '/', '%', '=', '<', '>', '!', '~', '&', '|', '^',
+  '(', ')', '{', '}', '[', ']', ';', ',', '.', '?', ':', '#',
+];
+
+function lex(source: string, macros: Map<string, string>): Token[] {
+  // Strip comments, keep line numbers
+  let src = '';
+  let i = 0;
+  while (i < source.length) {
+    if (source.startsWith('//', i)) {
+      while (i < source.length && source[i] !== '\n') { src += ' '; i++; }
+    } else if (source.startsWith('/*', i)) {
+      src += '  '; i += 2;
+      while (i < source.length && !source.startsWith('*/', i)) {
+        src += source[i] === '\n' ? '\n' : ' ';
+        i++;
+      }
+      src += '  '; i += 2;
+    } else {
+      src += source[i++];
+    }
+  }
+
+  const tokens: Token[] = [];
+  let line = 1;
+  i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '\n') { line++; i++; continue; }
+    if (/\s/.test(ch)) { i++; continue; }
+    // Preprocessor line
+    if (ch === '#') {
+      let j = i;
+      while (j < src.length && src[j] !== '\n') j++;
+      const directive = src.slice(i, j).trim();
+      const define = directive.match(/^#define\s+([A-Za-z_]\w*)\s+(.+)$/);
+      if (define) macros.set(define[1], define[2].trim());
+      i = j;
+      continue;
+    }
+    if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(src[i + 1] || ''))) {
+      let j = i;
+      if (src.startsWith('0x', i) || src.startsWith('0X', i)) {
+        j = i + 2;
+        while (j < src.length && /[0-9a-fA-F]/.test(src[j])) j++;
+      } else if (src.startsWith('0b', i)) {
+        j = i + 2;
+        while (j < src.length && /[01]/.test(src[j])) j++;
+      } else {
+        while (j < src.length && /[0-9.eE+-]/.test(src[j])) {
+          // stop +/- unless part of exponent
+          if ((src[j] === '+' || src[j] === '-') && !/[eE]/.test(src[j - 1])) break;
+          j++;
+        }
+      }
+      while (j < src.length && /[uUlLfF]/.test(src[j])) j++;
+      tokens.push({ kind: 'num', value: src.slice(i, j), line });
+      i = j;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      let j = i + 1;
+      let out = '';
+      while (j < src.length && src[j] !== quote) {
+        if (src[j] === '\\') {
+          const esc = src[j + 1];
+          out += esc === 'n' ? '\n' : esc === 't' ? '\t' : esc === 'r' ? '\r' : esc;
+          j += 2;
+        } else {
+          out += src[j++];
+        }
+      }
+      tokens.push({ kind: quote === '"' ? 'str' : 'num', value: quote === '"' ? out : String(out.charCodeAt(0) || 0), line });
+      i = j + 1;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let j = i;
+      while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++;
+      tokens.push({ kind: 'id', value: src.slice(i, j), line });
+      i = j;
+      continue;
+    }
+    const punct = PUNCTS.find((p) => src.startsWith(p, i));
+    if (punct) {
+      tokens.push({ kind: 'punct', value: punct, line });
+      i += punct.length;
+      continue;
+    }
+    throw new SketchError(`Unexpected character '${ch}'`, line);
+  }
+  tokens.push({ kind: 'eof', value: '', line });
+  return tokens;
+}
+
+/* ------------------------------- Parser ------------------------------ */
+
+type Node = any;
+
+const TYPE_WORDS = new Set([
+  'void', 'int', 'long', 'float', 'double', 'bool', 'boolean', 'char', 'byte',
+  'short', 'unsigned', 'signed', 'const', 'static', 'volatile', 'uint8_t',
+  'uint16_t', 'uint32_t', 'int8_t', 'int16_t', 'int32_t', 'size_t', 'String',
+  'word',
+]);
+
+class Parser {
+  private pos = 0;
+  private tokens: Token[];
+  constructor(tokens: Token[]) { this.tokens = tokens; }
+
+  peek(offset = 0): Token {
+    return this.tokens[Math.min(this.pos + offset, this.tokens.length - 1)];
+  }
+  next(): Token {
+    return this.tokens[this.pos++];
+  }
+  at(value: string): boolean {
+    return this.peek().value === value;
+  }
+  eat(value: string): boolean {
+    if (this.at(value)) { this.pos++; return true; }
+    return false;
+  }
+  expect(value: string): Token {
+    const t = this.next();
+    if (t.value !== value) throw new SketchError(`Expected '${value}' but found '${t.value || 'end of code'}'`, t.line);
+    return t;
+  }
+  expectId(): Token {
+    const t = this.next();
+    if (t.kind !== 'id') throw new SketchError(`Expected a name but found '${t.value}'`, t.line);
+    return t;
+  }
+
+  /** Consume a type (possibly multi-word / pointer / reference). Returns type name or null. */
+  tryParseType(): string | null {
+    const save = this.pos;
+    let type = '';
+    let saw = false;
+    while (this.peek().kind === 'id' && TYPE_WORDS.has(this.peek().value)) {
+      type += (type ? ' ' : '') + this.next().value;
+      saw = true;
+    }
+    if (!saw) { this.pos = save; return null; }
+    while (this.at('*') || this.at('&')) this.next();
+    return type;
+  }
+
+  parseProgram(): { globals: Node[]; functions: Map<string, Node> } {
+    const globals: Node[] = [];
+    const functions = new Map<string, Node>();
+    while (this.peek().kind !== 'eof') {
+      if (this.eat(';')) continue;
+      const line = this.peek().line;
+      const type = this.tryParseType();
+      if (type !== null) {
+        const nameTok = this.expectId();
+        if (this.at('(')) {
+          // function definition or prototype
+          const params = this.parseParams();
+          if (this.eat(';')) continue; // prototype
+          const body = this.parseBlock();
+          functions.set(nameTok.value, { name: nameTok.value, params, body, line });
+        } else {
+          globals.push(this.parseDeclarators(type, nameTok));
+          this.expect(';');
+        }
+      } else {
+        // Object construction: Servo myServo; DHT dht(8, DHT11); OneWire ow(2);
+        const classTok = this.expectId();
+        const nameTok = this.expectId();
+        let args: Node[] = [];
+        if (this.eat('(')) {
+          args = this.parseArgList();
+          this.expect(')');
+        }
+        this.expect(';');
+        globals.push({ kind: 'object', className: classTok.value, name: nameTok.value, args, line });
+      }
+    }
+    return { globals, functions };
+  }
+
+  parseParams(): { name: string; defaultValue?: Node }[] {
+    this.expect('(');
+    const params: { name: string; defaultValue?: Node }[] = [];
+    if (this.eat(')')) return params;
+    for (;;) {
+      if (this.at('void') && this.peek(1).value === ')') { this.next(); break; }
+      this.tryParseType();
+      // object-type parameter e.g. (Servo s) — accept a bare identifier as type
+      if (this.peek().kind === 'id' && this.peek(1).kind === 'id') this.next();
+      while (this.at('*') || this.at('&')) this.next();
+      const name = this.expectId().value;
+      if (this.eat('[')) this.expect(']');
+      let defaultValue: Node | undefined;
+      if (this.eat('=')) defaultValue = this.parseExpression();
+      params.push({ name, defaultValue });
+      if (!this.eat(',')) break;
+    }
+    this.expect(')');
+    return params;
+  }
+
+  parseDeclarators(type: string, firstName: Token): Node {
+    const decls: Node[] = [];
+    let nameTok: Token | null = firstName;
+    for (;;) {
+      if (!nameTok) nameTok = this.expectId();
+      let arraySize: Node | null = null;
+      let isArray = false;
+      if (this.eat('[')) {
+        isArray = true;
+        if (!this.at(']')) arraySize = this.parseExpression();
+        this.expect(']');
+      }
+      let init: Node | null = null;
+      if (this.eat('=')) {
+        init = this.at('{') ? this.parseInitializerList() : this.parseAssignment();
+      } else if (this.at('(')) {
+        this.next();
+        init = this.parseExpression();
+        this.expect(')');
+      } else if (this.at('{')) {
+        init = this.parseInitializerList();
+      }
+      decls.push({ name: nameTok.value, isArray, arraySize, init });
+      nameTok = null;
+      if (!this.eat(',')) break;
+      while (this.at('*') || this.at('&')) this.next();
+    }
+    return { kind: 'decl', type, decls, line: firstName.line };
+  }
+
+  parseInitializerList(): Node {
+    this.expect('{');
+    const items: Node[] = [];
+    if (!this.eat('}')) {
+      for (;;) {
+        items.push(this.at('{') ? this.parseInitializerList() : this.parseAssignment());
+        if (!this.eat(',')) break;
+        if (this.at('}')) break;
+      }
+      this.expect('}');
+    }
+    return { kind: 'arrayLit', items };
+  }
+
+  parseBlock(): Node {
+    const line = this.expect('{').line;
+    const stmts: Node[] = [];
+    while (!this.at('}')) {
+      if (this.peek().kind === 'eof') throw new SketchError("Missing closing '}'", line);
+      stmts.push(this.parseStatement());
+    }
+    this.expect('}');
+    return { kind: 'block', stmts, line };
+  }
+
+  parseStatement(): Node {
+    const t = this.peek();
+    if (this.at('{')) return this.parseBlock();
+    if (this.eat(';')) return { kind: 'empty' };
+    if (t.kind === 'id') {
+      switch (t.value) {
+        case 'if': {
+          this.next(); this.expect('(');
+          const cond = this.parseExpression(); this.expect(')');
+          const thenBranch = this.parseStatement();
+          let elseBranch = null;
+          if (this.at('else')) { this.next(); elseBranch = this.parseStatement(); }
+          return { kind: 'if', cond, thenBranch, elseBranch, line: t.line };
+        }
+        case 'while': {
+          this.next(); this.expect('(');
+          const cond = this.parseExpression(); this.expect(')');
+          return { kind: 'while', cond, body: this.parseStatement(), line: t.line };
+        }
+        case 'do': {
+          this.next();
+          const body = this.parseStatement();
+          this.expect('while'); this.expect('(');
+          const cond = this.parseExpression(); this.expect(')'); this.expect(';');
+          return { kind: 'doWhile', cond, body, line: t.line };
+        }
+        case 'for': {
+          this.next(); this.expect('(');
+          let init: Node = null;
+          if (!this.at(';')) {
+            const type = this.tryParseType();
+            if (type !== null) {
+              init = this.parseDeclarators(type, this.expectId());
+            } else {
+              init = { kind: 'exprStmt', expr: this.parseExpression() };
+            }
+          }
+          this.expect(';');
+          const cond = this.at(';') ? null : this.parseExpression();
+          this.expect(';');
+          const step = this.at(')') ? null : this.parseExpression();
+          this.expect(')');
+          return { kind: 'for', init, cond, step, body: this.parseStatement(), line: t.line };
+        }
+        case 'switch': {
+          this.next(); this.expect('(');
+          const expr = this.parseExpression(); this.expect(')'); this.expect('{');
+          const cases: { value: Node | null; stmts: Node[] }[] = [];
+          while (!this.at('}')) {
+            let value: Node | null = null;
+            if (this.at('case')) { this.next(); value = this.parseExpression(); }
+            else if (this.at('default')) { this.next(); }
+            else throw new SketchError("Expected 'case' or 'default' in switch", this.peek().line);
+            this.expect(':');
+            const stmts: Node[] = [];
+            while (!this.at('case') && !this.at('default') && !this.at('}')) {
+              stmts.push(this.parseStatement());
+            }
+            cases.push({ value, stmts });
+          }
+          this.expect('}');
+          return { kind: 'switch', expr, cases, line: t.line };
+        }
+        case 'return': {
+          this.next();
+          const expr = this.at(';') ? null : this.parseExpression();
+          this.expect(';');
+          return { kind: 'return', expr, line: t.line };
+        }
+        case 'break': this.next(); this.expect(';'); return { kind: 'break', line: t.line };
+        case 'continue': this.next(); this.expect(';'); return { kind: 'continue', line: t.line };
+      }
+      // Local declaration?
+      const save = this.pos;
+      const type = this.tryParseType();
+      if (type !== null && this.peek().kind === 'id') {
+        const decl = this.parseDeclarators(type, this.expectId());
+        this.expect(';');
+        return decl;
+      }
+      this.pos = save;
+      // Local object: Servo s; (capitalized class name followed by identifier)
+      if (/^[A-Z]/.test(t.value) && this.peek(1).kind === 'id' && [';', '('].includes(this.peek(2).value)) {
+        const classTok = this.next();
+        const nameTok = this.next();
+        let args: Node[] = [];
+        if (this.eat('(')) { args = this.parseArgList(); this.expect(')'); }
+        this.expect(';');
+        return { kind: 'object', className: classTok.value, name: nameTok.value, args, line: t.line };
+      }
+    }
+    const expr = this.parseExpression();
+    this.expect(';');
+    return { kind: 'exprStmt', expr, line: t.line };
+  }
+
+  parseArgList(): Node[] {
+    const args: Node[] = [];
+    if (this.at(')')) return args;
+    for (;;) {
+      args.push(this.parseAssignment());
+      if (!this.eat(',')) break;
+    }
+    return args;
+  }
+
+  parseExpression(): Node {
+    let expr = this.parseAssignment();
+    while (this.eat(',')) {
+      expr = { kind: 'comma', left: expr, right: this.parseAssignment() };
+    }
+    return expr;
+  }
+
+  parseAssignment(): Node {
+    const left = this.parseTernary();
+    const op = this.peek().value;
+    if (['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='].includes(op)) {
+      const line = this.next().line;
+      const value = this.parseAssignment();
+      return { kind: 'assign', op, target: left, value, line };
+    }
+    return left;
+  }
+
+  parseTernary(): Node {
+    const cond = this.parseBinary(1);
+    if (this.eat('?')) {
+      const thenExpr = this.parseExpression();
+      this.expect(':');
+      const elseExpr = this.parseTernary();
+      return { kind: 'ternary', cond, thenExpr, elseExpr };
+    }
+    return cond;
+  }
+
+  private static PRECEDENCE: Record<string, number> = {
+    '||': 1, '&&': 2, '|': 3, '^': 4, '&': 5,
+    '==': 6, '!=': 6, '<': 7, '>': 7, '<=': 7, '>=': 7,
+    '<<': 8, '>>': 8, '+': 9, '-': 9, '*': 10, '/': 10, '%': 10,
+  };
+
+  parseBinary(minPrec: number): Node {
+    let left = this.parseUnary();
+    for (;;) {
+      const op = this.peek().value;
+      const prec = Parser.PRECEDENCE[op];
+      if (prec === undefined || prec < minPrec) break;
+      const line = this.next().line;
+      const right = this.parseBinary(prec + 1);
+      left = { kind: 'binary', op, left, right, line };
+    }
+    return left;
+  }
+
+  parseUnary(): Node {
+    const t = this.peek();
+    if (['!', '~', '-', '+', '&', '*'].includes(t.value)) {
+      this.next();
+      return { kind: 'unary', op: t.value, expr: this.parseUnary(), line: t.line };
+    }
+    if (t.value === '++' || t.value === '--') {
+      this.next();
+      return { kind: 'preInc', op: t.value, target: this.parseUnary(), line: t.line };
+    }
+    // C-style cast: (int)expr
+    if (t.value === '(') {
+      const save = this.pos;
+      this.next();
+      const type = this.tryParseType();
+      if (type !== null && this.eat(')')) {
+        return { kind: 'cast', type, expr: this.parseUnary(), line: t.line };
+      }
+      this.pos = save;
+    }
+    return this.parsePostfix();
+  }
+
+  parsePostfix(): Node {
+    let expr = this.parsePrimary();
+    for (;;) {
+      if (this.at('(')) {
+        const line = this.next().line;
+        const args = this.parseArgList();
+        this.expect(')');
+        expr = { kind: 'call', callee: expr, args, line };
+      } else if (this.eat('[')) {
+        const index = this.parseExpression();
+        this.expect(']');
+        expr = { kind: 'index', target: expr, index };
+      } else if (this.eat('.') || this.eat('->')) {
+        const member = this.expectId().value;
+        expr = { kind: 'member', target: expr, member };
+      } else if (this.at('++') || this.at('--')) {
+        const op = this.next().value;
+        expr = { kind: 'postInc', op, target: expr };
+      } else {
+        break;
+      }
+    }
+    return expr;
+  }
+
+  parsePrimary(): Node {
+    const t = this.next();
+    if (t.kind === 'num') {
+      const raw = t.value.replace(/[uUlLfF]+$/, '');
+      const value = /^0[xX]/.test(raw) ? parseInt(raw, 16)
+        : /^0[bB]/.test(raw) ? parseInt(raw.slice(2), 2)
+        : parseFloat(raw);
+      return { kind: 'num', value, line: t.line };
+    }
+    if (t.kind === 'str') return { kind: 'str', value: t.value, line: t.line };
+    if (t.kind === 'id') return { kind: 'id', name: t.value, line: t.line };
+    if (t.value === '(') {
+      const expr = this.parseExpression();
+      this.expect(')');
+      return expr;
+    }
+    if (t.value === '{') {
+      this.pos--;
+      return this.parseInitializerList();
+    }
+    throw new SketchError(`Unexpected '${t.value || 'end of code'}'`, t.line);
+  }
+}
+
+/* ----------------------------- Interpreter ---------------------------- */
+
+class ReturnSignal { value: any; constructor(value: any) { this.value = value; } }
+class BreakSignal {}
+class ContinueSignal {}
+
+class Env {
+  vars = new Map<string, any>();
+  parent: Env | null;
+  constructor(parent: Env | null = null) { this.parent = parent; }
+  lookup(name: string): Env | null {
+    if (this.vars.has(name)) return this;
+    return this.parent ? this.parent.lookup(name) : null;
+  }
+  get(name: string): any {
+    const env = this.lookup(name);
+    return env ? env.vars.get(name) : undefined;
+  }
+  set(name: string, value: any): void {
+    const env = this.lookup(name);
+    (env || this).vars.set(name, value);
+  }
+  declare(name: string, value: any): void {
+    this.vars.set(name, value);
+  }
+}
+
+const BUILTIN_CONSTANTS: Record<string, number> = {
+  HIGH: 1, LOW: 0, INPUT: 0, OUTPUT: 1, INPUT_PULLUP: 2, INPUT_PULLDOWN: 3,
+  A0: 14, A1: 15, A2: 16, A3: 17, A4: 18, A5: 19, A6: 20, A7: 21,
+  LED_BUILTIN: 13, true: 1, false: 0, PI: Math.PI, HALF_PI: Math.PI / 2,
+  TWO_PI: Math.PI * 2, DEG_TO_RAD: Math.PI / 180, RAD_TO_DEG: 180 / Math.PI,
+  DHT11: 11, DHT22: 22, DHT21: 21, CHANGE: 1, FALLING: 2, RISING: 3,
+  LSBFIRST: 0, MSBFIRST: 1, DEFAULT: 1, INTERNAL: 2, EXTERNAL: 0,
+  HEX: 16, DEC: 10, OCT: 8, BIN: 2,
+};
+
+function truthy(v: any): boolean {
+  if (typeof v === 'string') return v.length > 0;
+  return Boolean(v) && v === v; // NaN is falsy here for student code safety
+}
+
+function toNumber(v: any): number {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function formatArduinoValue(v: any): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') {
+    if (Number.isNaN(v)) return 'nan';
+    if (Number.isInteger(v)) return String(v);
+    return v.toFixed(2);
+  }
+  return String(v);
+}
+
+interface LibraryObject {
+  __lib: string;
+  pin?: number;
+  args: any[];
+  attachedPin?: number;
+}
+
+export class ArduinoRuntime {
+  private functions: Map<string, Node>;
+  private globals = new Env();
+  private macros: Map<string, string>;
+  private generator: Generator<YieldEvent, void, void> | null = null;
+  private started = false;
+  /** Virtual time (ms) at which the current delay ends. */
+  wakeAtMs = 0;
+  private virtualNowMs = 0;
+  error: SketchError | null = null;
+  private ops = 0;
+  private static OPS_PER_SLICE = 60000;
+
+  private host: ArduinoHost;
+  constructor(source: string, host: ArduinoHost) {
+    this.host = host;
+    this.macros = new Map();
+    const tokens = lex(source, this.macros);
+    const program = new Parser(tokens).parseProgram();
+    this.functions = program.functions;
+    this.programGlobals = program.globals;
+  }
+
+  private programGlobals: Node[] = [];
+
+  get hasSetupAndLoop(): boolean {
+    return this.functions.has('setup') && this.functions.has('loop');
+  }
+
+  /**
+   * Run the sketch forward until virtual time `untilMs` (or an op budget is
+   * hit). Returns serial/log events are delivered through the host.
+   */
+  advance(untilMs: number): void {
+    if (this.error) return;
+    try {
+      if (!this.generator) {
+        this.generator = this.main();
+      }
+      let guard = 0;
+      while (this.wakeAtMs <= untilMs && guard++ < 10000) {
+        this.ops = 0;
+        const step = this.generator.next();
+        if (step.done) {
+          // loop() returned without delaying forever — restart loop next slice
+          this.generator = this.mainLoopOnly();
+          if (this.wakeAtMs > untilMs) break;
+          continue;
+        }
+        const event = step.value as YieldEvent;
+        if (event.type === 'delay') {
+          this.virtualNowMs = Math.max(this.virtualNowMs, this.wakeAtMs, this.host.nowMs());
+          this.wakeAtMs = this.virtualNowMs + event.ms;
+          this.virtualNowMs = this.wakeAtMs;
+          // host clock is driven by the engine; engine sets nowMs() to the
+          // wake time before calling advance again. If the delay ends within
+          // this slice, keep running.
+          if (this.wakeAtMs > untilMs) break;
+        } else if (event.type === 'budget') {
+          break; // resume next slice; prevents freezing on tight loops
+        }
+      }
+    } catch (e) {
+      if (e instanceof SketchError) this.error = e;
+      else this.error = new SketchError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  private *main(): Generator<YieldEvent, void, void> {
+    for (const g of this.programGlobals) yield* this.execStatement(g, this.globals);
+    const setup = this.functions.get('setup');
+    if (setup) yield* this.callFunction(setup, []);
+    this.started = true;
+    yield* this.mainLoopOnly();
+  }
+
+  private *mainLoopOnly(): Generator<YieldEvent, void, void> {
+    const loop = this.functions.get('loop');
+    if (!loop) return;
+    for (;;) {
+      yield* this.callFunction(loop, []);
+      // A loop() with no delay would spin forever inside one slice; the op
+      // budget in tick() yields control back to the engine periodically.
+      if (++this.ops > ArduinoRuntime.OPS_PER_SLICE) {
+        this.ops = 0;
+        yield { type: 'budget' };
+      }
+    }
+  }
+
+  private *tick(): Generator<YieldEvent, void, void> {
+    if (++this.ops > ArduinoRuntime.OPS_PER_SLICE) {
+      this.ops = 0;
+      yield { type: 'budget' };
+    }
+  }
+
+  private *callFunction(fn: Node, args: any[]): Generator<YieldEvent, any, void> {
+    const env = new Env(this.globals);
+    fn.params.forEach((p: any, idx: number) => {
+      env.declare(p.name, idx < args.length ? args[idx] : 0);
+    });
+    try {
+      yield* this.execBlock(fn.body, env);
+    } catch (e) {
+      if (e instanceof ReturnSignal) return e.value;
+      throw e;
+    }
+    return 0;
+  }
+
+  private *execBlock(block: Node, env: Env): Generator<YieldEvent, void, void> {
+    const scope = new Env(env);
+    for (const stmt of block.stmts) yield* this.execStatement(stmt, scope);
+  }
+
+  private *execStatement(node: Node, env: Env): Generator<YieldEvent, void, void> {
+    yield* this.tick();
+    switch (node.kind) {
+      case 'empty': return;
+      case 'block': yield* this.execBlock(node, env); return;
+      case 'decl': {
+        for (const d of node.decls) {
+          let value: any = 0;
+          if (d.init) value = yield* this.evalExpr(d.init, env);
+          else if (d.isArray) {
+            const size = d.arraySize ? toNumber(yield* this.evalExpr(d.arraySize, env)) : 0;
+            value = new Array(Math.max(0, size)).fill(0);
+          }
+          if (d.isArray && !Array.isArray(value)) value = [value];
+          env.declare(d.name, value);
+        }
+        return;
+      }
+      case 'object': {
+        const args: any[] = [];
+        for (const a of node.args) args.push(yield* this.evalExpr(a, env));
+        const obj: LibraryObject = { __lib: node.className, args, pin: args.length ? toNumber(args[0]) : undefined };
+        env.declare(node.name, obj);
+        if (node.className === 'LiquidCrystal_I2C') {
+          this.host.lcdInit(toNumber(args[0] ?? 0x27), toNumber(args[1] ?? 16), toNumber(args[2] ?? 2));
+        }
+        return;
+      }
+      case 'exprStmt': yield* this.evalExpr(node.expr, env); return;
+      case 'if': {
+        const cond = yield* this.evalExpr(node.cond, env);
+        if (truthy(cond)) yield* this.execStatement(node.thenBranch, env);
+        else if (node.elseBranch) yield* this.execStatement(node.elseBranch, env);
+        return;
+      }
+      case 'while': {
+        while (truthy(yield* this.evalExpr(node.cond, env))) {
+          yield* this.tick();
+          try { yield* this.execStatement(node.body, env); }
+          catch (e) {
+            if (e instanceof BreakSignal) break;
+            if (e instanceof ContinueSignal) continue;
+            throw e;
+          }
+        }
+        return;
+      }
+      case 'doWhile': {
+        for (;;) {
+          yield* this.tick();
+          try { yield* this.execStatement(node.body, env); }
+          catch (e) {
+            if (e instanceof BreakSignal) break;
+            if (!(e instanceof ContinueSignal)) throw e;
+          }
+          if (!truthy(yield* this.evalExpr(node.cond, env))) break;
+        }
+        return;
+      }
+      case 'for': {
+        const scope = new Env(env);
+        if (node.init) yield* this.execStatement(node.init, scope);
+        for (;;) {
+          yield* this.tick();
+          if (node.cond && !truthy(yield* this.evalExpr(node.cond, scope))) break;
+          try { yield* this.execStatement(node.body, scope); }
+          catch (e) {
+            if (e instanceof BreakSignal) break;
+            if (!(e instanceof ContinueSignal)) throw e;
+          }
+          if (node.step) yield* this.evalExpr(node.step, scope);
+        }
+        return;
+      }
+      case 'switch': {
+        const value = yield* this.evalExpr(node.expr, env);
+        let start = node.cases.findIndex((c: Node) => c.value === null);
+        for (let idx = 0; idx < node.cases.length; idx++) {
+          const c = node.cases[idx];
+          if (c.value !== null && (yield* this.evalExpr(c.value, env)) === value) { start = idx; break; }
+        }
+        if (start < 0) return;
+        try {
+          for (let idx = start; idx < node.cases.length; idx++) {
+            for (const stmt of node.cases[idx].stmts) yield* this.execStatement(stmt, env);
+          }
+        } catch (e) {
+          if (!(e instanceof BreakSignal)) throw e;
+        }
+        return;
+      }
+      case 'return': {
+        const value = node.expr ? yield* this.evalExpr(node.expr, env) : 0;
+        throw new ReturnSignal(value);
+      }
+      case 'break': throw new BreakSignal();
+      case 'continue': throw new ContinueSignal();
+      default:
+        throw new SketchError(`Unsupported statement '${node.kind}'`, node.line);
+    }
+  }
+
+  private resolveName(name: string, env: Env): any {
+    const value = env.get(name);
+    if (value !== undefined) return value;
+    if (name in BUILTIN_CONSTANTS) return BUILTIN_CONSTANTS[name];
+    if (this.macros.has(name)) {
+      const raw = this.macros.get(name)!;
+      const num = Number(raw);
+      if (Number.isFinite(num)) return num;
+      const inner = env.get(raw);
+      if (inner !== undefined) return inner;
+      if (raw in BUILTIN_CONSTANTS) return BUILTIN_CONSTANTS[raw];
+      return raw.replace(/^"|"$/g, '');
+    }
+    throw new SketchError(`'${name}' was not declared in this scope`);
+  }
+
+  private *evalExpr(node: Node, env: Env): Generator<YieldEvent, any, void> {
+    switch (node.kind) {
+      case 'num': return node.value;
+      case 'str': return node.value;
+      case 'id': return this.resolveName(node.name, env);
+      case 'arrayLit': {
+        const out: any[] = [];
+        for (const item of node.items) out.push(yield* this.evalExpr(item, env));
+        return out;
+      }
+      case 'comma':
+        yield* this.evalExpr(node.left, env);
+        return yield* this.evalExpr(node.right, env);
+      case 'ternary':
+        return truthy(yield* this.evalExpr(node.cond, env))
+          ? yield* this.evalExpr(node.thenExpr, env)
+          : yield* this.evalExpr(node.elseExpr, env);
+      case 'cast': {
+        const v = yield* this.evalExpr(node.expr, env);
+        if (/float|double/.test(node.type)) return toNumber(v);
+        if (/char|byte|uint8/.test(node.type)) return Math.trunc(toNumber(v)) & 0xff;
+        if (/bool/.test(node.type)) return truthy(v) ? 1 : 0;
+        return Math.trunc(toNumber(v));
+      }
+      case 'unary': {
+        const v = yield* this.evalExpr(node.expr, env);
+        switch (node.op) {
+          case '!': return truthy(v) ? 0 : 1;
+          case '~': return ~Math.trunc(toNumber(v));
+          case '-': return -toNumber(v);
+          case '+': return toNumber(v);
+          case '&': return v; // address-of: library objects pass by reference here
+          case '*': return v; // dereference
+        }
+        return 0;
+      }
+      case 'binary': return yield* this.evalBinary(node, env);
+      case 'assign': {
+        let value = yield* this.evalExpr(node.value, env);
+        if (node.op !== '=') {
+          const current = yield* this.evalExpr(node.target, env);
+          value = this.applyBinary(node.op.slice(0, -1), current, value);
+        }
+        yield* this.assignTo(node.target, value, env);
+        return value;
+      }
+      case 'preInc': {
+        const current = toNumber(yield* this.evalExpr(node.target, env));
+        const value = current + (node.op === '++' ? 1 : -1);
+        yield* this.assignTo(node.target, value, env);
+        return value;
+      }
+      case 'postInc': {
+        const current = toNumber(yield* this.evalExpr(node.target, env));
+        yield* this.assignTo(node.target, current + (node.op === '++' ? 1 : -1), env);
+        return current;
+      }
+      case 'index': {
+        const target = yield* this.evalExpr(node.target, env);
+        const index = Math.trunc(toNumber(yield* this.evalExpr(node.index, env)));
+        if (Array.isArray(target)) return target[index] ?? 0;
+        if (typeof target === 'string') return target.charCodeAt(index) || 0;
+        return 0;
+      }
+      case 'member': {
+        // Member access without call (rare in sketches) — return object marker
+        const target = yield* this.evalExpr(node.target, env);
+        if (target && typeof target === 'object' && node.member in target) return target[node.member];
+        return 0;
+      }
+      case 'call': return yield* this.evalCall(node, env);
+      default:
+        throw new SketchError(`Unsupported expression '${node.kind}'`, node.line);
+    }
+  }
+
+  private *assignTo(target: Node, value: any, env: Env): Generator<YieldEvent, void, void> {
+    if (target.kind === 'id') {
+      if (env.lookup(target.name)) env.set(target.name, value);
+      else env.declare(target.name, value);
+      return;
+    }
+    if (target.kind === 'index') {
+      const arr = yield* this.evalExpr(target.target, env);
+      const index = Math.trunc(toNumber(yield* this.evalExpr(target.index, env)));
+      if (Array.isArray(arr)) arr[index] = value;
+      return;
+    }
+    throw new SketchError('Invalid assignment target', target.line);
+  }
+
+  private applyBinary(op: string, a: any, b: any): any {
+    switch (op) {
+      case '+':
+        if (typeof a === 'string' || typeof b === 'string') {
+          return formatArduinoValue(a) + formatArduinoValue(b);
+        }
+        return toNumber(a) + toNumber(b);
+      case '-': return toNumber(a) - toNumber(b);
+      case '*': return toNumber(a) * toNumber(b);
+      case '/': {
+        const divisor = toNumber(b);
+        if (divisor === 0) return 0;
+        const result = toNumber(a) / divisor;
+        // Arduino integer division when both sides are integers
+        return Number.isInteger(a) && Number.isInteger(b) ? Math.trunc(result) : result;
+      }
+      case '%': {
+        const divisor = Math.trunc(toNumber(b));
+        return divisor === 0 ? 0 : Math.trunc(toNumber(a)) % divisor;
+      }
+      case '==': return a === b || toNumber(a) === toNumber(b) ? 1 : 0;
+      case '!=': return a !== b && toNumber(a) !== toNumber(b) ? 1 : 0;
+      case '<': return toNumber(a) < toNumber(b) ? 1 : 0;
+      case '>': return toNumber(a) > toNumber(b) ? 1 : 0;
+      case '<=': return toNumber(a) <= toNumber(b) ? 1 : 0;
+      case '>=': return toNumber(a) >= toNumber(b) ? 1 : 0;
+      case '<<': return Math.trunc(toNumber(a)) << Math.trunc(toNumber(b));
+      case '>>': return Math.trunc(toNumber(a)) >> Math.trunc(toNumber(b));
+      case '&': return Math.trunc(toNumber(a)) & Math.trunc(toNumber(b));
+      case '|': return Math.trunc(toNumber(a)) | Math.trunc(toNumber(b));
+      case '^': return Math.trunc(toNumber(a)) ^ Math.trunc(toNumber(b));
+      default: return 0;
+    }
+  }
+
+  private *evalBinary(node: Node, env: Env): Generator<YieldEvent, any, void> {
+    if (node.op === '&&') {
+      const left = yield* this.evalExpr(node.left, env);
+      if (!truthy(left)) return 0;
+      return truthy(yield* this.evalExpr(node.right, env)) ? 1 : 0;
+    }
+    if (node.op === '||') {
+      const left = yield* this.evalExpr(node.left, env);
+      if (truthy(left)) return 1;
+      return truthy(yield* this.evalExpr(node.right, env)) ? 1 : 0;
+    }
+    const a = yield* this.evalExpr(node.left, env);
+    const b = yield* this.evalExpr(node.right, env);
+    return this.applyBinary(node.op, a, b);
+  }
+
+  private *evalCall(node: Node, env: Env): Generator<YieldEvent, any, void> {
+    const callee = node.callee;
+    const args: any[] = [];
+    for (const a of node.args) args.push(yield* this.evalExpr(a, env));
+    const num = (idx: number, fallback = 0) => (idx < args.length ? toNumber(args[idx]) : fallback);
+
+    // Method calls: Serial.println, servo.write, dht.readTemperature, lcd.print
+    if (callee.kind === 'member') {
+      const method = callee.member as string;
+      if (callee.target.kind === 'id' && callee.target.name === 'Serial') {
+        return this.serialCall(method, args);
+      }
+      const target = (yield* this.evalExpr(callee.target, env)) as LibraryObject | string | any[];
+      return this.libraryCall(target, method, args, node.line);
+    }
+
+    if (callee.kind !== 'id') throw new SketchError('Unsupported function call', node.line);
+    const name = callee.name as string;
+
+    switch (name) {
+      case 'pinMode': this.host.pinMode(Math.trunc(num(0)), Math.trunc(num(1))); return 0;
+      case 'digitalWrite': this.host.digitalWrite(Math.trunc(num(0)), num(1) ? 1 : 0); return 0;
+      case 'digitalRead': return this.host.digitalRead(Math.trunc(num(0)));
+      case 'analogWrite': this.host.analogWrite(Math.trunc(num(0)), Math.trunc(num(1))); return 0;
+      case 'analogRead': return this.host.analogRead(Math.trunc(num(0)));
+      case 'analogReference': return 0;
+      case 'pulseIn': return this.host.pulseIn(Math.trunc(num(0)), num(1) ? 1 : 0, args.length > 2 ? num(2) : undefined);
+      case 'pulseInLong': return this.host.pulseIn(Math.trunc(num(0)), num(1) ? 1 : 0, args.length > 2 ? num(2) : undefined);
+      case 'tone': this.host.tone(Math.trunc(num(0)), num(1), args.length > 2 ? num(2) : undefined); return 0;
+      case 'noTone': this.host.noTone(Math.trunc(num(0))); return 0;
+      case 'delay': yield { type: 'delay', ms: Math.max(0, num(0)) }; return 0;
+      case 'delayMicroseconds': yield { type: 'delay', ms: Math.max(0, num(0)) / 1000 }; return 0;
+      case 'millis': return Math.floor(Math.max(this.host.nowMs(), this.virtualNowMs));
+      case 'micros': return Math.floor(Math.max(this.host.nowMs(), this.virtualNowMs) * 1000);
+      case 'map': {
+        const [x, inMin, inMax, outMin, outMax] = [num(0), num(1), num(2), num(3), num(4)];
+        if (inMax === inMin) return outMin;
+        return Math.trunc((x - inMin) * (outMax - outMin) / (inMax - inMin) + outMin);
+      }
+      case 'constrain': return Math.min(num(2), Math.max(num(1), num(0)));
+      case 'min': return Math.min(num(0), num(1));
+      case 'max': return Math.max(num(0), num(1));
+      case 'abs': return Math.abs(num(0));
+      case 'sqrt': return Math.sqrt(num(0));
+      case 'pow': return Math.pow(num(0), num(1));
+      case 'sq': return num(0) * num(0);
+      case 'sin': return Math.sin(num(0));
+      case 'cos': return Math.cos(num(0));
+      case 'tan': return Math.tan(num(0));
+      case 'floor': return Math.floor(num(0));
+      case 'ceil': return Math.ceil(num(0));
+      case 'round': return Math.round(num(0));
+      case 'random': {
+        if (args.length === 1) return Math.floor(Math.random() * num(0));
+        return Math.floor(num(0) + Math.random() * (num(1) - num(0)));
+      }
+      case 'randomSeed': return 0;
+      case 'isnan': return Number.isNaN(toNumber(args[0])) || args[0] === null ? 1 : 0;
+      case 'bitRead': return (Math.trunc(num(0)) >> Math.trunc(num(1))) & 1;
+      case 'bit': return 1 << Math.trunc(num(0));
+      case 'lowByte': return Math.trunc(num(0)) & 0xff;
+      case 'highByte': return (Math.trunc(num(0)) >> 8) & 0xff;
+      case 'attachInterrupt': case 'detachInterrupt': return 0;
+      case 'interrupts': case 'noInterrupts': return 0;
+      case 'shiftOut': case 'shiftIn': return 0;
+      case 'String': return formatArduinoValue(args[0]);
+      case 'int': case 'long': case 'byte': case 'char': return Math.trunc(num(0));
+      case 'float': case 'double': return num(0);
+    }
+
+    const fn = this.functions.get(name);
+    if (fn) return yield* this.callFunction(fn, args);
+    throw new SketchError(`'${name}' was not declared in this scope`, node.line);
+  }
+
+  private serialCall(method: string, args: any[]): any {
+    switch (method) {
+      case 'begin': this.host.serialBegin(toNumber(args[0] ?? 9600)); return 0;
+      case 'print': this.host.serialPrint(this.formatSerialArg(args), false); return 0;
+      case 'println': this.host.serialPrint(this.formatSerialArg(args), true); return 0;
+      case 'write': this.host.serialPrint(String.fromCharCode(toNumber(args[0])), false); return 0;
+      case 'available': return this.host.serialAvailable();
+      case 'read': return -1;
+      case 'flush': return 0;
+      default: return 0;
+    }
+  }
+
+  private formatSerialArg(args: any[]): string {
+    if (args.length === 0) return '';
+    const value = args[0];
+    if (typeof value === 'number' && args.length > 1) {
+      const baseOrDecimals = toNumber(args[1]);
+      if (baseOrDecimals === 16) return Math.trunc(value).toString(16).toUpperCase();
+      if (baseOrDecimals === 2) return Math.trunc(value).toString(2);
+      if (baseOrDecimals === 8) return Math.trunc(value).toString(8);
+      if (baseOrDecimals >= 0 && baseOrDecimals <= 6 && !Number.isInteger(value)) {
+        return value.toFixed(baseOrDecimals);
+      }
+    }
+    return formatArduinoValue(value);
+  }
+
+  private libraryCall(target: any, method: string, args: any[], line?: number): any {
+    const num = (idx: number, fallback = 0) => (idx < args.length ? toNumber(args[idx]) : fallback);
+    if (typeof target === 'string') {
+      switch (method) {
+        case 'length': return target.length;
+        case 'toInt': return parseInt(target, 10) || 0;
+        case 'toFloat': return parseFloat(target) || 0;
+        case 'charAt': return target.charCodeAt(Math.trunc(num(0))) || 0;
+        default: return 0;
+      }
+    }
+    const obj = target as LibraryObject;
+    if (!obj || typeof obj !== 'object' || !('__lib' in obj)) {
+      throw new SketchError(`Cannot call .${method}() on this value`, line);
+    }
+    switch (obj.__lib) {
+      case 'Servo': {
+        if (method === 'attach') {
+          obj.attachedPin = Math.trunc(num(0));
+          this.host.servoAttach(obj.attachedPin);
+          return 1;
+        }
+        if (method === 'write' && obj.attachedPin !== undefined) {
+          this.host.servoWrite(obj.attachedPin, num(0));
+          return 0;
+        }
+        if (method === 'writeMicroseconds' && obj.attachedPin !== undefined) {
+          this.host.servoWriteMicroseconds(obj.attachedPin, num(0));
+          return 0;
+        }
+        if (method === 'detach') { obj.attachedPin = undefined; return 0; }
+        if (method === 'attached') return obj.attachedPin !== undefined ? 1 : 0;
+        return 0;
+      }
+      case 'DHT': {
+        if (method === 'begin') return 0;
+        if (method === 'readTemperature') return this.host.dhtRead(obj.pin ?? 0, 'temperature');
+        if (method === 'readHumidity') return this.host.dhtRead(obj.pin ?? 0, 'humidity');
+        if (method === 'computeHeatIndex') return num(0);
+        return 0;
+      }
+      case 'OneWire': {
+        return 0;
+      }
+      case 'DallasTemperature': {
+        // The OneWire bus pin comes from the OneWire object passed in; the
+        // engine resolves it through the stored constructor argument.
+        const busPin = obj.args.length && typeof obj.args[0] === 'object'
+          ? toNumber((obj.args[0] as LibraryObject).pin ?? 0)
+          : 0;
+        if (method === 'begin' || method === 'requestTemperatures') return 0;
+        if (method === 'getTempCByIndex' || method === 'getTempC') return this.host.ds18b20Read(busPin);
+        if (method === 'getTempFByIndex') return this.host.ds18b20Read(busPin) * 9 / 5 + 32;
+        return 0;
+      }
+      case 'LiquidCrystal_I2C':
+      case 'LiquidCrystal': {
+        if (method === 'init' || method === 'begin') {
+          if (args.length >= 2) this.host.lcdInit(0x27, Math.trunc(num(0)), Math.trunc(num(1)));
+          return 0;
+        }
+        if (method === 'backlight' || method === 'noBacklight' || method === 'display' || method === 'noDisplay') return 0;
+        if (method === 'clear') { this.host.lcdClear(); return 0; }
+        if (method === 'setCursor') { this.host.lcdSetCursor(Math.trunc(num(0)), Math.trunc(num(1))); return 0; }
+        if (method === 'print' || method === 'println' || method === 'write') {
+          this.host.lcdPrint(formatArduinoValue(args[0]));
+          return 0;
+        }
+        if (method === 'home') { this.host.lcdSetCursor(0, 0); return 0; }
+        return 0;
+      }
+      default:
+        // Unknown library object: accept begin()-style calls silently so
+        // sketches using extra libraries still run their core logic.
+        return 0;
+    }
+  }
+}

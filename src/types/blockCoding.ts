@@ -16,6 +16,8 @@ export type BlockType =
   | 'control_if'
   | 'control_if_else'
   | 'control_repeat'
+  | 'control_while'
+  | 'control_forever'
   | 'control_wait'
   // Pins & IO (Digital & Analog Read / Write)
   | 'io_digital_write'
@@ -61,9 +63,46 @@ export type BlockType =
   | 'op_logic'
   | 'op_math'
   | 'op_map'
+  | 'op_constrain'
   // Variables & Serial
   | 'serial_print'
+  | 'var_declare'
   | 'var_set';
+
+/**
+ * A value expression that can be plugged into a block slot
+ * (variable assignment, if-condition side, servo angle, motor speed, ...).
+ * Compiled to a plain Arduino C++ expression by expressionToCpp().
+ */
+export interface BlockExpr {
+  kind:
+    | 'number'
+    | 'variable'
+    | 'digitalRead'   // push button / PIR / any digital input
+    | 'analogRead'    // LDR / potentiometer / any analog input
+    | 'ultrasonic'    // HC-SR04 distance in cm
+    | 'dhtTemp'       // DHT11 temperature °C
+    | 'dhtHumidity'   // DHT11 humidity %
+    | 'ds18Temp'      // DS18B20 temperature °C
+    | 'math'          // left <op> right
+    | 'compare'       // left <op> right  (boolean)
+    | 'map'           // map(left, fromMin, fromMax, toMin, toMax)
+    | 'constrain';    // constrain(left, min, max)
+  value?: number | string;
+  varName?: string;
+  pin?: string;
+  trigPin?: string;
+  echoPin?: string;
+  op?: string;
+  left?: BlockExpr;
+  right?: BlockExpr;
+  fromMin?: number;
+  fromMax?: number;
+  toMin?: number;
+  toMax?: number;
+  min?: number;
+  max?: number;
+}
 
 export interface CodeBlock {
   id: string;

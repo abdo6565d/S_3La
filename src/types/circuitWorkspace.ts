@@ -124,6 +124,13 @@ export interface SimulationState {
     };
   };
   isShortCircuit?: boolean;
+  wireStates?: Record<string, {
+    wireId: string;
+    voltage: number;
+    currentAmps: number;
+    netId: number;
+  }>;
+  simWarnings?: string[];
   mcuPins?: Record<string, {
     pinNumber: number | string;
     mode: string;

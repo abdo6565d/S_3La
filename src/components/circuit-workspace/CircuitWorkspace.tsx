@@ -590,15 +590,17 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
           const motorElem = Object.values(elementStates).find(e => e.defId === 'dc-motor');
           const motorSpeed = solveResult.motorSpeed !== undefined
             ? solveResult.motorSpeed
-            : (motorElem ? Math.round(motorElem.operatingRatio * 100) : (currentTemp > 32 ? 100 : 0));
+            : (motorElem ? Math.round(motorElem.operatingRatio * 255) : 0);
           const newServoAngle = solveResult.servoAngle !== undefined
             ? solveResult.servoAngle
-            : Math.min(180, Math.max(0, Math.round(currentDistance * 2)));
+            : prev.actuatorStates.servoAngle;
 
           return {
             ...prev,
             tick: nextTick,
             elementStates,
+            wireStates: solveResult.wireStates || {},
+            simWarnings: solveResult.warnings || [],
             avometerReadout: solveResult.avometerReadout,
             isShortCircuit: Boolean(solveResult.isShortCircuit),
             mcuPins: solveResult.mcuPins || {},
@@ -1229,6 +1231,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
             lcdText: simulationState.actuatorStates.lcdText
           }}
           elementStates={simulationState.elementStates}
+          wireStates={simulationState.wireStates}
           avometerReadout={simulationState.avometerReadout}
           onUpdateComponentProperty={handleUpdateComponentProperty}
           canvasTheme={canvasTheme}
