@@ -1,6 +1,15 @@
 import { SavedProject } from '../constants';
 import { UnifiedRuleConfig } from '../types/ruleEngine';
 
+/**
+ * Project sharing on the fully static GitHub Pages build.
+ *
+ * There is no server-side store anymore, so a share link carries the
+ * whole project encoded in the URL itself (#share=<token>). Links are
+ * longer than the old server short links, but they work forever with
+ * zero backend. Old short links (?p=s_xxxxxx) cannot be resolved.
+ */
+
 export interface SharedProjectPayload {
   version: 1;
   id: string;
@@ -20,27 +29,15 @@ export interface SharedProjectPayload {
   result?: any;
 }
 
-/**
- * Encodes a Unicode string to URL-safe Base64
- */
 export function encodeToUrlSafeBase64(str: string): string {
-  try {
-    const utf8Bytes = new TextEncoder().encode(str);
-    let binary = '';
-    for (let i = 0; i < utf8Bytes.length; i++) {
-      binary += String.fromCharCode(utf8Bytes[i]);
-    }
-    const b64 = btoa(binary);
-    return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  } catch (err) {
-    console.error('Failed to encode base64', err);
-    return encodeURIComponent(str);
+  const utf8Bytes = new TextEncoder().encode(str);
+  let binary = '';
+  for (let i = 0; i < utf8Bytes.length; i++) {
+    binary += String.fromCharCode(utf8Bytes[i]);
   }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/**
- * Decodes a URL-safe Base64 string to a Unicode string
- */
 export function decodeFromUrlSafeBase64(b64Safe: string): string {
   try {
     let b64 = b64Safe.replace(/-/g, '+').replace(/_/g, '/');
@@ -53,21 +50,14 @@ export function decodeFromUrlSafeBase64(b64Safe: string): string {
       bytes[i] = binary.charCodeAt(i);
     }
     return new TextDecoder().decode(bytes);
-  } catch (err) {
-    try {
-      return decodeURIComponent(b64Safe);
-    } catch {
-      throw new Error('Invalid project share token or corrupted data.');
-    }
+  } catch {
+    return decodeURIComponent(b64Safe);
   }
 }
 
-/**
- * Compacts and serializes a project state into an URL-safe token
- */
 export function serializeProjectState(
   project: SavedProject,
-  studentInfo?: { studentName?: string; studentNotes?: string; ruleConfig?: UnifiedRuleConfig }
+  studentInfo?: { studentName?: string; studentNotes?: string; ruleConfig?: UnifiedRuleConfig },
 ): string {
   const payload: SharedProjectPayload = {
     version: 1,
@@ -85,37 +75,31 @@ export function serializeProjectState(
     componentConnectionModes: project.componentConnectionModes as any,
     customPinOverrides: project.customPinOverrides,
     ruleConfig: studentInfo?.ruleConfig || (project as any).ruleConfig,
-    result: project.result ? {
-      connections: project.result.connections || [],
-      wires: project.result.wires || [],
-      code: project.result.code || '',
-      breadboardGuide: project.result.breadboardGuide,
-      sequentialGuides: project.result.sequentialGuides
-    } : undefined
+    result: project.result
+      ? {
+          connections: project.result.connections || [],
+          wires: project.result.wires || [],
+          code: project.result.code || '',
+          breadboardGuide: project.result.breadboardGuide,
+          sequentialGuides: project.result.sequentialGuides,
+        }
+      : undefined,
   };
-
-  const json = JSON.stringify(payload);
-  return encodeToUrlSafeBase64(json);
+  return encodeToUrlSafeBase64(JSON.stringify(payload));
 }
 
-/**
- * Deserializes an encoded project state back into a SavedProject
- */
 export function deserializeProjectState(token: string): {
   project: SavedProject;
   studentName?: string;
   studentNotes?: string;
   ruleConfig?: UnifiedRuleConfig;
 } {
-  const json = decodeFromUrlSafeBase64(token);
-  const data: SharedProjectPayload = JSON.parse(json);
-
+  const data: SharedProjectPayload = JSON.parse(decodeFromUrlSafeBase64(token));
   if (!data || !Array.isArray(data.selectedComponentIds)) {
     throw new Error('Project structure is invalid: missing components list.');
   }
-
   const project: SavedProject = {
-    id: data.id || ('proj_' + Math.random().toString(36).substring(2, 9)),
+    id: data.id || 'proj_' + Math.random().toString(36).substring(2, 9),
     name: data.name || 'Shared Project',
     intent: data.intent || 'STEAM Hardware Project',
     timestamp: data.timestamp || Date.now(),
@@ -126,68 +110,36 @@ export function deserializeProjectState(token: string): {
     resistors: data.resistors,
     componentConnectionModes: (data.componentConnectionModes as any) || {},
     customPinOverrides: data.customPinOverrides || {},
-    result: data.result || {
-      connections: [],
-      code: '',
-      wires: []
-    }
+    result: data.result || { connections: [], code: '', wires: [] },
   };
-
   return {
     project,
     studentName: data.studentName,
     studentNotes: data.studentNotes,
-    ruleConfig: data.ruleConfig
+    ruleConfig: data.ruleConfig,
   };
 }
 
 /**
- * API call to generate a unique short share link on the server
+ * Creates a self-contained share link. Kept under the old name so the
+ * UI does not change; no server is involved anymore. The current path
+ * is preserved so links work under the GitHub Pages /Steam-Lab/ base.
  */
 export async function createServerShare(
   project: SavedProject,
-  studentInfo?: { studentName?: string; studentNotes?: string; ruleConfig?: UnifiedRuleConfig }
+  studentInfo?: { studentName?: string; studentNotes?: string; ruleConfig?: UnifiedRuleConfig },
 ): Promise<{ shareId: string; shareUrl: string }> {
-  const clientPayload = serializeProjectState(project, studentInfo);
-  
-  try {
-    const res = await fetch('/api/share-project', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        project,
-        studentName: studentInfo?.studentName,
-        studentNotes: studentInfo?.studentNotes,
-        ruleConfig: studentInfo?.ruleConfig,
-        encodedPayload: clientPayload
-      })
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data.shareId) {
-        const origin = window.location.origin;
-        return {
-          shareId: data.shareId,
-          shareUrl: `${origin}/?p=${data.shareId}`
-        };
-      }
-    }
-  } catch (err) {
-    console.warn('Backend share API unavailable, falling back to client-side encoded URL', err);
-  }
-
-  // Fallback to client-side hash URL
-  const origin = window.location.origin;
-  const hashUrl = `${origin}/#share=${clientPayload}`;
+  const token = serializeProjectState(project, studentInfo);
+  const base = `${window.location.origin}${window.location.pathname}`;
   return {
-    shareId: 'local_' + project.id,
-    shareUrl: hashUrl
+    shareId: token,
+    shareUrl: `${base}#share=${token}`,
   };
 }
 
 /**
- * Fetch a shared project by ID from the server
+ * Resolves a share id. New ids are the encoded token itself; old
+ * server short ids (s_xxxxxx) throw a clear error.
  */
 export async function fetchServerShare(shareId: string): Promise<{
   project: SavedProject;
@@ -195,19 +147,11 @@ export async function fetchServerShare(shareId: string): Promise<{
   studentNotes?: string;
   ruleConfig?: UnifiedRuleConfig;
 }> {
-  const res = await fetch(`/api/share-project/${encodeURIComponent(shareId)}`);
-  if (!res.ok) {
-    throw new Error(`Project not found (status ${res.status})`);
+  try {
+    return deserializeProjectState(decodeURIComponent(shareId));
+  } catch {
+    throw new Error(
+      'This share link cannot be opened. Old short links stopped working when the site became fully static; ask for a new link.',
+    );
   }
-  const data = await res.json();
-  if (!data || !data.project) {
-    throw new Error('Invalid project response from server');
-  }
-
-  return {
-    project: data.project,
-    studentName: data.studentName,
-    studentNotes: data.studentNotes,
-    ruleConfig: data.ruleConfig
-  };
 }
