@@ -1079,12 +1079,14 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 const isOrigin = activeWiringOrigin?.compId === comp.id && activeWiringOrigin?.pinId === pin.id;
                 const isMagnetLocked = magnetSnappedPin?.compId === comp.id && magnetSnappedPin?.pinId === pin.id;
 
+                // Pin marker is a thin ring around the real hole/leg so the
+                // wire visibly enters the hole itself, not a coloured dot.
                 const pinColorMap: Record<string, string> = {
-                  power: 'bg-red-500 border-red-700',
-                  gnd: 'bg-slate-900 border-slate-600',
-                  digital: 'bg-sky-400 border-sky-600',
-                  analog: 'bg-emerald-400 border-emerald-600',
-                  signal: 'bg-yellow-400 border-yellow-600'
+                  power: 'border-red-500',
+                  gnd: 'border-slate-700',
+                  digital: 'border-sky-500',
+                  analog: 'border-emerald-500',
+                  signal: 'border-amber-500'
                 };
 
                 return (
@@ -1097,8 +1099,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                     className={cn(
                       "absolute -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer z-30 transition-transform group/pin",
                       pinColorMap[pin.type] || 'bg-sky-400 border-sky-600',
-                      isMagnetLocked ? "w-5 h-5 scale-150 ring-4 ring-emerald-400 bg-emerald-400 animate-pulse" :
-                      isHovered || isOrigin ? "w-4 h-4 scale-125 ring-4 ring-sky-400/50" : "w-3 h-3 hover:scale-125 border-2 shadow-sm"
+                      isMagnetLocked ? "w-5 h-5 scale-150 ring-4 ring-emerald-400 bg-emerald-400/30 animate-pulse border-2" :
+                      isHovered || isOrigin ? "w-4 h-4 scale-125 ring-4 ring-sky-400/50 bg-sky-400/20 border-2" : "w-3 h-3 hover:scale-150 border-2 bg-transparent"
                     )}
                     style={{
                       left: pin.x !== undefined ? pin.x : (((pin as any).x_percent ?? 50) / 100) * def.width,
