@@ -986,14 +986,10 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
               onMouseDown={(e) => handleComponentMouseDown(e, comp)}
               onContextMenu={(e) => handleContextMenu(e, 'component', comp.id)}
               className={cn(
-                "absolute rounded-xl transition-shadow select-none group",
-                isSelected 
-                  ? (isWhite 
-                      ? "ring-2 ring-sky-500 ring-offset-2 ring-offset-white shadow-xl z-20" 
-                      : "ring-2 ring-sky-400 ring-offset-2 ring-offset-slate-950 shadow-2xl z-20")
-                  : (isWhite 
-                      ? "hover:ring-1 hover:ring-slate-300 z-10" 
-                      : "hover:ring-1 hover:ring-slate-600 z-10")
+                // No card/frame around the component: it sits on the canvas
+                // as-is, pins protruding, wires leaving the pins directly.
+                "absolute select-none group bg-transparent border-none shadow-none",
+                isSelected ? "outline outline-2 outline-[#ff5a00] outline-offset-4 z-20" : "z-10"
               )}
               style={{
                 left: comp.x,
@@ -1048,8 +1044,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   def.defaultProperties?.behavior?.sensorControl;
 
                 if (!sensorCtrl || !sensorCtrl.enabled) return null;
-                // Show when component is selected or during live simulation
-                if (!isSelected && !isSimulating) return null;
+                // Show only when selected, so controls never cover the component
+                if (!isSelected) return null;
 
                 return (
                   <InteractiveSensorControlWidget

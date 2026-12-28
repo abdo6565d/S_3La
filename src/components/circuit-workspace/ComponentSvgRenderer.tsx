@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { PlacedComponent, ComponentDefinition } from '../../types/circuitWorkspace';
 import { cn } from '../../lib/utils';
 
@@ -27,6 +27,15 @@ interface ComponentSvgRendererProps {
     isBurnedOut: boolean;
     burnoutReason?: string;
     operatingRatio: number;
+    // Per-element live values from the simulation engine, by component type:
+    // servo {angle}, motor {speedPercent, direction, rpm}, buzzer
+    // {frequencyHz}, relay {state}, lcd {line1, line2}, led {currentMa},
+    // button {pressed}, ldr {aoVoltage, lux}, pir {outVoltage, motion},
+    // potentiometer {wiperVoltage}. Each component draws its OWN state from
+    // here; the global simulationValues are only a fallback when no
+    // elementState is supplied, so two parts of the same type never move
+    // together and an unconnected part stays still.
+    customMetrics?: Record<string, any>;
   };
   avometerReadout?: {
     mode: 'voltmeter' | 'ammeter' | 'ohmmeter';
@@ -44,6 +53,30 @@ interface ComponentSvgRendererProps {
   onAvometerModeChange?: (mode: 'voltmeter' | 'ammeter' | 'ohmmeter') => void;
 }
 
+/**
+ * Realistic market-style component artwork, ~70% the real part a student
+ * would buy (teal Uno board, blue relay can, green PIR board, translucent
+ * blue SG90, red/blue breadboard rails, resistor band codes, servo lead
+ * colours brown/red/orange...) and ~30% Mindivora touches: navy + orange
+ * accents, stripes, labels and highlights that finish the part without
+ * changing its identity.
+ *
+ * Pin alignment: every header hole, lead and terminal below is drawn at the
+ * exact x/y coordinates declared for that pin in componentCatalog.ts, so the
+ * connection dots the canvas overlays land on the drawn hardware. The SVG
+ * viewBox is 1:1 with the definition size and overflow is visible, because
+ * a few catalog pins sit just outside the definition box (e.g. the Uno's
+ * D13/GND header at x=220/231 on a 220px-wide definition).
+ */
+const NAVY = '#16324a';
+const NAVY_DEEP = '#0c2236';
+const NAVY_MID = '#1e4565';
+const ORANGE = '#ff5a00';
+const ORANGE_SOFT = '#ffb37a';
+const SILK = '#dcebf5';
+const SILK_DIM = '#9db9cc';
+const GOLD = '#d9a441';
+
 export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
   component,
   definition,
@@ -54,708 +87,1414 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
   onAvometerModeChange
 }) => {
   const { width, height } = definition;
-  const props = component.properties;
+  const props = component.properties || {};
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const isBurnedOut = Boolean(elementState?.isBurnedOut);
+  const metrics: Record<string, any> = elementState?.customMetrics || {};
+  const hasElement = Boolean(elementState);
 
-  // If a custom uploaded image exists for this component or definition
+  // Shared gradients (ids are per-instance so several copies can coexist).
+  const defs = (
+    <defs>
+      <linearGradient id={`${uid}-pcb`} x1="0" y1="0" x2="0.7" y2="1">
+        <stop offset="0%" stopColor={NAVY_MID} />
+        <stop offset="55%" stopColor={NAVY} />
+        <stop offset="100%" stopColor={NAVY_DEEP} />
+      </linearGradient>
+      <linearGradient id={`${uid}-metal`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#f1f5f9" />
+        <stop offset="45%" stopColor="#c3cedb" />
+        <stop offset="100%" stopColor="#8fa1b5" />
+      </linearGradient>
+      <linearGradient id={`${uid}-metal-dark`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#94a7bb" />
+        <stop offset="100%" stopColor="#5b6f84" />
+      </linearGradient>
+      <linearGradient id={`${uid}-orange`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#ff7a26" />
+        <stop offset="100%" stopColor="#e64a00" />
+      </linearGradient>
+      <radialGradient id={`${uid}-dome`} cx="0.38" cy="0.32" r="0.85">
+        <stop offset="0%" stopColor="#ffffff" />
+        <stop offset="55%" stopColor="#eef3f7" />
+        <stop offset="100%" stopColor="#c9d5df" />
+      </radialGradient>
+      <linearGradient id={`${uid}-screen`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#2f74b5" />
+        <stop offset="100%" stopColor="#1d5a94" />
+      </linearGradient>
+      {/* real market PCB colours */}
+      <linearGradient id={`${uid}-pcb-teal`} x1="0" y1="0" x2="0.7" y2="1">
+        <stop offset="0%" stopColor="#00a3a8" />
+        <stop offset="55%" stopColor="#008b91" />
+        <stop offset="100%" stopColor="#00737a" />
+      </linearGradient>
+      <linearGradient id={`${uid}-pcb-blue`} x1="0" y1="0" x2="0.7" y2="1">
+        <stop offset="0%" stopColor="#2f74b5" />
+        <stop offset="55%" stopColor="#22639e" />
+        <stop offset="100%" stopColor="#1a4f80" />
+      </linearGradient>
+      <linearGradient id={`${uid}-pcb-green`} x1="0" y1="0" x2="0.7" y2="1">
+        <stop offset="0%" stopColor="#27984a" />
+        <stop offset="55%" stopColor="#1e7f3c" />
+        <stop offset="100%" stopColor="#17652f" />
+      </linearGradient>
+    </defs>
+  );
+
+  const svgProps = {
+    width,
+    height,
+    viewBox: `0 0 ${width} ${height}`,
+    className: 'select-none block',
+    style: { overflow: 'visible' as const }
+  };
+
+  // A plated header hole / pad centred exactly on a catalog pin coordinate.
+  const hole = (x: number, y: number, r = 2.6) => (
+    <g key={`${x}-${y}`}>
+      <circle cx={x} cy={y} r={r + 1.1} fill={GOLD} opacity="0.9" />
+      <circle cx={x} cy={y} r={r} fill="#081726" />
+    </g>
+  );
+  const screw = (x: number, y: number, r = 3.4) => (
+    <g key={`s-${x}-${y}`}>
+      <circle cx={x} cy={y} r={r} fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="0.7" />
+      <line x1={x - r + 1} y1={y} x2={x + r - 1} y2={y} stroke="#5b6f84" strokeWidth="1" />
+      <line x1={x} y1={y - r + 1} x2={x} y2={y + r - 1} stroke="#5b6f84" strokeWidth="1" />
+    </g>
+  );
+  const silk = (x: number, y: number, text: string, size = 6, anchor: 'start' | 'middle' | 'end' = 'middle', fill = SILK) => (
+    <text x={x} y={y} fill={fill} fontSize={size} fontFamily="monospace" fontWeight="bold" textAnchor={anchor}>
+      {text}
+    </text>
+  );
+
+  // Custom uploaded image for this component / definition (API unchanged).
   const effectiveImageUrl = component.customImageUrl || definition.previewImage;
   if (effectiveImageUrl) {
     const isPowered = elementState?.isPowered;
-    const isBurnedOut = elementState?.isBurnedOut;
     const protocols: string[] = props?.behavior?.protocols || props?.protocols || [];
 
     return (
-      <div 
+      <div
         className={cn(
-          "w-full h-full relative flex items-center justify-center p-1 overflow-hidden select-none transition-all bg-transparent border-none shadow-none",
-          isBurnedOut ? "bg-rose-950/80 border border-rose-600/80 rounded-xl" : ""
+          'w-full h-full relative flex items-center justify-center select-none bg-transparent border-none shadow-none',
+          isBurnedOut ? 'outline outline-2 outline-[#ff5a00]/70 outline-offset-2' : ''
         )}
         style={{ width, height }}
       >
-        {/* Transparent Base Image */}
-        <img 
-          src={effectiveImageUrl} 
-          alt={component.name} 
+        <img
+          src={effectiveImageUrl}
+          alt={component.name}
           className={cn(
-            "max-w-full max-h-full object-contain filter drop-shadow select-none pointer-events-none transition-opacity",
-            isBurnedOut ? "opacity-40 grayscale contrast-125" : "opacity-100"
+            'max-w-full max-h-full object-contain select-none pointer-events-none transition-opacity bg-transparent',
+            isBurnedOut ? 'opacity-40 grayscale contrast-125' : 'opacity-100'
           )}
           onError={(e) => {
             (e.target as HTMLElement).style.display = 'none';
           }}
           draggable={false}
         />
-
-        {/* Burnout Warning Overlay */}
         {isBurnedOut && (
-          <div className="absolute inset-0 bg-rose-950/80 backdrop-blur-xs flex flex-col items-center justify-center p-1 text-center pointer-events-none z-10 animate-pulse">
-            <span className="text-[10px] font-bold text-rose-300 uppercase tracking-wider">Burnout Damaged</span>
-            <span className="text-[8px] text-rose-200 mt-0.5 line-clamp-2 px-1">
+          <div className="absolute inset-0 bg-[#2a0f08]/80 flex flex-col items-center justify-center p-1 text-center pointer-events-none z-10 animate-pulse">
+            <span className="text-[10px] font-bold text-[#ffb37a] uppercase tracking-wider">Burnout Damaged</span>
+            <span className="text-[8px] text-orange-100 mt-0.5 line-clamp-2 px-1">
               {elementState?.burnoutReason || 'Overvoltage exceeded rating'}
             </span>
           </div>
         )}
-
-        {/* Status Power LED Dot Indicator in Top Right */}
-        <div className="absolute top-1.5 right-2 flex items-center gap-1 bg-black/70 px-1.5 py-0.5 rounded-full pointer-events-none z-10">
-          <div className={cn(
-            "w-2 h-2 rounded-full transition-all",
-            isBurnedOut ? "bg-rose-500 animate-ping" :
-            isPowered ? "bg-emerald-400 shadow-sm shadow-emerald-400 animate-pulse" :
-            "bg-slate-600"
-          )} />
-          <span className="text-[8px] font-mono font-semibold text-slate-300">
-            {isBurnedOut ? 'FAIL' : isPowered ? 'PWR' : 'OFF'}
-          </span>
-        </div>
-
-        {/* Protocol Badges in Top Left */}
-        {protocols.length > 0 && protocols[0] !== 'None/Standard' && (
-          <div className="absolute top-1.5 left-2 flex items-center gap-1 pointer-events-none z-10">
-            {protocols.map(proto => (
-              <span key={proto} className="bg-purple-950/90 text-purple-300 border border-purple-800/80 px-1 py-0.2 rounded text-[7.5px] font-mono font-bold">
-                {proto}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Component Name Badge in Bottom Center */}
-        <div className="absolute bottom-1 left-1/2 -translate-x-1/2 bg-slate-950/90 border border-slate-800 px-1.5 py-0.5 rounded text-[8.5px] font-mono text-slate-300 whitespace-nowrap max-w-[90%] truncate pointer-events-none z-10">
-          {component.name}
-        </div>
       </div>
     );
   }
 
-  // Visual SVG for each built-in component
+  let art: React.ReactNode;
+
   switch (component.defId) {
-    case 'arduino-uno':
-      return (
-        <svg viewBox="0 0 220 160" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* Main PCB board */}
-          <rect x="10" y="8" width="200" height="144" rx="8" fill="#0284c7" stroke="#0369a1" strokeWidth="2" />
-          {/* Mounting holes */}
-          <circle cx="24" cy="22" r="5" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
-          <circle cx="24" cy="138" r="5" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
-          <circle cx="196" cy="22" r="5" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
-          <circle cx="196" cy="138" r="5" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
+    case 'arduino-uno': {
+      // Catalog pins: digital y=14 x=75..231, power y=148 x=80..140, analog y=148 x=165..220.
+      const digitalX = [75, 86, 97, 108, 119, 130, 141, 152, 165, 176, 187, 198, 209, 220, 231];
+      const digitalLabels = ['0', '1', '2', '~3', '4', '~5', '~6', '7', '8', '~9', '~10', '~11', '12', '13', 'GND'];
+      const powerX = [80, 92, 104, 116, 128, 140];
+      const powerLabels = ['VIN', 'GND', 'GND', '5V', '3V3', 'RST'];
+      const analogX = [165, 176, 187, 198, 209, 220];
+      const onLed = isSimulating || Boolean(elementState?.isPowered);
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* PCB — extends past the 220px box so the header holes sit on the board */}
+          <rect x="14" y="4" width="230" height="152" rx="9" fill={`url(#${uid}-pcb-teal)`} stroke="#005f64" strokeWidth="2" />
+          <rect x="14" y="4" width="230" height="152" rx="9" fill="none" stroke="#7fd4d8" strokeWidth="0.8" opacity="0.6" />
+          {/* silkscreen traces */}
+          <g stroke="#ffffff" strokeWidth="1" opacity="0.13" fill="none">
+            <path d="M60 44 H96 V64 M60 60 H84 M150 108 H196 V126 M92 112 H128 V132 M196 44 H222 V96" />
+            <path d="M52 84 H70 V104 M170 30 V48 H196" />
+          </g>
+          <path d="M14 128 H244" stroke={ORANGE} strokeWidth="2" opacity="0.85" />
+          {screw(26, 140, 4)}
+          {screw(234, 34, 4)}
+          <circle cx="234" cy="140" r="4" fill="#081726" stroke={SILK_DIM} strokeWidth="1.2" />
 
-          {/* Silver USB Type-B Port */}
-          <rect x="2" y="32" width="36" height="38" rx="2" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="1.5" />
-          <rect x="8" y="40" width="22" height="22" rx="1" fill="#475569" />
+          {/* USB Type-B socket (left, top) */}
+          <rect x="2" y="28" width="40" height="38" rx="3" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.5" />
+          <rect x="8" y="35" width="26" height="24" rx="2" fill="#22384c" />
+          <rect x="12" y="44" width="18" height="7" fill="#d7e2ec" />
+          <line x1="2" y1="47" x2="42" y2="47" stroke="#8fa1b5" strokeWidth="1" />
 
-          {/* Black DC Barrel Power Jack */}
-          <rect x="2" y="92" width="40" height="42" rx="2" fill="#1e293b" stroke="#0f172a" strokeWidth="1.5" />
-          <rect x="8" y="104" width="26" height="18" fill="#334155" />
+          {/* DC barrel jack (left, bottom) */}
+          <rect x="2" y="92" width="42" height="40" rx="3" fill="#101d29" stroke="#000" strokeWidth="1.5" />
+          <circle cx="16" cy="112" r="9" fill="#050b12" stroke="#3d5468" strokeWidth="2" />
+          <circle cx="16" cy="112" r="2.6" fill="#8fa1b5" />
+          {silk(30, 88, '7-12V', 6, 'middle', SILK_DIM)}
 
-          {/* ATmega328P DIP IC Socket & Chip */}
-          <rect x="82" y="70" width="84" height="34" rx="3" fill="#0f172a" stroke="#334155" strokeWidth="1" />
-          <text x="124" y="91" fill="#94a3b8" fontSize="8" fontFamily="monospace" textAnchor="middle" fontWeight="bold">ATMEGA328P</text>
-          {/* IC pins */}
+          {/* reset button + regulator + electrolytic caps */}
+          <rect x="50" y="16" width="16" height="16" rx="2" fill="#22384c" stroke="#3d5468" />
+          <circle cx="58" cy="24" r="5" fill={`url(#${uid}-orange)`} stroke="#b23c00" />
+          {silk(58, 41, 'RESET', 5.5, 'middle', SILK_DIM)}
+          <rect x="50" y="96" width="18" height="14" rx="1.5" fill="#101d29" />
+          <rect x="53" y="92" width="12" height="5" fill={`url(#${uid}-metal-dark)`} />
+          {[56, 76].map((cx) => (
+            <g key={cx}>
+              <circle cx={cx} cy="122" r="8.5" fill="#1b2f42" stroke="#3d5468" strokeWidth="1.2" />
+              <circle cx={cx} cy="122" r="6.5" fill={`url(#${uid}-metal)`} />
+              <path d={`M${cx - 4} 122 H${cx + 4} M${cx} 118 V126`} stroke="#64798e" strokeWidth="1.2" />
+            </g>
+          ))}
+
+          {/* ATmega328P DIP + socket */}
+          <rect x="90" y="66" width="92" height="38" rx="3" fill="#0a141f" stroke="#2c4256" />
           {Array.from({ length: 14 }).map((_, i) => (
             <React.Fragment key={i}>
-              <rect x={86 + i * 5.6} y="66" width="3" height="4" fill="#cbd5e1" />
-              <rect x={86 + i * 5.6} y="104" width="3" height="4" fill="#cbd5e1" />
+              <rect x={95 + i * 6.1} y="61" width="3.2" height="6" fill="#c3cedb" />
+              <rect x={95 + i * 6.1} y="103" width="3.2" height="6" fill="#c3cedb" />
             </React.Fragment>
           ))}
+          <rect x="94" y="70" width="84" height="30" rx="2" fill="#16222e" stroke="#33475c" />
+          <path d="M94 85 a6 6 0 0 1 0.1 0" fill="#0a141f" />
+          <circle cx="100" cy="76" r="2.2" fill={ORANGE} />
+          <text x="140" y="84" fill="#c7d6e2" fontSize="8.5" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+            ATMEGA328P
+          </text>
+          <text x="140" y="94" fill="#7e97ab" fontSize="6" fontFamily="monospace" textAnchor="middle">
+            -PU · 16MHz
+          </text>
 
-          {/* Crystal Oscillator */}
-          <rect x="62" y="66" width="12" height="24" rx="4" fill="#94a3b8" stroke="#64748b" strokeWidth="1" />
-          <text x="68" y="80" fill="#0f172a" fontSize="6" fontFamily="sans-serif" textAnchor="middle" transform="rotate(-90 68 80)">16.0</text>
+          {/* crystal + small parts */}
+          <rect x="70" y="74" width="13" height="24" rx="6" fill={`url(#${uid}-metal)`} stroke="#64798e" />
+          <text x="76.5" y="90" fill="#33506b" fontSize="6" fontFamily="monospace" fontWeight="bold" textAnchor="middle" transform="rotate(-90 76.5 86)">
+            16.000
+          </text>
+          <rect x="188" y="74" width="26" height="14" rx="1.5" fill="#101d29" />
+          {silk(201, 84, '16U2', 6.5, 'middle', '#c7d6e2')}
 
-          {/* Reset Button */}
-          <rect x="52" y="24" width="14" height="14" rx="2" fill="#b91c1c" stroke="#991b1b" strokeWidth="1" />
-          <circle cx="59" cy="31" r="3.5" fill="#f87171" />
+          {/* ICSP 2x3 header */}
+          {[0, 1, 2].map((c) =>
+            [0, 1].map((r) => <rect key={`${c}-${r}`} x={196 + c * 9} y={96 + r * 9} width="4" height="4" fill={GOLD} />)
+          )}
+          {silk(205, 118, 'ICSP', 5.5, 'middle', SILK_DIM)}
 
-          {/* Onboard LEDs */}
-          <circle cx="180" cy="52" r="3" fill="#22c55e" className={isSimulating ? 'animate-pulse' : ''} />
-          <text x="180" y="46" fill="#bae6fd" fontSize="6" fontFamily="sans-serif" textAnchor="middle">ON</text>
+          {/* board identity + status LEDs */}
+          <text x="96" y="52" fill="#ffffff" fontSize="17" fontWeight="900" fontFamily="sans-serif" letterSpacing="0.5">
+            UNO
+          </text>
+          <text x="140" y="52" fill={ORANGE_SOFT} fontSize="10" fontWeight="bold" fontFamily="sans-serif">
+            R3
+          </text>
+          <text x="96" y="63" fill={SILK_DIM} fontSize="6.5" fontFamily="monospace" letterSpacing="1.6">
+            MINDIVORA STEAM LAB
+          </text>
+          <circle cx="206" cy="42" r="3.4" fill={onLed ? '#34d399' : '#14532d'} className={onLed ? 'animate-pulse' : ''} />
+          {silk(206, 35, 'ON', 6)}
+          <circle cx="222" cy="42" r="3.4" fill={(metrics.ledLit ?? metrics.d13 ?? (!hasElement && simulationValues.ledLit)) ? '#fbbf24' : '#5b430a'} />
+          {silk(222, 35, 'L', 6)}
+          <circle cx="206" cy="58" r="2.6" fill={isSimulating ? ORANGE : '#5b2c0a'} />
+          {silk(196, 60, 'TX', 5.5, 'end', SILK_DIM)}
+          <circle cx="222" cy="58" r="2.6" fill={isSimulating ? ORANGE_SOFT : '#5b2c0a'} />
+          {silk(232, 60, 'RX', 5.5, 'start', SILK_DIM)}
 
-          <circle cx="180" cy="72" r="3" fill={simulationValues.ledLit ? '#eab308' : '#713f12'} className={simulationValues.ledLit ? 'filter drop-shadow' : ''} />
-          <text x="180" y="66" fill="#bae6fd" fontSize="6" fontFamily="sans-serif" textAnchor="middle">L</text>
+          {/* female header strips — holes exactly on catalog pin coordinates */}
+          <rect x="68" y="8" width="170" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {digitalX.map((x) => hole(x, 14))}
+          {digitalX.map((x, i) => (
+            <text key={x} x={x} y="29" fill={SILK} fontSize="5.2" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+              {digitalLabels[i]}
+            </text>
+          ))}
+          {silk(150, 40, 'DIGITAL (PWM ~)', 6, 'middle', SILK_DIM)}
 
-          {/* Top Digital Header Socket Strip */}
-          <rect x="70" y="10" width="138" height="12" rx="1" fill="#0f172a" stroke="#334155" strokeWidth="1" />
-          {/* Header pins labels */}
-          <text x="139" y="30" fill="#e0f2fe" fontSize="7" fontFamily="monospace" fontWeight="bold" textAnchor="middle">DIGITAL (PWM ~)</text>
-
-          {/* Bottom Power & Analog Header Socket Strip */}
-          <rect x="74" y="138" width="68" height="12" rx="1" fill="#0f172a" stroke="#334155" strokeWidth="1" />
-          <rect x="158" y="138" width="50" height="12" rx="1" fill="#0f172a" stroke="#334155" strokeWidth="1" />
-          <text x="108" y="134" fill="#e0f2fe" fontSize="6" fontFamily="monospace" textAnchor="middle">POWER</text>
-          <text x="183" y="134" fill="#e0f2fe" fontSize="6" fontFamily="monospace" textAnchor="middle">ANALOG IN</text>
-
-          {/* Board Label */}
-          <text x="124" y="55" fill="#f8fafc" fontSize="12" fontWeight="bold" fontFamily="sans-serif" letterSpacing="0.5">UNO</text>
-          <text x="156" y="52" fill="#bae6fd" fontSize="8" fontFamily="sans-serif">R3</text>
-          <text x="124" y="122" fill="#bae6fd" fontSize="7" fontFamily="sans-serif" letterSpacing="0.8">STEAM LAB</text>
+          <rect x="73" y="142" width="74" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {powerX.map((x) => hole(x, 148))}
+          {powerX.map((x, i) => (
+            <text key={x} x={x} y="138" fill={SILK} fontSize="5.2" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+              {powerLabels[i]}
+            </text>
+          ))}
+          <rect x="158" y="142" width="69" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {analogX.map((x) => hole(x, 148))}
+          {analogX.map((x, i) => (
+            <text key={x} x={x} y="138" fill={SILK} fontSize="5.5" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+              {`A${i}`}
+            </text>
+          ))}
+          {silk(110, 133, 'POWER', 6, 'middle', SILK_DIM)}
+          {silk(192, 133, 'ANALOG IN', 6, 'middle', SILK_DIM)}
         </svg>
       );
+      break;
+    }
 
-    case 'esp32-devkit':
-      return (
-        <svg viewBox="0 0 140 180" width={width} height={height} className="drop-shadow-lg select-none">
-          <rect x="10" y="10" width="120" height="160" rx="6" fill="#1e293b" stroke="#334155" strokeWidth="2" />
-          {/* Antenna trace */}
-          <rect x="35" y="12" width="70" height="24" rx="2" fill="#0f172a" stroke="#eab308" strokeWidth="1" strokeDasharray="3,2" />
-          <text x="70" y="27" fill="#eab308" fontSize="8" fontFamily="sans-serif" textAnchor="middle" fontWeight="bold">WIFI / BLE</text>
-          {/* Metal RF Shield */}
-          <rect x="30" y="44" width="80" height="56" rx="4" fill="#94a3b8" stroke="#cbd5e1" strokeWidth="1.5" />
-          <text x="70" y="74" fill="#0f172a" fontSize="11" fontWeight="bold" fontFamily="monospace" textAnchor="middle">ESP-WROOM-32</text>
-          {/* Micro USB */}
-          <rect x="52" y="162" width="36" height="16" rx="2" fill="#cbd5e1" stroke="#64748b" strokeWidth="1" />
-          {/* Left and Right header strips */}
-          <rect x="10" y="24" width="10" height="130" fill="#0f172a" />
-          <rect x="120" y="24" width="10" height="130" fill="#0f172a" />
-        </svg>
-      );
-
-    case 'hc-sr04':
-      return (
-        <svg viewBox="0 0 150 90" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* Blue PCB */}
-          <rect x="10" y="8" width="130" height="74" rx="6" fill="#0284c7" stroke="#0369a1" strokeWidth="2" />
-          {/* Left Ultrasonic transducer (T) */}
-          <circle cx="48" cy="40" r="24" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="3" />
-          <circle cx="48" cy="40" r="18" fill="#64748b" stroke="#475569" strokeWidth="1.5" />
-          <circle cx="48" cy="40" r="12" fill="#334155" />
-          <text x="48" y="44" fill="#f8fafc" fontSize="12" fontWeight="bold" textAnchor="middle">T</text>
-
-          {/* Right Ultrasonic transducer (R) */}
-          <circle cx="102" cy="40" r="24" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="3" />
-          <circle cx="102" cy="40" r="18" fill="#64748b" stroke="#475569" strokeWidth="1.5" />
-          <circle cx="102" cy="40" r="12" fill="#334155" />
-          <text x="102" y="44" fill="#f8fafc" fontSize="12" fontWeight="bold" textAnchor="middle">R</text>
-
-          {/* Sensor crystal */}
-          <rect x="70" y="16" width="10" height="18" rx="2" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1" />
-
-          {/* Header pins strip */}
-          <rect x="30" y="72" width="90" height="8" rx="1" fill="#0f172a" />
-          <text x="75" y="70" fill="#e0f2fe" fontSize="7" fontFamily="monospace" textAnchor="middle" fontWeight="bold">HC-SR04</text>
-        </svg>
-      );
-
-    case 'ldr-module':
-      return (
-        <svg viewBox="0 0 100 80" width={width} height={height} className="drop-shadow-lg select-none">
-          <rect x="8" y="8" width="84" height="64" rx="4" fill="#1e3a8a" stroke="#1d4ed8" strokeWidth="1.5" />
-          {/* LDR sensor head */}
-          <circle cx="50" cy="28" r="16" fill="#f87171" stroke="#b91c1c" strokeWidth="1.5" />
-          {/* Serpentine track */}
-          <path d="M 40 24 Q 45 20 50 24 T 60 24 M 40 28 Q 45 32 50 28 T 60 28 M 40 32 Q 45 36 50 32 T 60 32" stroke="#450a0a" strokeWidth="1.5" fill="none" />
-          {/* Potentiometer trimmer on board */}
-          <rect x="38" y="48" width="24" height="14" rx="2" fill="#0284c7" />
-          <circle cx="50" cy="55" r="4" fill="#e2e8f0" />
-        </svg>
-      );
-
-    case 'ds18b20-probe':
-      return (
-        <svg viewBox="0 0 120 70" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* Stainless steel waterproof metal tube */}
-          <rect x="10" y="18" width="70" height="22" rx="4" fill="#94a3b8" stroke="#cbd5e1" strokeWidth="2" />
-          <rect x="68" y="16" width="10" height="26" rx="2" fill="#64748b" />
-          {/* Cable wires extending out */}
-          <path d="M 78 22 C 90 22 95 35 110 50" stroke="#ef4444" strokeWidth="3" fill="none" />
-          <path d="M 78 29 C 90 29 95 40 110 54" stroke="#eab308" strokeWidth="3" fill="none" />
-          <path d="M 78 36 C 90 36 95 45 110 58" stroke="#0f172a" strokeWidth="3" fill="none" />
-          <text x="42" y="32" fill="#0f172a" fontSize="8" fontWeight="bold" fontFamily="monospace">DS18B20</text>
-        </svg>
-      );
-
-    case 'dht11-sensor':
-      return (
-        <svg viewBox="0 0 90 100" width={width} height={height} className="drop-shadow-lg select-none">
-          <rect x="10" y="10" width="70" height="74" rx="6" fill="#0ea5e9" stroke="#0284c7" strokeWidth="2" />
-          {/* Perforated air vent grid */}
-          {Array.from({ length: 4 }).map((_, row) => (
-            <React.Fragment key={row}>
-              {Array.from({ length: 4 }).map((_, col) => (
-                <rect key={col} x={22 + col * 12} y={22 + row * 12} width="7" height="7" rx="1.5" fill="#0369a1" />
-              ))}
+    case 'esp32-devkit': {
+      // Catalog pins: left x=14 y=30/50/70/90/110, right x=126 y=30/50/90/110.
+      const left: Array<[number, string]> = [[30, '3V3'], [50, 'EN'], [70, 'GND'], [90, 'D2'], [110, 'D4']];
+      const right: Array<[number, string]> = [[30, 'VIN'], [50, 'GND'], [90, 'D21'], [110, 'D22']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="8" y="5" width="124" height="170" rx="7" fill="#101d29" stroke="#000" strokeWidth="2" />
+          <rect x="8" y="5" width="124" height="170" rx="7" fill="none" stroke="#2c4a63" strokeWidth="0.8" />
+          {/* PCB antenna meander (top) */}
+          <rect x="34" y="9" width="72" height="26" rx="2" fill="#0a141f" stroke="#2c4256" />
+          <path
+            d="M40 30 V15 H52 V30 M58 30 V15 H70 V30 M76 30 V15 H88 V30 M94 30 V15 H100"
+            fill="none"
+            stroke={GOLD}
+            strokeWidth="2.4"
+          />
+          {/* ESP-WROOM-32 shield can */}
+          <rect x="32" y="40" width="76" height="60" rx="4" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.5" />
+          <rect x="38" y="46" width="64" height="48" rx="3" fill="none" stroke="#8fa1b5" strokeWidth="0.8" />
+          <text x="70" y="66" fill="#22384c" fontSize="10.5" fontWeight="900" fontFamily="monospace" textAnchor="middle">
+            ESP32
+          </text>
+          <text x="70" y="78" fill="#4a637c" fontSize="7" fontFamily="monospace" textAnchor="middle">
+            WROOM-32 · WiFi+BLE
+          </text>
+          <text x="70" y="89" fill="#7e97ab" fontSize="5.5" fontFamily="monospace" textAnchor="middle">
+            FCC ID: 2AC7Z-ESP32
+          </text>
+          {/* USB-serial chip, crystal, regulator */}
+          <rect x="50" y="108" width="40" height="24" rx="2" fill="#16222e" stroke="#33475c" />
+          {silk(70, 123, 'CP2102', 7, 'middle', '#c7d6e2')}
+          <rect x="36" y="112" width="10" height="16" rx="4" fill={`url(#${uid}-metal-dark)`} />
+          <rect x="94" y="112" width="12" height="10" rx="1" fill="#22384c" stroke="#3d5468" />
+          {/* EN / BOOT buttons + power LED */}
+          <rect x="26" y="138" width="16" height="12" rx="2" fill="#22384c" stroke="#3d5468" />
+          <circle cx="34" cy="144" r="3.4" fill="#c3cedb" />
+          {silk(34, 158, 'EN', 6, 'middle', SILK_DIM)}
+          <rect x="98" y="138" width="16" height="12" rx="2" fill="#22384c" stroke="#3d5468" />
+          <circle cx="106" cy="144" r="3.4" fill="#c3cedb" />
+          {silk(106, 158, 'BOOT', 6, 'middle', SILK_DIM)}
+          <circle cx="70" cy="144" r="3.2" fill={isSimulating || elementState?.isPowered ? '#f87171' : '#5b1a1a'} className={isSimulating ? 'animate-pulse' : ''} />
+          {silk(70, 158, 'PWR', 6, 'middle', SILK_DIM)}
+          {/* micro-USB socket (bottom) */}
+          <path d="M52 160 H88 L84 176 H56 Z" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.4" />
+          <rect x="59" y="165" width="22" height="7" rx="2" fill="#22384c" />
+          {/* side pin rows — pads exactly on catalog pin coordinates */}
+          {left.map(([y, label]) => (
+            <React.Fragment key={`l-${y}`}>
+              {hole(14, y, 3)}
+              {silk(22, y + 2.2, label, 6.5, 'start')}
             </React.Fragment>
           ))}
-          <text x="45" y="76" fill="#f0f9ff" fontSize="9" fontWeight="bold" fontFamily="sans-serif" textAnchor="middle">DHT11</text>
+          {right.map(([y, label]) => (
+            <React.Fragment key={`r-${y}`}>
+              {hole(126, y, 3)}
+              {silk(118, y + 2.2, label, 6.5, 'end')}
+            </React.Fragment>
+          ))}
+          {[130, 150].map((y) => (
+            <React.Fragment key={`x-${y}`}>
+              {hole(14, y, 3)}
+              {hole(126, y, 3)}
+            </React.Fragment>
+          ))}
+          {hole(126, 70, 3)}
+          <text x="70" y="104" fill={SILK_DIM} fontSize="6" fontFamily="monospace" letterSpacing="1.4" textAnchor="middle">
+            ESP32 DEVKIT V1
+          </text>
         </svg>
       );
+      break;
+    }
 
-    case 'pir-sensor':
-      return (
-        <svg viewBox="0 0 110 90" width={width} height={height} className="drop-shadow-lg select-none">
-          <rect x="8" y="8" width="94" height="74" rx="4" fill="#15803d" stroke="#166534" strokeWidth="2" />
-          {/* White Fresnel hemisphere dome */}
-          <circle cx="55" cy="40" r="26" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
-          <circle cx="55" cy="40" r="18" fill="#f1f5f9" stroke="#e2e8f0" strokeWidth="1" />
-          <circle cx="55" cy="40" r="10" fill="#e2e8f0" />
-          <text x="55" y="76" fill="#dcfce7" fontSize="8" fontWeight="bold" fontFamily="sans-serif" textAnchor="middle">PIR MOTION</text>
-        </svg>
+    case 'hc-sr04': {
+      // Catalog pins: y=76, x=38 VCC / 62 TRIG / 88 ECHO / 112 GND.
+      const pins: Array<[number, string]> = [[38, 'VCC'], [62, 'TRIG'], [88, 'ECHO'], [112, 'GND']];
+      const eye = (cx: number, letter: string) => (
+        <g>
+          <circle cx={cx} cy="38" r="26" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="2" />
+          <circle cx={cx} cy="38" r="21" fill="#42586e" />
+          <circle cx={cx} cy="38" r="21" fill="none" stroke="#2c4256" strokeWidth="1" />
+          {[16, 11, 6].map((r) => (
+            <circle key={r} cx={cx} cy="38" r={r} fill="none" stroke="#5f7a92" strokeWidth="1.4" strokeDasharray="2.5 2.5" />
+          ))}
+          <circle cx={cx} cy="38" r="3.4" fill="#22384c" />
+          <ellipse cx={cx - 8} cy="27" rx="9" ry="5" fill="#ffffff" opacity="0.28" transform={`rotate(-24 ${cx - 8} 27)`} />
+          <text x={cx} y="60" fill="#dcebf5" fontSize="8" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+            {letter}
+          </text>
+        </g>
       );
-
-    case 'potentiometer':
-      return (
-        <svg viewBox="0 0 90 90" width={width} height={height} className="drop-shadow-lg select-none">
-          <rect x="10" y="10" width="70" height="66" rx="4" fill="#0284c7" stroke="#0369a1" strokeWidth="2" />
-          {/* Rotating dial */}
-          <circle cx="45" cy="42" r="22" fill="#475569" stroke="#cbd5e1" strokeWidth="2" />
-          <circle cx="45" cy="42" r="15" fill="#0f172a" />
-          {/* Indicator notch */}
-          <line x1="45" y1="28" x2="45" y2="35" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" />
-          <text x="45" y="72" fill="#e0f2fe" fontSize="7" fontWeight="bold" textAnchor="middle">10kΩ POT</text>
-        </svg>
-      );
-
-    case 'led-5mm': {
-      const color = props.color || 'Red';
-      const isBurnedOut = Boolean(elementState?.isBurnedOut);
-      const isLitPhysically = elementState ? elementState.isPowered && !isBurnedOut : Boolean(simulationValues.ledLit);
-      const isLit = isSimulating && isLitPhysically;
-      const brightness = elementState?.operatingRatio ?? 1.0;
-
-      const colorMap: Record<string, { fill: string; glow: string; dark: string }> = {
-        Red: { fill: '#ef4444', glow: 'rgba(239, 68, 68, 0.85)', dark: '#7f1d1d' },
-        Green: { fill: '#22c55e', glow: 'rgba(34, 197, 94, 0.85)', dark: '#14532d' },
-        Blue: { fill: '#3b82f6', glow: 'rgba(59, 130, 246, 0.85)', dark: '#1e3a8a' },
-        Yellow: { fill: '#eab308', glow: 'rgba(234, 179, 8, 0.85)', dark: '#713f12' },
-        White: { fill: '#f8fafc', glow: 'rgba(255, 255, 255, 0.9)', dark: '#475569' },
-        Orange: { fill: '#f97316', glow: 'rgba(249, 115, 22, 0.85)', dark: '#7c2d12' }
-      };
-      const theme = colorMap[color] || colorMap.Red;
-
-      return (
-        <svg viewBox="0 0 80 90" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* Overcurrent Burnout Smoke / Damage Effect */}
-          {isBurnedOut && (
-            <g>
-              <circle cx="40" cy="36" r="22" fill="#1e1e1e" opacity="0.85" />
-              <path d="M 32 28 L 48 44 M 48 28 L 32 44" stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round" />
-              <text x="40" y="20" fill="#f43f5e" fontSize="7" fontWeight="bold" fontFamily="sans-serif" textAnchor="middle">BURNED OUT!</text>
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="6" y="6" width="138" height="78" rx="7" fill={`url(#${uid}-pcb-blue)`} stroke="#144a75" strokeWidth="2" />
+          {screw(14, 14, 3)}
+          {screw(136, 14, 3)}
+          {isSimulating && (
+            <g fill="none" stroke={ORANGE} strokeWidth="2" className="animate-pulse">
+              <path d="M24 4 A30 30 0 0 1 64 4" />
+              <path d="M86 4 A30 30 0 0 1 126 4" />
             </g>
           )}
-
-          {/* Glow effect when lit dynamically proportional to forward current */}
-          {isLit && !isBurnedOut && (
-            <circle 
-              cx="40" 
-              cy="36" 
-              r={24 * Math.max(0.6, brightness)} 
-              fill={theme.glow} 
-              className="animate-pulse filter blur-sm"
-              opacity={Math.min(1.0, 0.4 + brightness * 0.6)}
-            />
+          {eye(44, 'T')}
+          {eye(106, 'R')}
+          {/* crystal + driver IC between/below the cans */}
+          <rect x="69" y="12" width="12" height="20" rx="5" fill={`url(#${uid}-metal)`} stroke="#64798e" />
+          <rect x="62" y="52" width="26" height="11" rx="1.5" fill="#101d29" />
+          {silk(75, 60, 'MAX232', 5, 'middle', '#9db9cc')}
+          {[30, 114].map((x) => (
+            <rect key={x} x={x} y="66" width="8" height="4" rx="1" fill={ORANGE} opacity="0.9" />
+          ))}
+          <text x="75" y="46" fill="#ffffff" fontSize="8" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+            HC-SR04
+          </text>
+          {isSimulating && (metrics.distanceCm ?? (!hasElement ? simulationValues.distanceCm : undefined)) !== undefined && (
+            <g>
+              <rect x="52" y="-8" width="46" height="13" rx="4" fill={NAVY_DEEP} stroke={ORANGE} />
+              <text x="75" y="1.5" fill={ORANGE_SOFT} fontSize="8" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+                {`${Math.round(metrics.distanceCm ?? simulationValues.distanceCm ?? 0)} cm`}
+              </text>
+            </g>
           )}
+          {/* header strip — holes on catalog pins */}
+          <rect x="28" y="70" width="94" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {pins.map(([x, label]) => (
+            <React.Fragment key={label}>
+              {hole(x, 76)}
+              {silk(x, 68, label, 6)}
+            </React.Fragment>
+          ))}
+        </svg>
+      );
+      break;
+    }
 
-          {/* LED Epoxy dome */}
-          <path 
-            d="M 24 45 L 24 35 A 16 16 0 0 1 56 35 L 56 45 Z" 
-            fill={isBurnedOut ? '#262626' : (isLit ? theme.fill : theme.dark)} 
-            stroke={isBurnedOut ? '#450a0a' : theme.fill} 
-            strokeWidth="1.5" 
+    case 'ldr-module': {
+      // Catalog pins: y=68, x=25 VCC / 50 GND / 75 AO.
+      const pins: Array<[number, string]> = [[25, 'VCC'], [50, 'GND'], [75, 'AO']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="7" y="6" width="86" height="68" rx="5" fill={`url(#${uid}-pcb-blue)`} stroke="#144a75" strokeWidth="2" />
+          {screw(14, 13, 2.8)}
+          {screw(86, 13, 2.8)}
+          {/* LDR disc with serpentine CdS track */}
+          <line x1="28" y1="40" x2="28" y2="50" stroke="#c3cedb" strokeWidth="2" />
+          <line x1="40" y1="40" x2="40" y2="50" stroke="#c3cedb" strokeWidth="2" />
+          <circle cx="34" cy="27" r="16" fill="#b4552d" stroke="#7c3418" strokeWidth="2" />
+          <circle cx="34" cy="27" r="13.5" fill="#c96a3a" />
+          <path
+            d="M24 20 h20 M24 25 h20 M24 30 h20 M24 35 h14"
+            stroke="#5e2410"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            fill="none"
           />
-          <rect 
-            x="20" 
-            y="45" 
-            width="40" 
-            height="6" 
-            rx="1" 
-            fill={isBurnedOut ? '#262626' : (isLit ? theme.fill : theme.dark)} 
-          />
-          {/* Internal anode anvil and post */}
-          <path 
-            d="M 32 45 L 32 36 L 36 34 M 48 45 L 48 30 L 40 32" 
-            stroke={isBurnedOut ? '#525252' : '#ffffff'} 
-            strokeWidth="1.2" 
-            opacity={isLit ? 0.9 : 0.4} 
-            fill="none" 
-          />
-          {/* Long lead (Anode) & Short lead (Cathode) */}
-          <line x1="30" y1="51" x2="30" y2="78" stroke="#cbd5e1" strokeWidth="2.5" />
-          <line x1="50" y1="51" x2="50" y2="78" stroke="#cbd5e1" strokeWidth="2.5" />
-          <text x="30" y="86" fill="#94a3b8" fontSize="7" textAnchor="middle">+</text>
-          <text x="50" y="86" fill="#94a3b8" fontSize="7" textAnchor="middle">-</text>
+          <path d="M44 20 v5 M24 25 v5 M44 30 v5" stroke="#5e2410" strokeWidth="2.2" fill="none" />
+          <ellipse cx="28" cy="19" rx="6" ry="3.4" fill="#fff" opacity="0.3" transform="rotate(-24 28 19)" />
+          {/* sensitivity trim pot */}
+          <rect x="60" y="14" width="24" height="24" rx="3" fill="#2a6db0" stroke="#1d4e79" strokeWidth="1.4" />
+          <circle cx="72" cy="26" r="7.5" fill={`url(#${uid}-metal)`} stroke="#64798e" />
+          <path d="M67 21 L77 31 M77 21 L67 31" stroke="#4a637c" strokeWidth="1.6" />
+          {silk(72, 45, 'SENS', 5.5, 'middle', SILK_DIM)}
+          {/* comparator IC + indicator LED */}
+          <rect x="38" y="48" width="24" height="10" rx="1.5" fill="#101d29" />
+          {silk(50, 55.5, 'LM393', 5.5, 'middle', '#9db9cc')}
+          <circle cx="84" cy="52" r="3" fill={elementState?.isPowered || isSimulating ? ORANGE : '#5b2c0a'} className={isSimulating ? 'animate-pulse' : ''} />
+          {silk(84, 61, 'DO', 5, 'middle', SILK_DIM)}
+          {isSimulating && (metrics.lux ?? metrics.aoVoltage ?? (!hasElement ? simulationValues.lightLux : undefined)) !== undefined && (
+            <g>
+              <rect x="24" y="-9" width="52" height="13" rx="4" fill={NAVY_DEEP} stroke={ORANGE} />
+              <text x="50" y="0.5" fill={ORANGE_SOFT} fontSize="8" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+                {metrics.lux !== undefined
+                  ? `${Math.round(metrics.lux)} lux`
+                  : metrics.aoVoltage !== undefined
+                    ? `AO ${Number(metrics.aoVoltage).toFixed(2)}V`
+                    : `${Math.round(simulationValues.lightLux ?? 0)} lux`}
+              </text>
+            </g>
+          )}
+          <rect x="15" y="62" width="70" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {pins.map(([x, label]) => (
+            <React.Fragment key={label}>
+              {hole(x, 68)}
+              {silk(x, 60.5, label, 6)}
+            </React.Fragment>
+          ))}
+        </svg>
+      );
+      break;
+    }
 
-          {/* Real-time voltage and current tag during simulation */}
-          {isSimulating && elementState && (
-            <text x="40" y="10" fill={isBurnedOut ? '#f43f5e' : '#38bdf8'} fontSize="6.5" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
-              {elementState.voltageDrop.toFixed(1)}V | {(elementState.currentAmps * 1000).toFixed(0)}mA
+    case 'ds18b20-probe': {
+      // Catalog pins: y=56, x=30 VCC (red) / 60 DATA (yellow) / 90 GND (black).
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* split cable: red / yellow / black leads ending on the pin coords */}
+          <path d="M84 22 C104 26 96 44 62 50 C48 53 38 54 30 55" fill="none" stroke="#d93a2b" strokeWidth="3.4" strokeLinecap="round" />
+          <path d="M86 27 C102 34 84 48 60 55" fill="none" stroke="#e8b400" strokeWidth="3.4" strokeLinecap="round" />
+          <path d="M86 32 C100 40 98 50 90 55" fill="none" stroke="#16222e" strokeWidth="3.4" strokeLinecap="round" />
+          {/* stainless waterproof probe tube */}
+          <rect x="6" y="15" width="74" height="21" rx="10" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.6" />
+          <rect x="10" y="18" width="66" height="5" rx="2.5" fill="#ffffff" opacity="0.55" />
+          {[62, 68].map((x) => (
+            <line key={x} x1={x} y1="16" x2={x} y2="35" stroke="#7e97ab" strokeWidth="2" />
+          ))}
+          <rect x="78" y="17" width="12" height="17" rx="3" fill="#16222e" />
+          <text x="38" y="29.5" fill="#33506b" fontSize="8.5" fontWeight="900" fontFamily="monospace" textAnchor="middle">
+            DS18B20
+          </text>
+          {isSimulating && (metrics.tempCelsius ?? (!hasElement ? simulationValues.tempCelsius : undefined)) !== undefined && (
+            <g>
+              <rect x="24" y="-4" width="52" height="14" rx="4" fill={NAVY_DEEP} stroke={ORANGE} />
+              <text x="50" y="6" fill={ORANGE_SOFT} fontSize="8.5" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+                {`${Number(metrics.tempCelsius ?? simulationValues.tempCelsius ?? 0).toFixed(1)} °C`}
+              </text>
+            </g>
+          )}
+          {/* Dupont tips on the pins */}
+          {([
+            [30, '#d93a2b', 'VCC'],
+            [60, '#e8b400', 'DATA'],
+            [90, '#16222e', 'GND']
+          ] as Array<[number, string, string]>).map(([x, color, label]) => (
+            <g key={label}>
+              <rect x={x - 4.5} y="49" width="9" height="12" rx="1.5" fill={color} stroke="#0a141f" strokeWidth="0.8" />
+              <rect x={x - 1.4} y="60" width="2.8" height="5" fill={GOLD} />
+              {silk(x, 46, label, 6, 'middle', '#33506b')}
+            </g>
+          ))}
+        </svg>
+      );
+      break;
+    }
+
+    case 'dht11-sensor': {
+      // Catalog pins: y=88, x=22 VCC / 45 DATA / 68 GND.
+      const pins: Array<[number, string]> = [[22, 'VCC'], [45, 'DATA'], [68, 'GND']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {pins.map(([x]) => (
+            <rect key={x} x={x - 1.8} y="74" width="3.6" height="14" fill="#c3cedb" stroke="#8fa1b5" strokeWidth="0.6" />
+          ))}
+          {/* moulded sensor housing (market blue -> Mindivora navy) */}
+          <rect x="15" y="7" width="60" height="70" rx="7" fill={`url(#${uid}-pcb-blue)`} stroke="#144a75" strokeWidth="2" />
+          <rect x="20" y="12" width="50" height="52" rx="4" fill="#1d5a8a" stroke="#7fb2d9" strokeWidth="1" />
+          {Array.from({ length: 6 }).map((_, row) =>
+            Array.from({ length: 4 }).map((_, col) => (
+              <rect
+                key={`${row}-${col}`}
+                x={25 + col * 11.5}
+                y={16 + row * 8}
+                width="7.5"
+                height="4.6"
+                rx="2.3"
+                fill="#050f1a"
+                stroke="#2c5a80"
+                strokeWidth="0.5"
+              />
+            ))
+          )}
+          <rect x="15" y="64" width="60" height="4" fill={ORANGE} opacity="0.9" />
+          <text x="45" y="76" fill="#ffffff" fontSize="9.5" fontWeight="900" fontFamily="sans-serif" textAnchor="middle" letterSpacing="1">
+            DHT11
+          </text>
+          {isSimulating && (metrics.tempCelsius ?? (!hasElement ? simulationValues.tempCelsius : undefined)) !== undefined && (
+            <g>
+              <rect x="17" y="-9" width="56" height="14" rx="4" fill={NAVY_DEEP} stroke={ORANGE} />
+              <text x="45" y="1" fill={ORANGE_SOFT} fontSize="8.5" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+                {`${Number(metrics.tempCelsius ?? simulationValues.tempCelsius ?? 0).toFixed(1)} °C`}
+              </text>
+            </g>
+          )}
+          {pins.map(([x, label]) => silk(x, 97, label, 6, 'middle', '#33506b'))}
+        </svg>
+      );
+      break;
+    }
+
+    case 'pir-sensor': {
+      // Catalog pins: y=76, x=28 VCC / 55 OUT / 82 GND.
+      const pins: Array<[number, string]> = [[28, 'VCC'], [55, 'OUT'], [82, 'GND']];
+      const motion = isSimulating && !isBurnedOut && Boolean(metrics.motion ?? (!hasElement && elementState?.isPowered));
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="6" y="6" width="98" height="78" rx="6" fill={`url(#${uid}-pcb-green)`} stroke="#0f4d24" strokeWidth="2" />
+          {motion && (
+            <g fill="none" stroke={ORANGE} strokeWidth="2.2" strokeLinecap="round" className="animate-pulse">
+              <path d="M28 12 A34 34 0 0 1 82 12" />
+              <path d="M18 20 A46 46 0 0 1 92 20" opacity="0.6" />
+            </g>
+          )}
+          {/* Fresnel dome */}
+          <circle cx="55" cy="37" r="27" fill="#22384c" />
+          <circle cx="55" cy="37" r="25" fill={`url(#${uid}-dome)`} stroke="#aebfcf" strokeWidth="1.4" />
+          {[19, 13, 7].map((r) => (
+            <circle key={r} cx="55" cy="37" r={r} fill="none" stroke="#b9c9d6" strokeWidth="1.3" />
+          ))}
+          {Array.from({ length: 12 }).map((_, i) => {
+            const a = (i * Math.PI) / 6;
+            return (
+              <line
+                key={i}
+                x1={55 + Math.cos(a) * 7}
+                y1={37 + Math.sin(a) * 7}
+                x2={55 + Math.cos(a) * 24}
+                y2={37 + Math.sin(a) * 24}
+                stroke="#c3d2de"
+                strokeWidth="1"
+              />
+            );
+          })}
+          <ellipse cx="44" cy="25" rx="9" ry="5" fill="#ffffff" opacity="0.75" transform="rotate(-26 44 25)" />
+          {/* delay / sensitivity trim pots */}
+          {[18, 92].map((cx) => (
+            <g key={cx}>
+              <circle cx={cx} cy="62" r="8" fill={`url(#${uid}-orange)`} stroke="#b23c00" strokeWidth="1.2" />
+              <line x1={cx - 4.5} y1="58" x2={cx + 4.5} y2="66" stroke="#7c2d12" strokeWidth="2" strokeLinecap="round" />
+            </g>
+          ))}
+          {silk(18, 76, 'TIME', 5, 'middle', SILK_DIM)}
+          {silk(92, 76, 'SENS', 5, 'middle', SILK_DIM)}
+          <text x="55" y="13" fill="#ffffff" fontSize="7.5" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+            PIR · HC-SR501
+          </text>
+          <rect x="18" y="70" width="74" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {pins.map(([x, label]) => (
+            <React.Fragment key={label}>
+              {hole(x, 76)}
+              {silk(x, 68, label, 6)}
+            </React.Fragment>
+          ))}
+        </svg>
+      );
+      break;
+    }
+
+    case 'potentiometer': {
+      // Catalog pins: y=78, x=20 5V / 45 SIG / 70 GND.
+      const pins: Array<[number, string]> = [[20, '5V'], [45, 'SIG'], [70, 'GND']];
+      const raw = props.sensorValue ?? props.currentValue ?? 512;
+      const frac =
+        metrics.wiperVoltage !== undefined
+          ? Math.min(1, Math.max(0, Number(metrics.wiperVoltage) / 5))
+          : Math.min(1, Math.max(0, raw <= 1 ? raw : raw / 1023));
+      const knobAngle = -135 + frac * 270;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="9" y="12" width="72" height="70" rx="6" fill={`url(#${uid}-pcb-blue)`} stroke="#144a75" strokeWidth="2" />
+          {screw(16, 19, 2.8)}
+          {screw(74, 19, 2.8)}
+          {/* tick arc */}
+          {Array.from({ length: 11 }).map((_, i) => {
+            const a = ((-225 + i * 27) * Math.PI) / 180;
+            const r1 = 27;
+            const r2 = i % 5 === 0 ? 31.5 : 29.5;
+            return (
+              <line
+                key={i}
+                x1={45 + Math.cos(a) * r1}
+                y1={42 + Math.sin(a) * r1}
+                x2={45 + Math.cos(a) * r2}
+                y2={42 + Math.sin(a) * r2}
+                stroke={i === Math.round(frac * 10) ? ORANGE : SILK_DIM}
+                strokeWidth={i % 5 === 0 ? 1.8 : 1.1}
+                strokeLinecap="round"
+              />
+            );
+          })}
+          {/* knurled knob */}
+          <circle cx="45" cy="42" r="22" fill="#0a141f" />
+          <circle cx="45" cy="42" r="21" fill="none" stroke="#1d4e79" strokeWidth="3.4" strokeDasharray="2.6 2.2" />
+          <circle cx="45" cy="42" r="18.5" fill="#2a6db0" stroke="#1d4e79" strokeWidth="1.4" />
+          <circle cx="45" cy="42" r="12" fill="#22639e" stroke="#1d4e79" />
+          <g transform={`rotate(${knobAngle} 45 42)`}>
+            <line x1="45" y1="42" x2="45" y2="26.5" stroke={ORANGE} strokeWidth="3.4" strokeLinecap="round" />
+            <circle cx="45" cy="26.5" r="2.4" fill={ORANGE} />
+          </g>
+          <circle cx="45" cy="42" r="4" fill={`url(#${uid}-metal)`} stroke="#64798e" />
+          {silk(45, 15, metrics.wiperVoltage !== undefined && isSimulating ? `10kΩ · ${Number(metrics.wiperVoltage).toFixed(2)}V` : '10kΩ POT', 6.5)}
+          {pins.map(([x, label]) => (
+            <React.Fragment key={label}>
+              <rect x={x - 1.6} y="66" width="3.2" height="12" fill="#c3cedb" />
+              {hole(x, 78)}
+              {silk(x, 88, label, 6, 'middle', '#33506b')}
+            </React.Fragment>
+          ))}
+        </svg>
+      );
+      break;
+    }
+
+    case 'led-5mm': {
+      // Catalog pins: anode (30,80), cathode (50,80).
+      const colorProp = String(props.color || 'Red');
+      const isLitPhysically = elementState ? elementState.isPowered && !isBurnedOut : Boolean(simulationValues.ledLit);
+      const isLit = isSimulating && isLitPhysically;
+      const ratio = Math.min(1.4, Math.max(0, elementState?.operatingRatio ?? (isLit ? 1 : 0)));
+      const named: Record<string, { fill: string; dark: string }> = {
+        red: { fill: '#ef4444', dark: '#8c2b23' },
+        green: { fill: '#22c55e', dark: '#1d6b3c' },
+        blue: { fill: '#3b82f6', dark: '#274b8f' },
+        yellow: { fill: '#eab308', dark: '#8a6d14' },
+        white: { fill: '#f8fafc', dark: '#9db9cc' },
+        orange: { fill: '#f97316', dark: '#9a4a12' },
+        purple: { fill: '#a855f7', dark: '#5e3490' },
+        pink: { fill: '#ec4899', dark: '#8f2c5c' }
+      };
+      const theme = colorProp.startsWith('#')
+        ? { fill: colorProp, dark: colorProp }
+        : named[colorProp.toLowerCase()] || named.red;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* leads down to the pin coordinates (anode = long leg, left) */}
+          <path d="M30 52 V80" stroke="#c3cedb" strokeWidth="3" strokeLinecap="round" />
+          <path d="M50 52 V72 H50 V80" stroke="#aebfcf" strokeWidth="3" strokeLinecap="round" fill="none" />
+          {silk(30, 89, '+', 8, 'middle', '#33506b')}
+          {silk(50, 89, '−', 8, 'middle', '#33506b')}
+          {/* glow, proportional to operating ratio */}
+          {isLit && !isBurnedOut && (
+            <>
+              <circle cx="40" cy="34" r={17 + ratio * 15} fill={theme.fill} opacity={0.14 + ratio * 0.22} className="animate-pulse" />
+              <circle cx="40" cy="34" r={12 + ratio * 8} fill={theme.fill} opacity={0.25 + ratio * 0.35} className="animate-pulse" />
+            </>
+          )}
+          {/* epoxy dome with the flat cathode side on the right */}
+          <path
+            d="M23 50 V34 A17 17 0 0 1 55 27 V50 Z"
+            fill={isBurnedOut ? '#241d1a' : theme.fill}
+            opacity={isBurnedOut ? 1 : isLit ? 0.96 : 0.62}
+            stroke={isBurnedOut ? '#0d0a09' : theme.dark}
+            strokeWidth="1.6"
+          />
+          <rect x="20" y="49" width="38" height="6" rx="1.6" fill={isBurnedOut ? '#1c1714' : theme.dark} />
+          {/* internal reflector cup, post and bond wire */}
+          <g stroke={isBurnedOut ? '#4a3f38' : '#ffffff'} strokeWidth="1.5" fill="none" opacity={isLit ? 0.95 : 0.55}>
+            <path d="M30 50 V38 L35 34 L40 38 V50" />
+            <path d="M50 50 V31" />
+            <path d="M40 35 Q46 29 50 31" strokeWidth="1" />
+          </g>
+          {isLit && !isBurnedOut && <circle cx="40" cy="35" r={3 + ratio * 2.6} fill="#ffffff" opacity={0.55 + ratio * 0.4} />}
+          <ellipse cx="31" cy="26" rx="5" ry="9" fill="#ffffff" opacity={isBurnedOut ? 0.05 : 0.4} transform="rotate(-18 31 26)" />
+          {isBurnedOut && (
+            <g>
+              <path d="M28 24 L44 44 M46 26 L32 46 M38 18 L40 34" stroke="#0d0a09" strokeWidth="1.6" fill="none" />
+              {[30, 42, 52].map((cx, i) => (
+                <circle
+                  key={cx}
+                  cx={cx}
+                  cy={14 - i * 2}
+                  r={4.5 + i}
+                  fill="#5b5148"
+                  opacity="0.55"
+                  className="mindivora-smoke"
+                  style={{ animationDelay: `${i * 0.55}s` }}
+                />
+              ))}
+              <text x="40" y="8" fill="#c2410c" fontSize="7.5" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+                BURNED OUT
+              </text>
+            </g>
+          )}
+          {isSimulating && elementState && !isBurnedOut && (
+            <text x="40" y="9" fill="#33506b" fontSize="7" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+              {`${elementState.voltageDrop.toFixed(1)}V · ${Number(metrics.currentMa ?? elementState.currentAmps * 1000).toFixed(0)}mA`}
             </text>
           )}
         </svg>
       );
+      break;
     }
 
     case 'sg90-servo': {
-      const angle = isSimulating ? (simulationValues.servoAngle ?? props.angle ?? 90) : (props.angle ?? 90);
-      return (
-        <svg viewBox="0 0 120 110" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* Translucent blue servo body */}
-          <rect x="20" y="24" width="80" height="66" rx="4" fill="#0284c7" stroke="#0369a1" strokeWidth="2" opacity="0.9" />
-          <rect x="8" y="44" width="104" height="12" rx="2" fill="#0369a1" />
-          {/* Mounting screw holes */}
-          <circle cx="14" cy="50" r="3" fill="#0f172a" />
-          <circle cx="106" cy="50" r="3" fill="#0f172a" />
-          {/* Gear head base */}
-          <circle cx="60" cy="46" r="16" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.5" />
-          {/* Rotating White Servo Horn */}
-          <g transform={`rotate(${angle} 60 46)`} className="transition-transform duration-200">
-            <rect x="55" y="16" width="10" height="38" rx="5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.5" />
-            <circle cx="60" cy="22" r="2" fill="#0f172a" />
-            <circle cx="60" cy="46" r="3" fill="#0f172a" />
+      // Catalog pins: y=96, x=32 brown GND / 60 red VCC / 88 orange PWM.
+      const angle = Math.min(180, Math.max(0, metrics.angle ?? (hasElement || !isSimulating ? (props.angle ?? 90) : (simulationValues.servoAngle ?? props.angle ?? 90))));
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* 3-wire lead in the real SG90 colours, ending on the pin coords */}
+          <path d="M46 80 C40 88 34 90 32 95" fill="none" stroke="#7c4a21" strokeWidth="3.6" strokeLinecap="round" />
+          <path d="M52 82 C54 88 58 91 60 95" fill="none" stroke="#d93a2b" strokeWidth="3.6" strokeLinecap="round" />
+          <path d="M58 80 C68 86 82 89 88 95" fill="none" stroke={ORANGE} strokeWidth="3.6" strokeLinecap="round" />
+          {([
+            [32, '#7c4a21', 'GND'],
+            [60, '#d93a2b', 'VCC'],
+            [88, ORANGE, 'PWM']
+          ] as Array<[number, string, string]>).map(([x, color, label]) => (
+            <g key={label}>
+              <rect x={x - 4.5} y="90" width="9" height="11" rx="1.5" fill="#16222e" stroke={color} strokeWidth="1.6" />
+              {silk(x, 109, label, 6, 'middle', '#33506b')}
+            </g>
+          ))}
+          {/* translucent blue SG90 case with the gears showing through */}
+          <rect x="24" y="34" width="72" height="50" rx="5" fill="#2f83c4" opacity="0.94" stroke="#1d5a8a" strokeWidth="2" />
+          <circle cx="44" cy="62" r="11" fill="none" stroke="#bcd9ef" strokeWidth="3" strokeDasharray="3 2.4" opacity="0.75" />
+          <circle cx="66" cy="70" r="8" fill="none" stroke="#bcd9ef" strokeWidth="2.6" strokeDasharray="2.6 2.2" opacity="0.75" />
+          <rect x="24" y="76" width="72" height="4" fill={ORANGE} opacity="0.9" />
+          {/* mounting flange */}
+          <rect x="9" y="50" width="102" height="13" rx="3" fill="#2f83c4" stroke="#1d5a8a" strokeWidth="1.6" />
+          <circle cx="17" cy="56.5" r="3.4" fill="#081726" stroke={SILK_DIM} />
+          <circle cx="103" cy="56.5" r="3.4" fill="#081726" stroke={SILK_DIM} />
+          {/* output gear case + horn (90° = centred, pointing up) */}
+          <circle cx="60" cy="42" r="17" fill="#357fbd" stroke="#1d5a8a" strokeWidth="1.8" />
+          <circle cx="60" cy="42" r="17" fill="none" stroke="#7fb2d9" strokeWidth="2.4" strokeDasharray="3 2.6" />
+          <g transform={`rotate(${angle - 90} 60 42)`} style={{ transition: 'transform 180ms ease-out' }}>
+            <path d="M54 42 L56.5 10 Q60 6 63.5 10 L66 42 Q60 47 54 42 Z" fill="#f4f8fb" stroke="#9db9cc" strokeWidth="1.4" />
+            {[16, 24, 32].map((y) => (
+              <circle key={y} cx="60" cy={y} r="2" fill="#33506b" />
+            ))}
           </g>
-          <text x="60" y="82" fill="#f0f9ff" fontSize="8" fontWeight="bold" fontFamily="sans-serif" textAnchor="middle">
-            SG90 {angle}°
+          <circle cx="60" cy="42" r="4.6" fill={`url(#${uid}-metal)`} stroke="#64798e" />
+          <path d="M57 42 H63 M60 39 V45" stroke="#4a637c" strokeWidth="1.3" />
+          <text x="60" y="72" fill="#ffffff" fontSize="9" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+            {`SG90 · ${Math.round(angle)}°`}
           </text>
         </svg>
       );
+      break;
     }
 
     case 'dc-motor': {
-      const isSpinning = isSimulating && (simulationValues.motorSpeed ?? 0) > 0;
-      return (
-        <svg viewBox="0 0 110 110" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* Motor metal can */}
-          <circle cx="55" cy="55" r="38" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="3" />
-          <circle cx="55" cy="55" r="24" fill="#94a3b8" />
-          <circle cx="55" cy="55" r="6" fill="#475569" />
-          {/* Fan Propeller blades */}
-          <g transform="translate(55,55)" className={isSpinning ? 'animate-spin' : ''}>
-            <ellipse cx="0" cy="-24" rx="6" ry="16" fill="#38bdf8" opacity="0.8" />
-            <ellipse cx="24" cy="0" rx="16" ry="6" fill="#38bdf8" opacity="0.8" />
-            <ellipse cx="0" cy="24" rx="6" ry="16" fill="#38bdf8" opacity="0.8" />
-            <ellipse cx="-24" cy="0" rx="16" ry="6" fill="#38bdf8" opacity="0.8" />
+      // Catalog pins: y=96, x=35 (+) / 75 (−).
+      const directionSign =
+        metrics.direction === 'CCW' || metrics.direction === -1 || metrics.direction === 'reverse' ? -1 : 1;
+      const rawSpeed = !isSimulating || isBurnedOut
+        ? 0
+        : metrics.speedPercent !== undefined
+          ? Number(metrics.speedPercent) * directionSign
+          : hasElement
+            ? (elementState?.isPowered ? (elementState?.operatingRatio ?? 0) * 100 : 0)
+            : (simulationValues.motorSpeed ?? 0);
+      const speedFrac = Math.min(1, Math.abs(rawSpeed) > 100 ? Math.abs(rawSpeed) / 255 : Math.abs(rawSpeed) / 100);
+      const spinning = speedFrac > 0.01;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* terminals down to the pin coordinates */}
+          <path d="M42 74 C38 84 36 90 35 95" fill="none" stroke={ORANGE} strokeWidth="3.4" strokeLinecap="round" />
+          <path d="M68 74 C72 84 74 90 75 95" fill="none" stroke="#16222e" strokeWidth="3.4" strokeLinecap="round" />
+          {silk(35, 107, '+', 9, 'middle', '#c2410c')}
+          {silk(75, 107, '−', 9, 'middle', '#33506b')}
+          {/* pressed-steel can */}
+          <circle cx="55" cy="46" r="35" fill={`url(#${uid}-metal-dark)`} stroke="#4a637c" strokeWidth="2" />
+          <circle cx="55" cy="46" r="31" fill={`url(#${uid}-metal)`} />
+          {[0, 60, 120, 180, 240, 300].map((deg) => {
+            const a = (deg * Math.PI) / 180;
+            return (
+              <rect
+                key={deg}
+                x={55 + Math.cos(a) * 25 - 4}
+                y={46 + Math.sin(a) * 25 - 1.6}
+                width="8"
+                height="3.2"
+                rx="1.6"
+                fill="#7e97ab"
+                transform={`rotate(${deg + 90} ${55 + Math.cos(a) * 25} ${46 + Math.sin(a) * 25})`}
+              />
+            );
+          })}
+          <circle cx="55" cy="46" r="19" fill="#22384c" stroke="#4a637c" strokeWidth="1.4" />
+          {/* fan propeller on the shaft */}
+          <g
+            className={spinning ? 'mindivora-spin' : undefined}
+            style={
+              spinning
+                ? {
+                    animationDuration: `${Math.max(0.12, 0.85 - speedFrac * 0.7)}s`,
+                    animationDirection: rawSpeed < 0 ? 'reverse' : 'normal'
+                  }
+                : undefined
+            }
+          >
+            {[0, 72, 144, 216, 288].map((deg) => (
+              <path
+                key={deg}
+                d="M55 46 C63 38 74 36 79 41 C74 49 63 51 55 46 Z"
+                fill={ORANGE}
+                opacity="0.92"
+                stroke="#b23c00"
+                strokeWidth="0.8"
+                transform={`rotate(${deg} 55 46)`}
+              />
+            ))}
           </g>
-          <text x="55" y="104" fill="#94a3b8" fontSize="7" fontWeight="bold" textAnchor="middle">DC MOTOR</text>
+          <circle cx="55" cy="46" r="6.5" fill={NAVY} stroke={ORANGE} strokeWidth="1.8" />
+          <circle cx="55" cy="46" r="2.4" fill="#c3cedb" />
+          <text x="55" y="10" fill="#33506b" fontSize="7.5" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+            {spinning ? (metrics.rpm !== undefined ? `DC MOTOR · ${Math.round(metrics.rpm)} RPM` : `DC MOTOR · ${Math.round(speedFrac * 100)}%`) : 'DC MOTOR'}
+          </text>
         </svg>
       );
+      break;
     }
 
     case 'piezo-buzzer': {
-      const isBeeping = isSimulating && (simulationValues.buzzerActive ?? false);
-      return (
-        <svg viewBox="0 0 80 80" width={width} height={height} className="drop-shadow-lg select-none">
-          {isBeeping && (
-            <circle cx="40" cy="38" r="32" fill="none" stroke="#eab308" strokeWidth="2" strokeDasharray="4 4" className="animate-ping" />
-          )}
-          <circle cx="40" cy="38" r="28" fill="#1e293b" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="40" cy="38" r="8" fill="#0f172a" />
-          <text x="22" y="24" fill="#ef4444" fontSize="11" fontWeight="bold">+</text>
-          <text x="40" y="60" fill="#94a3b8" fontSize="7" fontWeight="bold" textAnchor="middle">BUZZER</text>
+      // Catalog pins: y=68, x=28 (+) / 52 (−).
+      const isBeeping = isSimulating && !isBurnedOut && (hasElement ? Boolean(elementState?.isPowered) : Boolean(simulationValues.buzzerActive));
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <path d="M28 54 V68 M52 54 V68" stroke="#c3cedb" strokeWidth="3" strokeLinecap="round" />
+          {silk(28, 77, '+', 8, 'middle', '#c2410c')}
+          {silk(52, 77, '−', 8, 'middle', '#33506b')}
+          {isBeeping &&
+            [0, 1].map((i) => (
+              <circle
+                key={i}
+                cx="40"
+                cy="32"
+                r="30"
+                fill="none"
+                stroke={ORANGE}
+                strokeWidth="2.2"
+                className="mindivora-sound-ring"
+                style={{ animationDelay: `${i * 0.45}s` }}
+              />
+            ))}
+          <g className={isBeeping ? 'mindivora-buzz' : undefined}>
+            <circle cx="40" cy="32" r="27" fill="#101d29" stroke="#000" strokeWidth="2" />
+            <circle cx="40" cy="32" r="23" fill="#232326" stroke="#3a3a3e" strokeWidth="1.2" />
+            <circle cx="40" cy="32" r="23" fill="none" stroke={ORANGE} strokeWidth="1.6" strokeDasharray="4 5" opacity="0.85" />
+            <circle cx="40" cy="29" r="6" fill="#050b12" stroke="#3d5468" strokeWidth="1.4" />
+            <text x="24" y="22" fill={ORANGE_SOFT} fontSize="12" fontWeight="900" fontFamily="sans-serif">
+              +
+            </text>
+            <text x="40" y="50" fill={SILK} fontSize="7" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+              {isBeeping && metrics.frequencyHz !== undefined ? `${Math.round(metrics.frequencyHz)} Hz` : 'BUZZER 5V'}
+            </text>
+          </g>
         </svg>
       );
+      break;
     }
 
     case 'lcd-1602-i2c': {
-      let l1 = simulationValues.lcdLine1;
-      let l2 = simulationValues.lcdLine2;
-      if (!l1 && simulationValues.lcdText) {
-        if (simulationValues.lcdText.includes('\n')) {
-          const parts = simulationValues.lcdText.split('\n');
-          l1 = parts[0];
-          l2 = parts[1] || '';
-        } else {
-          l1 = simulationValues.lcdText;
-        }
+      // Catalog pins: y=78, x=30 GND / 60 VCC / 90 SDA / 120 SCL.
+      const pins: Array<[number, string]> = [[30, 'GND'], [60, 'VCC'], [90, 'SDA'], [120, 'SCL']];
+      let l1 = metrics.line1 ?? (!hasElement ? simulationValues.lcdLine1 : undefined);
+      let l2 = metrics.line2 ?? (!hasElement ? simulationValues.lcdLine2 : undefined);
+      if (!l1 && !hasElement && simulationValues.lcdText) {
+        const parts = simulationValues.lcdText.split('\n');
+        l1 = parts[0];
+        l2 = parts[1] || '';
       }
-      const displayLine1 = (l1 !== undefined && l1 !== '') ? l1 : (props.line1 || 'STEAM LAB 2026');
-      const displayLine2 = (l2 !== undefined && l2 !== '') ? l2 : (props.line2 || 'System Active');
-
-      return (
-        <svg viewBox="0 0 170 90" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* Blue PCB frame */}
-          <rect x="6" y="6" width="158" height="78" rx="4" fill="#1e3a8a" stroke="#1d4ed8" strokeWidth="2" />
-          {/* Black metal bezel */}
-          <rect x="18" y="14" width="134" height="52" rx="3" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
-          {/* Backlit screen area */}
-          <rect x="24" y="20" width="122" height="40" rx="2" fill="#0284c7" className={isSimulating ? 'brightness-125' : ''} />
-          {/* LCD Text readout Line 1 (16 chars max) */}
-          <text x="30" y="36" fill="#f0f9ff" fontSize="9" fontFamily="monospace" fontWeight="bold">
-            {displayLine1.slice(0, 16).padEnd(16, ' ')}
+      const line1 = (l1 !== undefined && l1 !== '' ? l1 : props.line1 || 'STEAM LAB 2026').slice(0, 16);
+      const line2 = (l2 !== undefined && l2 !== '' ? l2 : props.line2 || 'Ready...').slice(0, 16);
+      const backlight = props.backlight !== false;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="5" y="4" width="160" height="84" rx="5" fill={`url(#${uid}-pcb-blue)`} stroke="#144a75" strokeWidth="2" />
+          {screw(12, 11, 2.8)}
+          {screw(158, 11, 2.8)}
+          {/* metal bezel + backlit glass */}
+          <rect x="15" y="10" width="140" height="50" rx="3" fill="#101d29" stroke="#3d5468" strokeWidth="1.6" />
+          <rect
+            x="21"
+            y="16"
+            width="128"
+            height="38"
+            rx="2"
+            fill={backlight ? `url(#${uid}-screen)` : '#5f7163'}
+            opacity={isSimulating ? 1 : 0.88}
+          />
+          {Array.from({ length: 15 }).map((_, i) => (
+            <line key={i} x1={29 + i * 8} y1="17" x2={29 + i * 8} y2="53" stroke="#ffffff" strokeWidth="0.5" opacity="0.07" />
+          ))}
+          <text x="26" y="33" fill="#eaf6ff" fontSize="11" fontFamily="monospace" fontWeight="bold" letterSpacing="1.6">
+            {line1}
           </text>
-          {/* LCD Text readout Line 2 (16 chars max) */}
-          <text x="30" y="50" fill="#bae6fd" fontSize="8" fontFamily="monospace">
-            {displayLine2.slice(0, 16).padEnd(16, ' ')}
+          <text x="26" y="49" fill="#bcd9ef" fontSize="11" fontFamily="monospace" letterSpacing="1.6">
+            {line2}
           </text>
+          {isSimulating && (
+            <rect x={26 + line2.length * 8.1} y="41" width="6.5" height="10" fill={ORANGE} opacity="0.85" className="animate-pulse" />
+          )}
+          {/* I2C backpack hint + contrast pot */}
+          <rect x="132" y="62" width="26" height="9" rx="1.5" fill="#101d29" />
+          {silk(145, 69, 'PCF8574', 5, 'middle', SILK_DIM)}
+          <circle cx="152" cy="66" r="0" fill="none" />
+          {silk(85, 69, 'LCD 1602 · I2C', 6, 'middle', SILK_DIM)}
+          <rect x="18" y="72" width="118" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {pins.map(([x, label]) => (
+            <React.Fragment key={label}>
+              {hole(x, 78)}
+              {silk(x, 70, label, 6)}
+            </React.Fragment>
+          ))}
         </svg>
       );
+      break;
     }
 
     case 'relay-module': {
-      const isRelayOn = (simulationValues.relayActive ?? false) || Boolean(elementState?.isPowered);
-      return (
-        <svg viewBox="0 0 110 90" width={width} height={height} className="drop-shadow-lg select-none">
-          <rect x="8" y="8" width="94" height="74" rx="4" fill="#1e293b" stroke="#334155" strokeWidth="2" />
-          {/* Blue Songle Relay Box */}
-          <rect x="18" y="16" width="50" height="48" rx="2" fill="#0284c7" stroke="#0369a1" strokeWidth="1.5" />
-          <text x="43" y="36" fill="#f8fafc" fontSize="7" fontWeight="bold" textAnchor="middle">SONGLE</text>
-          <text x="43" y="46" fill="#bae6fd" fontSize="6" fontFamily="monospace" textAnchor="middle">5V RELAY</text>
-          {/* Status LED */}
-          <circle cx="26" cy="22" r="3" fill={isRelayOn ? "#22c55e" : "#475569"} className={isRelayOn ? "drop-shadow" : ""} />
-          {/* Terminal Block */}
-          <rect x="74" y="18" width="20" height="44" rx="2" fill="#15803d" />
-          <circle cx="84" cy="28" r="3" fill="#94a3b8" />
-          <circle cx="84" cy="40" r="3" fill="#94a3b8" />
-          <circle cx="84" cy="52" r="3" fill="#94a3b8" />
+      // Catalog pins: y=78, x=25 VCC / 55 GND / 85 IN.
+      const pins: Array<[number, string]> = [[25, 'VCC'], [55, 'GND'], [85, 'IN']];
+      const isOn = isSimulating && !isBurnedOut && (metrics.state !== undefined ? metrics.state === 'ON' || metrics.state === true || metrics.state === 1 : hasElement ? Boolean(elementState?.isPowered) : Boolean(simulationValues.relayActive));
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="5" y="5" width="100" height="80" rx="6" fill={`url(#${uid}-pcb-blue)`} stroke="#144a75" strokeWidth="2" />
+          {screw(12, 12, 2.8)}
+          {screw(12, 78, 2.8)}
+          {/* blue relay can, as sold on the common 5V module */}
+          <rect x="14" y="12" width="44" height="52" rx="3" fill="#2f6fb4" stroke="#1d4e79" strokeWidth="1.6" />
+          <rect x="14" y="12" width="44" height="10" rx="3" fill="#1d4e79" opacity="0.65" />
+          <text x="36" y="20.5" fill="#ffffff" fontSize="7.5" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+            RELAY
+          </text>
+          <text x="36" y="33" fill={SILK} fontSize="7" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+            5VDC
+          </text>
+          <text x="36" y="42" fill={SILK_DIM} fontSize="5.5" fontFamily="monospace" textAnchor="middle">
+            10A 250VAC
+          </text>
+          {/* contact diagram: switch closes when energised */}
+          <g stroke={SILK_DIM} strokeWidth="1.4">
+            <line x1="24" y1="56" x2="36" y2="56" />
+            <line x1="44" y1="50" x2="50" y2="50" />
+            <line x1="44" y1="60" x2="50" y2="60" />
+          </g>
+          <line x1="36" y1="56" x2="44" y2={isOn ? 50 : 60} stroke={ORANGE} strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="24" cy="56" r="2" fill={SILK} />
+          {/* optocoupler + status LED */}
+          <rect x="62" y="26" width="16" height="22" rx="2" fill="#101d29" stroke="#33475c" />
+          {silk(70, 40, '817', 6, 'middle', '#9db9cc')}
+          <circle cx="70" cy="17" r="4" fill={isOn ? '#ef4444' : '#5b1a1a'} className={isOn ? 'animate-pulse' : ''} />
+          {isOn && <circle cx="70" cy="17" r="8" fill="#ef4444" opacity="0.3" />}
+          {silk(70, 58, isOn ? 'ON' : 'OFF', 6.5, 'middle', isOn ? ORANGE_SOFT : SILK_DIM)}
+          {/* screw terminal block */}
+          <rect x="82" y="12" width="20" height="52" rx="2.5" fill="#123524" stroke="#0a2417" strokeWidth="1.4" />
+          {([
+            [22, 'NO'],
+            [38, 'COM'],
+            [54, 'NC']
+          ] as Array<[number, string]>).map(([y, label]) => (
+            <g key={label}>
+              <rect x="84" y={y - 7} width="16" height="14" rx="1.5" fill="#1a4a33" stroke="#0a2417" />
+              {screw(92, y, 3.6)}
+              {silk(79, y + 2, label, 5.5, 'end', SILK_DIM)}
+            </g>
+          ))}
+          <rect x="15" y="72" width="80" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {pins.map(([x, label]) => (
+            <React.Fragment key={label}>
+              {hole(x, 78)}
+              {silk(x, 70, label, 6)}
+            </React.Fragment>
+          ))}
         </svg>
       );
+      break;
     }
 
     case 'resistor-220':
     case 'resistor-10k': {
+      // Catalog pins: (10,22) and (90,22). Real band codes:
+      // 220Ω = red-red-brown-gold, 10kΩ = brown-black-orange-gold.
       const is10k = component.defId === 'resistor-10k';
-      return (
-        <svg viewBox="0 0 100 45" width={width} height={height} className="drop-shadow-md select-none">
-          {/* Metal axial leads */}
-          <line x1="8" y1="22" x2="28" y2="22" stroke="#cbd5e1" strokeWidth="3" />
-          <line x1="72" y1="22" x2="92" y2="22" stroke="#cbd5e1" strokeWidth="3" />
-          {/* Ceramic Resistor Body */}
-          <rect x="28" y="12" width="44" height="20" rx="8" fill="#d97706" stroke="#b45309" strokeWidth="1.5" />
-          {/* Color bands */}
-          {is10k ? (
-            <>
-              <rect x="36" y="12" width="4" height="20" fill="#78350f" /> {/* Brown */}
-              <rect x="44" y="12" width="4" height="20" fill="#000000" /> {/* Black */}
-              <rect x="52" y="12" width="4" height="20" fill="#ea580c" /> {/* Orange */}
-              <rect x="62" y="12" width="4" height="20" fill="#eab308" /> {/* Gold */}
-            </>
-          ) : (
-            <>
-              <rect x="36" y="12" width="4" height="20" fill="#ef4444" /> {/* Red */}
-              <rect x="44" y="12" width="4" height="20" fill="#ef4444" /> {/* Red */}
-              <rect x="52" y="12" width="4" height="20" fill="#78350f" /> {/* Brown */}
-              <rect x="62" y="12" width="4" height="20" fill="#eab308" /> {/* Gold */}
-            </>
-          )}
-          <text x="50" y="40" fill="#94a3b8" fontSize="7" fontWeight="bold" textAnchor="middle">{props.resistance || (is10k ? '10kΩ' : '220Ω')}</text>
+      const bands = is10k ? ['#7c4a21', '#161616', '#f97316', '#d9a441'] : ['#d93a2b', '#d93a2b', '#7c4a21', '#d9a441'];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <clipPath id={`${uid}-resbody`}>
+            <path d="M30 13 Q26 22 30 31 L70 31 Q74 22 70 13 Z" />
+          </clipPath>
+          {/* axial leads to the pin coordinates */}
+          <path d="M10 22 H32 M68 22 H90" stroke="#b8c6d4" strokeWidth="2.6" strokeLinecap="round" />
+          {/* tan ceramic body with bulged ends */}
+          <path
+            d="M30 13 Q26 22 30 31 L70 31 Q74 22 70 13 Z"
+            fill={isBurnedOut ? '#3a2c20' : '#dcb57e'}
+            stroke={isBurnedOut ? '#17100a' : '#b98d4f'}
+            strokeWidth="1.4"
+          />
+          <g clipPath={`url(#${uid}-resbody)`}>
+            <rect x="30" y="13" width="40" height="6" fill="#ffffff" opacity="0.35" />
+            {bands.map((color, i) => (
+              <rect key={i} x={37 + i * 8 + (i === 3 ? 3 : 0)} y="12" width="4.6" height="20" fill={isBurnedOut ? '#241a10' : color} />
+            ))}
+            {isBurnedOut && <ellipse cx="50" cy="22" rx="13" ry="8" fill="#120c07" opacity="0.8" />}
+          </g>
+          <text x="50" y="42" fill="#33506b" fontSize="8" fontWeight="900" fontFamily="monospace" textAnchor="middle">
+            {props.resistance || (is10k ? '10kΩ' : '220Ω')}
+          </text>
         </svg>
       );
+      break;
     }
 
-    case 'push-button':
-      return (
-        <svg viewBox="0 0 80 80" width={width} height={height} className="drop-shadow-md select-none">
-          <rect x="14" y="14" width="52" height="52" rx="4" fill="#334155" stroke="#1e293b" strokeWidth="2" />
-          {/* 4 metal leads */}
-          <rect x="8" y="22" width="6" height="6" fill="#cbd5e1" />
-          <rect x="66" y="22" width="6" height="6" fill="#cbd5e1" />
-          <rect x="8" y="52" width="6" height="6" fill="#cbd5e1" />
-          <rect x="66" y="52" width="6" height="6" fill="#cbd5e1" />
-          {/* Center round button cap */}
-          <circle cx="40" cy="40" r="16" fill="#0f172a" stroke="#475569" strokeWidth="2" />
-          <circle cx="40" cy="40" r="11" fill="#ef4444" className="cursor-pointer active:scale-90 transition-transform" />
+    case 'push-button': {
+      // Catalog pins: (15,25) 1A, (65,25) 1B, (15,55) 2A, (65,55) 2B.
+      const pressed = metrics.pressed !== undefined ? Boolean(metrics.pressed) : Boolean(props.isPressed) || Number(props.sensorValue ?? 0) > 0;
+      const legs: Array<[number, number]> = [[15, 25], [65, 25], [15, 55], [65, 55]];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* bent metal legs out to the pin coordinates */}
+          {legs.map(([x, y]) => (
+            <g key={`${x}-${y}`}>
+              <path
+                d={`M${x < 40 ? 26 : 54} ${y} H${x}`}
+                stroke="#b8c6d4"
+                strokeWidth="3.4"
+                strokeLinecap="round"
+              />
+              <circle cx={x} cy={y} r="3" fill="#e8eff5" stroke="#8fa1b5" />
+            </g>
+          ))}
+          {/* 6x6 tactile switch body with metal top plate */}
+          <rect x="24" y="20" width="32" height="40" rx="3" fill="#1c1c1e" stroke="#000" strokeWidth="1.6" />
+          <rect x="27" y="23" width="26" height="34" rx="2" fill={`url(#${uid}-metal)`} stroke="#8fa1b5" />
+          {[[30, 26], [50, 26], [30, 54], [50, 54]].map(([x, y]) => (
+            <circle key={`${x}-${y}`} cx={x} cy={y} r="1.8" fill="#7e97ab" />
+          ))}
+          <circle cx="40" cy="40" r="13" fill="#2c2c2e" />
+          <circle
+            cx="40"
+            cy="40"
+            r={pressed ? 9 : 10.5}
+            fill={pressed ? '#c2410c' : `url(#${uid}-orange)`}
+            stroke="#9a3400"
+            strokeWidth="1.4"
+            style={{ transition: 'r 90ms ease-out' }}
+          />
+          <ellipse cx="36" cy="35" rx="4" ry="2.6" fill="#ffffff" opacity={pressed ? 0.15 : 0.45} transform="rotate(-24 36 35)" />
+          {pressed && <circle cx="40" cy="40" r="16" fill="none" stroke={ORANGE} strokeWidth="1.8" className="animate-pulse" />}
+          {silk(15, 17, '1A', 6, 'middle', '#33506b')}
+          {silk(65, 17, '1B', 6, 'middle', '#33506b')}
+          {silk(15, 68, '2A', 6, 'middle', '#33506b')}
+          {silk(65, 68, '2B', 6, 'middle', '#33506b')}
         </svg>
       );
+      break;
+    }
 
-    case 'breadboard-half':
-      return (
-        <svg viewBox="0 0 250 140" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* White Breadboard plastic body */}
-          <rect x="6" y="6" width="238" height="128" rx="6" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
-          {/* Top power bus lines */}
-          <line x1="20" y1="12" x2="230" y2="12" stroke="#ef4444" strokeWidth="1.5" />
-          <line x1="20" y1="22" x2="230" y2="22" stroke="#3b82f6" strokeWidth="1.5" />
-          {/* Bottom power bus lines */}
-          <line x1="20" y1="118" x2="230" y2="118" stroke="#ef4444" strokeWidth="1.5" />
-          <line x1="20" y1="128" x2="230" y2="128" stroke="#3b82f6" strokeWidth="1.5" />
+    case 'breadboard-half': {
+      // Catalog pins: rails y=16 / y=124 (x=40 +, x=210 −), rows y=50 (x=70, x=180).
+      const cols = Array.from({ length: 29 }, (_, i) => 27 + i * 7.1);
+      const railRows: Array<[number, string]> = [[16, '#d93a2b'], [25, '#2a6db0'], [115, '#2a6db0'], [124, '#d93a2b']];
+      const topRows = [36, 43, 50, 57, 64];
+      const bottomRows = [78, 85, 92, 99, 106];
+      const holeGrid = (rows: number[]) =>
+        rows.map((y) =>
+          cols.map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.9" fill="#3a3f45" stroke="#c9ced4" strokeWidth="0.5" />)
+        );
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="5" y="5" width="240" height="130" rx="7" fill="#f7f5ef" stroke="#c9c4b8" strokeWidth="2" />
+          <rect x="5" y="5" width="240" height="130" rx="7" fill="none" stroke="#ffffff" strokeWidth="1" opacity="0.8" />
+          {/* power rails: real red (+) / blue (−) lines beside the hole rows */}
+          <line x1="18" y1="10.5" x2="232" y2="10.5" stroke="#d93a2b" strokeWidth="1.8" />
+          <line x1="18" y1="30.5" x2="232" y2="30.5" stroke="#2a6db0" strokeWidth="1.8" />
+          <line x1="18" y1="109.5" x2="232" y2="109.5" stroke="#2a6db0" strokeWidth="1.8" />
+          <line x1="18" y1="129.5" x2="232" y2="129.5" stroke="#d93a2b" strokeWidth="1.8" />
+          <text x="12" y="19" fill="#d93a2b" fontSize="9" fontWeight="900" fontFamily="sans-serif">+</text>
+          <text x="12" y="28" fill="#2a6db0" fontSize="9" fontWeight="900" fontFamily="sans-serif">−</text>
+          <text x="12" y="118" fill="#2a6db0" fontSize="9" fontWeight="900" fontFamily="sans-serif">−</text>
+          <text x="12" y="127" fill="#d93a2b" fontSize="9" fontWeight="900" fontFamily="sans-serif">+</text>
+          {railRows.map(([y]) => cols.map((x) => <circle key={`r-${x}-${y}`} cx={x} cy={y} r="1.9" fill="#3a3f45" stroke="#c9ced4" strokeWidth="0.5" />))}
+          {/* terminal strips a–e / f–j with the centre channel */}
+          {holeGrid(topRows)}
+          {holeGrid(bottomRows)}
+          <rect x="14" y="68.5" width="222" height="5" rx="2" fill="#e3ded2" stroke="#cfc9ba" strokeWidth="0.7" />
+          {['a', 'b', 'c', 'd', 'e'].map((letter, i) => (
+            <text key={letter} x="16" y={topRows[i] + 2.4} fill="#8a8578" fontSize="6.5" fontFamily="monospace" fontWeight="bold">
+              {letter}
+            </text>
+          ))}
+          {['f', 'g', 'h', 'i', 'j'].map((letter, i) => (
+            <text key={letter} x="16" y={bottomRows[i] + 2.4} fill="#8a8578" fontSize="6.5" fontFamily="monospace" fontWeight="bold">
+              {letter}
+            </text>
+          ))}
+          {[1, 5, 10, 15, 20, 25].map((n) => (
+            <text key={n} x={27 + (n - 1) * 7.1} y="34" fill="#8a8578" fontSize="5.5" fontFamily="monospace" textAnchor="middle">
+              {n}
+            </text>
+          ))}
+          <text x="125" y="72.6" fill={ORANGE} fontSize="6" fontWeight="900" fontFamily="monospace" letterSpacing="2" textAnchor="middle">
+            MINDIVORA · MB-102
+          </text>
+        </svg>
+      );
+      break;
+    }
 
-          {/* Center divider channel */}
-          <rect x="16" y="68" width="218" height="4" fill="#e2e8f0" />
-          
-          {/* Matrix pin holes visual dots */}
-          {Array.from({ length: 16 }).map((_, c) => (
-            <React.Fragment key={c}>
-              <circle cx={30 + c * 12} cy="38" r="2" fill="#94a3b8" />
-              <circle cx={30 + c * 12} cy="48" r="2" fill="#94a3b8" />
-              <circle cx={30 + c * 12} cy="58" r="2" fill="#94a3b8" />
-              <circle cx={30 + c * 12} cy="82" r="2" fill="#94a3b8" />
-              <circle cx={30 + c * 12} cy="92" r="2" fill="#94a3b8" />
-              <circle cx={30 + c * 12} cy="102" r="2" fill="#94a3b8" />
+    case 'battery-9v': {
+      // Catalog pins: + (35,22), − (65,22) — the real 9V snap terminals.
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* terminals: small hex positive, larger round negative socket */}
+          <polygon
+            points="35,11 41.5,15 41.5,23 35,27 28.5,23 28.5,15"
+            fill={`url(#${uid}-metal)`}
+            stroke="#64798e"
+            strokeWidth="1.3"
+          />
+          <circle cx="35" cy="19" r="2.6" fill="#8fa1b5" />
+          <circle cx="65" cy="19" r="8.5" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.3" />
+          <circle cx="65" cy="19" r="4.6" fill="#3a4754" />
+          {/* black can with the copper/gold top band of a real 9V block */}
+          <rect x="15" y="26" width="70" height="88" rx="7" fill="#17181a" stroke="#000" strokeWidth="2" />
+          <rect x="15" y="26" width="70" height="24" rx="7" fill="#c77b2d" />
+          <rect x="15" y="44" width="70" height="6" fill="#a8641f" />
+          <rect x="19" y="30" width="7" height="80" rx="3.5" fill="#ffffff" opacity="0.14" />
+          <text x="35" y="42" fill="#17181a" fontSize="13" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">+</text>
+          <text x="65" y="42" fill="#17181a" fontSize="13" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">−</text>
+          <text x="50" y="82" fill="#ffffff" fontSize="24" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+            9V
+          </text>
+          <text x="50" y="96" fill="#c9ced4" fontSize="7.5" fontFamily="monospace" letterSpacing="2.4" textAnchor="middle">
+            ALKALINE
+          </text>
+          <text x="50" y="108" fill={ORANGE} fontSize="7" fontWeight="900" fontFamily="monospace" letterSpacing="1.6" textAnchor="middle">
+            MINDIVORA
+          </text>
+        </svg>
+      );
+      break;
+    }
+
+    case 'regulator-5v': {
+      // Catalog pins: y=68, x=20 IN / 40 GND / 60 OUT (TO-220, formed leads).
+      const pins: Array<[number, string]> = [[20, 'IN'], [40, 'GND'], [60, 'OUT']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {pins.map(([x], i) => (
+            <path
+              key={x}
+              d={`M${28 + i * 12} 52 V60 Q${28 + i * 12} 65 ${x} 65 V68`}
+              fill="none"
+              stroke="#b8c6d4"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+            />
+          ))}
+          {/* TO-220 metal tab with mounting hole */}
+          <rect x="25" y="5" width="30" height="22" rx="2.5" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.4" />
+          <circle cx="40" cy="14" r="4.4" fill="#eef3f7" stroke="#64798e" strokeWidth="1.2" />
+          {/* epoxy body */}
+          <rect x="19" y="24" width="42" height="30" rx="2.5" fill="#1c1c1e" stroke="#000" strokeWidth="1.6" />
+          <rect x="19" y="24" width="42" height="5" fill="#2e2e30" />
+          <text x="40" y="40" fill="#e8eff5" fontSize="9" fontWeight="900" fontFamily="monospace" textAnchor="middle">
+            LM7805
+          </text>
+          <text x="40" y="50" fill={ORANGE_SOFT} fontSize="6.5" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+            +5V · 1.5A
+          </text>
+          {pins.map(([x, label]) => silk(x, 77, label, 6.5, 'middle', '#33506b'))}
+        </svg>
+      );
+      break;
+    }
+
+    case 'usb-power-5v': {
+      // Catalog pins: y=44, x=25 +5V / 65 GND.
+      const pins: Array<[number, string]> = [[25, '+5V'], [65, 'GND']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="7" y="7" width="76" height="46" rx="5" fill={`url(#${uid}-pcb-blue)`} stroke="#144a75" strokeWidth="2" />
+          {/* USB-A female socket with tongue and gold contacts */}
+          <rect x="27" y="11" width="38" height="24" rx="2.5" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.5" />
+          <rect x="31" y="15" width="30" height="16" rx="1.5" fill="#22384c" />
+          <rect x="33" y="23" width="26" height="6" fill="#2a6db0" />
+          {[37, 44, 51].map((x) => (
+            <rect key={x} x={x} y="24" width="3.4" height="4" fill={GOLD} />
+          ))}
+          <circle cx="15" cy="17" r="3" fill={elementState?.isPowered || isSimulating ? '#34d399' : '#14532d'} className={isSimulating ? 'animate-pulse' : ''} />
+          {silk(74, 20, 'USB', 6.5, 'end')}
+          {silk(74, 29, '5V⎓2A', 6, 'end', ORANGE_SOFT)}
+          <rect x="14" y="38" width="62" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          {pins.map(([x, label]) => (
+            <React.Fragment key={label}>
+              {hole(x, 44)}
+              {silk(x, 36, label, 6)}
             </React.Fragment>
           ))}
-          <text x="125" y="70" fill="#94a3b8" fontSize="7" fontWeight="bold" fontFamily="monospace" textAnchor="middle">HALF BREADBOARD</text>
         </svg>
       );
-
-    case 'battery-9v':
-      return (
-        <svg viewBox="0 0 100 120" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* Battery body */}
-          <rect x="14" y="24" width="72" height="88" rx="6" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
-          {/* Top brass contacts */}
-          <circle cx="35" cy="18" r="7" fill="#eab308" stroke="#ca8a04" strokeWidth="1.5" />
-          <rect x="58" y="12" width="14" height="12" rx="2" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="1.5" />
-          {/* Golden accent strip */}
-          <rect x="14" y="24" width="72" height="18" fill="#eab308" />
-          <text x="50" y="36" fill="#0f172a" fontSize="10" fontWeight="bold" fontFamily="sans-serif" textAnchor="middle">9V DC</text>
-          <text x="50" y="74" fill="#f8fafc" fontSize="11" fontWeight="bold" fontFamily="sans-serif" textAnchor="middle">STEAM</text>
-          <text x="50" y="86" fill="#94a3b8" fontSize="7" fontFamily="monospace" textAnchor="middle">ALKALINE</text>
-        </svg>
-      );
-
-    case 'regulator-5v':
-      return (
-        <svg viewBox="0 0 80 80" width={width} height={height} className="drop-shadow-lg select-none">
-          {/* TO-220 Metal heatsink tab */}
-          <rect x="22" y="8" width="36" height="20" rx="2" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="1.5" />
-          <circle cx="40" cy="18" r="4" fill="#475569" />
-          {/* Black epoxy body */}
-          <rect x="18" y="24" width="44" height="32" rx="2" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
-          <text x="40" y="42" fill="#f8fafc" fontSize="8" fontWeight="bold" fontFamily="monospace" textAnchor="middle">LM7805</text>
-          <text x="40" y="51" fill="#94a3b8" fontSize="6" fontFamily="sans-serif" textAnchor="middle">+5V REG</text>
-          {/* 3 metal leads */}
-          <line x1="26" y1="56" x2="26" y2="72" stroke="#cbd5e1" strokeWidth="2.5" />
-          <line x1="40" y1="56" x2="40" y2="72" stroke="#cbd5e1" strokeWidth="2.5" />
-          <line x1="54" y1="56" x2="54" y2="72" stroke="#cbd5e1" strokeWidth="2.5" />
-        </svg>
-      );
-
-    case 'usb-power-5v':
-      return (
-        <svg viewBox="0 0 90 60" width={width} height={height} className="drop-shadow-md select-none">
-          <rect x="8" y="8" width="74" height="44" rx="4" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
-          <rect x="24" y="16" width="42" height="28" rx="2" fill="#cbd5e1" stroke="#94a3b8" strokeWidth="1.5" />
-          <rect x="30" y="22" width="30" height="16" fill="#1e293b" />
-          <circle cx="16" cy="30" r="3" fill="#22c55e" className="animate-pulse" />
-          <text x="45" y="50" fill="#38bdf8" fontSize="7" fontWeight="bold" textAnchor="middle">5V USB</text>
-        </svg>
-      );
+      break;
+    }
 
     case 'avometer-dmm': {
+      // Catalog pins: y=165, x=45 V/Ω / 75 COM / 105 10A.
       const mode = (props.mode as 'voltmeter' | 'ammeter' | 'ohmmeter') || 'voltmeter';
-      const readout = avometerReadout?.displayString || (mode === 'voltmeter' ? '0.00 V' : mode === 'ammeter' ? '0.00 A' : 'O.L MΩ');
-
-      // Rotary dial angles
-      // Voltmeter: -45 deg, Ammeter: 0 deg, Ohmmeter: 45 deg
-      const dialAngles: Record<string, number> = {
-        voltmeter: -45,
-        ammeter: 0,
-        ohmmeter: 45
-      };
+      const readout =
+        avometerReadout?.displayString ||
+        (mode === 'voltmeter' ? '0.00 V' : mode === 'ammeter' ? '0.00 A' : 'O.L MΩ');
+      const dialAngles: Record<string, number> = { voltmeter: -45, ammeter: 0, ohmmeter: 45 };
       const angle = dialAngles[mode] ?? -45;
-
-      return (
-        <svg viewBox="0 0 150 190" width={width} height={height} className="drop-shadow-2xl select-none">
-          {/* Ruggedized Multimeter Outer Shell (Yellow Fluke / STEAM Holster) */}
-          <rect x="6" y="6" width="138" height="178" rx="14" fill="#f59e0b" stroke="#d97706" strokeWidth="3" />
-          {/* Inner dark body */}
-          <rect x="12" y="12" width="126" height="166" rx="10" fill="#0f172a" stroke="#1e293b" strokeWidth="2" />
-
-          {/* Top Brand Name */}
-          <text x="75" y="24" fill="#fbbf24" fontSize="8" fontWeight="bold" fontFamily="sans-serif" textAnchor="middle" letterSpacing="1">
-            STEAM DMM-87V
+      const jacks: Array<[number, string, string]> = [
+        [45, 'V Ω', '#d93a2b'],
+        [75, 'COM', '#3a4754'],
+        [105, '10A', '#d93a2b']
+      ];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* amber/yellow rubber holster like a real handheld DMM */}
+          <rect x="5" y="5" width="140" height="180" rx="16" fill="#f2a007" stroke="#c47e04" strokeWidth="3" />
+          {[40, 70, 100, 130].map((y) => (
+            <React.Fragment key={y}>
+              <rect x="5" y={y} width="7" height="16" rx="3" fill="#d98e06" />
+              <rect x="138" y={y} width="7" height="16" rx="3" fill="#d98e06" />
+            </React.Fragment>
+          ))}
+          <rect x="14" y="13" width="122" height="164" rx="12" fill="#1c2733" stroke="#0d151d" strokeWidth="2" />
+          <text x="75" y="26" fill={ORANGE_SOFT} fontSize="8.5" fontWeight="900" fontFamily="sans-serif" textAnchor="middle" letterSpacing="1.2">
+            MINDIVORA DMM-87
           </text>
-
-          {/* High-Contrast LCD Screen Bezel */}
-          <rect x="20" y="28" width="110" height="38" rx="4" fill="#1e293b" stroke="#334155" strokeWidth="1.5" />
-          {/* LCD Screen Display Glass (Greenish/Grey backlight) */}
-          <rect x="24" y="32" width="102" height="30" rx="3" fill={isSimulating ? '#a3e635' : '#84cc16'} opacity={isSimulating ? '0.9' : '0.65'} />
-
-          {/* LCD Display Content */}
-          <g fontFamily="monospace">
-            {/* Mode & Auto indicator */}
-            <text x="28" y="42" fill="#14532d" fontSize="7" fontWeight="bold">
-              AUTO  {mode === 'voltmeter' ? 'DC V' : mode === 'ammeter' ? 'DC mA' : 'RES Ω'}
-            </text>
-            {/* Live Numerical Readout */}
-            <text x="122" y="55" fill="#052e16" fontSize="13" fontWeight="900" textAnchor="end" letterSpacing="0.5">
-              {readout}
-            </text>
-            {/* Simulation Active dot */}
-            {isSimulating && (
-              <circle cx="28" cy="53" r="2.5" fill="#15803d" className="animate-pulse" />
-            )}
-          </g>
-
-          {/* Rotary Mode Selector Dial */}
-          <g transform="translate(75, 105)">
-            {/* Dial Bezel markings */}
-            <circle cx="0" cy="0" r="26" fill="#1e293b" stroke="#475569" strokeWidth="1.5" />
-            
-            {/* Clickable Mode labels around dial */}
-            {/* Voltmeter Mode Label (V) */}
-            <text 
-              x="-24" 
-              y="-12" 
-              fill={mode === 'voltmeter' ? '#38bdf8' : '#94a3b8'} 
-              fontSize="8" 
-              fontWeight="bold" 
-              className="cursor-pointer hover:fill-sky-300"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAvometerModeChange?.('voltmeter');
-              }}
-            >
-              V~
-            </text>
-
-            {/* Ammeter Mode Label (A / mA) */}
-            <text 
-              x="-6" 
-              y="-28" 
-              fill={mode === 'ammeter' ? '#f59e0b' : '#94a3b8'} 
-              fontSize="8" 
-              fontWeight="bold" 
-              className="cursor-pointer hover:fill-amber-300"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAvometerModeChange?.('ammeter');
-              }}
-            >
-              mA
-            </text>
-
-            {/* Ohmmeter Mode Label (Ω) */}
-            <text 
-              x="14" 
-              y="-12" 
-              fill={mode === 'ohmmeter' ? '#22c55e' : '#94a3b8'} 
-              fontSize="8" 
-              fontWeight="bold" 
-              className="cursor-pointer hover:fill-green-300"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAvometerModeChange?.('ohmmeter');
-              }}
-            >
-              Ω
-            </text>
-
-            {/* Rotary knob body */}
-            <circle cx="0" cy="0" r="18" fill="#334155" stroke="#64748b" strokeWidth="2" />
-            <circle cx="0" cy="0" r="10" fill="#0f172a" />
-            {/* Rotary pointer notch */}
-            <g transform={`rotate(${angle})`}>
-              <line x1="0" y1="0" x2="0" y2="-17" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" />
+          {/* LCD */}
+          <rect x="22" y="31" width="106" height="40" rx="5" fill="#0d151d" stroke="#33475c" strokeWidth="1.5" />
+          <rect x="26" y="35" width="98" height="32" rx="3" fill={isSimulating ? '#cfe3b8' : '#a9bfa0'} />
+          <text x="30" y="45" fill="#3d5231" fontSize="7" fontWeight="bold" fontFamily="monospace">
+            {`AUTO ${mode === 'voltmeter' ? 'DC V' : mode === 'ammeter' ? 'DC mA' : 'RES Ω'}`}
+            {avometerReadout?.isReversedPolarity ? '  −REV' : ''}
+          </text>
+          <text
+            x="120"
+            y="63"
+            fill={avometerReadout?.isOverload ? '#b91c1c' : '#1d2b17'}
+            fontSize="15"
+            fontWeight="900"
+            fontFamily="monospace"
+            textAnchor="end"
+            letterSpacing="0.5"
+          >
+            {readout}
+          </text>
+          {isSimulating && <circle cx="31" cy="60" r="2.6" fill="#3d7a1e" className="animate-pulse" />}
+          {/* soft buttons */}
+          {['HOLD', 'REL', 'RANGE'].map((label, i) => (
+            <g key={label}>
+              <rect x={28 + i * 34} y="77" width="30" height="11" rx="5.5" fill="#2c3e50" stroke="#42586e" />
+              <text x={43 + i * 34} y="85" fill="#c7d6e2" fontSize="6" fontWeight="bold" fontFamily="sans-serif" textAnchor="middle">
+                {label}
+              </text>
             </g>
+          ))}
+          {/* rotary selector — labels stay clickable (existing behaviour) */}
+          <circle cx="75" cy="118" r="27" fill="#141f2a" stroke="#42586e" strokeWidth="1.5" />
+          {(
+            [
+              ['voltmeter', 'V~', 48, 104, '#7dd3fc'],
+              ['ammeter', 'mA', 75, 92, '#fbbf24'],
+              ['ohmmeter', 'Ω', 102, 104, '#86efac']
+            ] as Array<['voltmeter' | 'ammeter' | 'ohmmeter', string, number, number, string]>
+          ).map(([m, label, x, y, color]) => (
+            <text
+              key={m}
+              x={x}
+              y={y}
+              fill={mode === m ? color : '#8fa5b8'}
+              fontSize="9"
+              fontWeight="900"
+              fontFamily="sans-serif"
+              textAnchor="middle"
+              className="cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAvometerModeChange?.(m);
+              }}
+            >
+              {label}
+            </text>
+          ))}
+          <circle cx="75" cy="118" r="19" fill="#2c3e50" stroke="#5b7a94" strokeWidth="2" />
+          {Array.from({ length: 16 }).map((_, i) => {
+            const a = (i * Math.PI) / 8;
+            return (
+              <line
+                key={i}
+                x1={75 + Math.cos(a) * 16.5}
+                y1={118 + Math.sin(a) * 16.5}
+                x2={75 + Math.cos(a) * 19}
+                y2={118 + Math.sin(a) * 19}
+                stroke="#141f2a"
+                strokeWidth="1.6"
+              />
+            );
+          })}
+          <g transform={`rotate(${angle} 75 118)`} style={{ transition: 'transform 200ms ease-out' }}>
+            <line x1="75" y1="118" x2="75" y2="101" stroke={ORANGE} strokeWidth="3.6" strokeLinecap="round" />
           </g>
-
-          {/* Bottom Jack Terminal Sockets */}
-          {/* Jack 1: V/Ω (Red) */}
-          <circle cx="45" cy="160" r="8" fill="#7f1d1d" stroke="#ef4444" strokeWidth="2" />
-          <circle cx="45" cy="160" r="4" fill="#0f172a" />
-          <text x="45" y="148" fill="#ef4444" fontSize="6.5" fontWeight="bold" textAnchor="middle">V Ω</text>
-
-          {/* Jack 2: COM (Black) */}
-          <circle cx="75" cy="160" r="8" fill="#1e293b" stroke="#64748b" strokeWidth="2" />
-          <circle cx="75" cy="160" r="4" fill="#0f172a" />
-          <text x="75" y="148" fill="#cbd5e1" fontSize="6.5" fontWeight="bold" textAnchor="middle">COM</text>
-
-          {/* Jack 3: 10A (Red Current) */}
-          <circle cx="105" cy="160" r="8" fill="#7f1d1d" stroke="#f97316" strokeWidth="2" />
-          <circle cx="105" cy="160" r="4" fill="#0f172a" />
-          <text x="105" y="148" fill="#f97316" fontSize="6.5" fontWeight="bold" textAnchor="middle">10A</text>
+          <circle cx="75" cy="118" r="5" fill="#141f2a" stroke="#5b7a94" />
+          {/* probe jacks exactly on the catalog pin coordinates */}
+          {jacks.map(([x, label, color]) => (
+            <g key={label}>
+              <circle cx={x} cy="165" r="9.5" fill="#0d151d" stroke={color} strokeWidth="3" />
+              <circle cx={x} cy="165" r="4" fill="#000" stroke="#42586e" />
+              <text x={x} y="151" fill={label === 'COM' ? '#c7d6e2' : '#fca5a5'} fontSize="7" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+                {label}
+              </text>
+            </g>
+          ))}
         </svg>
       );
+      break;
     }
 
     default:
-      return (
-        <div 
-          className="w-full h-full rounded-lg bg-slate-800 border border-slate-700 flex flex-col items-center justify-center p-2 text-center"
+      art = (
+        <div
+          className="rounded-lg bg-[#16324a] border border-[#ff5a00]/50 flex flex-col items-center justify-center p-2 text-center"
           style={{ width, height }}
         >
-          <span className="text-xs font-semibold text-slate-200">{component.name}</span>
-          <span className="text-[9px] text-slate-400 font-mono mt-1">{component.category}</span>
+          <span className="text-xs font-semibold text-slate-100">{component.name}</span>
+          <span className="text-[9px] text-[#ffb37a] font-mono mt-1">{component.category}</span>
         </div>
       );
   }
+
+  return (
+    <div className="relative select-none" style={{ width, height }}>
+      {art}
+      {/* Generic burnout state for every part (the LED draws its own) */}
+      {isBurnedOut && component.defId !== 'led-5mm' && (
+        <div className="absolute inset-0 pointer-events-none z-10">
+          <div
+            className="absolute inset-0 rounded-lg"
+            style={{ background: 'radial-gradient(ellipse at 50% 42%, rgba(20,12,7,0.55), rgba(20,12,7,0.12) 62%, transparent 78%)' }}
+          />
+          {[38, 50, 62].map((left, i) => (
+            <div
+              key={left}
+              className="mindivora-smoke absolute rounded-full bg-[#5b5148]/60 blur-[3px]"
+              style={{
+                left: `${left}%`,
+                top: '6%',
+                width: 14 + i * 4,
+                height: 14 + i * 4,
+                animationDelay: `${i * 0.55}s`
+              }}
+            />
+          ))}
+          <div className="absolute top-1 left-1/2 -translate-x-1/2 bg-[#2a0f08]/90 border border-[#ff5a00]/70 text-[#ffb37a] text-[8px] font-black tracking-wider px-1.5 py-0.5 rounded whitespace-nowrap animate-pulse">
+            BURNED OUT
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };

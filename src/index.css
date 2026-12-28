@@ -38,3 +38,63 @@
 .markdown-body code {
   @apply font-mono bg-black/30 px-1.5 py-0.5 rounded text-lab-accent;
 }
+
+/* ---- Mindivora builder identity (circuit workspace only) ---- */
+/* Deep navy + orange, matching the Mindivora logo. Used by the builder
+   top bar and the realistic component SVGs; nothing else on the site
+   depends on these, so the palette is easy to retune in one place. */
+:root {
+  --mindivora-navy: #16324a;
+  --mindivora-navy-deep: #0c2236;
+  --mindivora-navy-soft: #e9f1f7;
+  --mindivora-orange: #ff5a00;
+  --mindivora-orange-soft: #fff1e7;
+}
+
+/* Spinning fan / motor rotor inside an SVG group. transform-box makes the
+   rotation pivot the group's own centre instead of the SVG origin. */
+@keyframes mindivora-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.mindivora-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-name: mindivora-spin;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+/* Buzzer body vibration while it is sounding. */
+@keyframes mindivora-buzz {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(0.7px, -0.5px); }
+  50% { transform: translate(-0.7px, 0.5px); }
+  75% { transform: translate(0.5px, 0.6px); }
+}
+.mindivora-buzz {
+  animation: mindivora-buzz 0.09s linear infinite;
+}
+
+/* Expanding sound rings from an active buzzer. */
+@keyframes mindivora-sound-ring {
+  0% { opacity: 0.85; transform: scale(0.55); }
+  100% { opacity: 0; transform: scale(1.25); }
+}
+.mindivora-sound-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mindivora-sound-ring 0.9s ease-out infinite;
+}
+
+/* Smoke wisps over a burned-out component. */
+@keyframes mindivora-smoke {
+  0% { opacity: 0; transform: translateY(3px) scale(0.8); }
+  35% { opacity: 0.75; }
+  100% { opacity: 0; transform: translateY(-9px) scale(1.25); }
+}
+.mindivora-smoke {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mindivora-smoke 1.8s ease-out infinite;
+}

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { UserAccount } from '../../types/auth';
+import { MINDIVORA_LOGO_DATA_URI } from './mindivoraLogo';
 
 interface TopNavBarProps {
   projectTitle: string;
@@ -48,14 +49,6 @@ interface TopNavBarProps {
   onSignOut?: () => void;
   onOpenAdminAccounts?: () => void;
 }
-
-const SteamLogo = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12 3L21 12L12 21L3 12L12 3Z" />
-    <path d="M12 8L16 12L12 16L8 12L12 8Z" />
-    <path d="M10 12h4" />
-  </svg>
-);
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({
   projectTitle,
@@ -112,31 +105,29 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   };
 
   return (
-    <header className="h-14 bg-slate-900 border-b border-slate-800 px-4 flex items-center justify-between select-none z-30 shrink-0">
+    <header className="h-16 bg-[#eef4f8] border-b-2 border-[#ff5a00]/80 px-4 flex items-center justify-between select-none z-30 shrink-0">
       {/* Left: Branding & Project Title */}
       <div className="flex items-center gap-3">
         {/* STEAM Platform Branding */}
         <div className="relative">
           <button 
             onClick={() => setIsPlatformMenuOpen(!isPlatformMenuOpen)}
-            className="flex items-center gap-2 pr-3 border-r border-slate-800 hover:opacity-90 transition-opacity text-left"
+            className="flex items-center gap-2 pr-3 border-r border-slate-200 hover:opacity-90 transition-opacity text-left"
             title="Click to switch STEAM platform tools"
           >
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-sky-500 flex items-center justify-center shadow-md shadow-indigo-500/20 text-white">
-              <SteamLogo className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5 leading-none">
-                <span className="font-black text-sm tracking-tight text-white">STEAM</span>
-                <span className="text-[10px] font-bold text-sky-400 bg-sky-950/80 border border-sky-800/60 px-1 py-0.2 rounded uppercase">Lab</span>
-              </div>
-            </div>
+            {/* Mindivora logo: transparent, large and clear, branding only (no external link) */}
+            <img
+              src={MINDIVORA_LOGO_DATA_URI}
+              alt="Mindivora"
+              className="h-[46px] w-[74px] object-contain shrink-0 block"
+              draggable={false}
+            />
           </button>
 
           {/* Platform Nav Menu Dropdown */}
           {isPlatformMenuOpen && onNavigateTab && (
             <div 
-              className="absolute top-12 left-0 w-52 bg-slate-900 border border-slate-700 rounded-xl p-1.5 shadow-2xl z-50 animate-in fade-in zoom-in-95"
+              className="absolute top-12 left-0 w-52 bg-white border border-slate-300 rounded-xl p-1.5 shadow-2xl z-50 animate-in fade-in zoom-in-95"
               onClick={() => setIsPlatformMenuOpen(false)}
             >
               <div className="px-2 py-1 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
@@ -144,45 +135,45 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               </div>
               <button
                 onClick={() => onNavigateTab('circuit-workspace')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold text-sky-400 bg-sky-500/10"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#e64a00] bg-[#ff5a00]/10"
               >
                 <span>Circuit Workspace</span>
-                <span className="text-[9px] bg-sky-500/20 px-1 py-0.2 rounded font-mono">Canvas</span>
+                <span className="text-[9px] bg-[#ff5a00]/15 px-1 py-0.2 rounded font-mono">Canvas</span>
               </button>
               <button
                 onClick={() => onNavigateTab('admin-components')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-indigo-300 hover:text-white hover:bg-slate-800"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[#16324a] hover:text-[#16324a] hover:bg-slate-100"
               >
                 <span className="flex items-center gap-1.5 font-bold">
-                  <Shield className="w-3.5 h-3.5 text-indigo-400" />
+                  <Shield className="w-3.5 h-3.5 text-[#1e4565]" />
                   Admin Studio
                 </span>
-                <span className="text-[9px] bg-indigo-500/20 text-indigo-300 px-1 py-0.2 rounded font-mono font-bold">NEW</span>
+                <span className="text-[9px] bg-[#16324a]/10 text-[#16324a] px-1 py-0.2 rounded font-mono font-bold">NEW</span>
               </button>
               <button
                 onClick={() => onNavigateTab('wiring')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-600 hover:text-[#16324a] hover:bg-slate-100"
               >
                 <span>Guided Wiring</span>
                 <span className="text-[9px] text-slate-500 font-mono">Rules</span>
               </button>
               <button
                 onClick={() => onNavigateTab('saved')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-600 hover:text-[#16324a] hover:bg-slate-100"
               >
                 <span>Saved Projects</span>
                 <span className="text-[9px] text-slate-500 font-mono">Files</span>
               </button>
               <button
                 onClick={() => onNavigateTab('context')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-600 hover:text-[#16324a] hover:bg-slate-100"
               >
                 <span>Context Engine</span>
                 <span className="text-[9px] text-slate-500 font-mono">Real-World</span>
               </button>
               <button
                 onClick={() => onNavigateTab('activity')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-slate-600 hover:text-[#16324a] hover:bg-slate-100"
               >
                 <span>Level-Up Activities</span>
                 <span className="text-[9px] text-slate-500 font-mono">Quizzes</span>
@@ -201,7 +192,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               onBlur={handleTitleSubmit}
               onKeyDown={(e) => e.key === 'Enter' && handleTitleSubmit()}
               autoFocus
-              className="bg-slate-800 text-white font-semibold text-sm px-2.5 py-1 rounded border border-sky-500 focus:outline-none w-64 shadow-inner"
+              className="bg-white text-[#16324a] font-semibold text-sm px-2.5 py-1 rounded border border-[#ff5a00] focus:outline-none w-64 shadow-inner"
             />
           ) : (
             <div 
@@ -209,13 +200,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 setTempTitle(projectTitle);
                 setIsEditingTitle(true);
               }}
-              className="group flex items-center gap-1.5 cursor-pointer px-2 py-1 rounded hover:bg-slate-800/80 transition-colors"
+              className="group flex items-center gap-1.5 cursor-pointer px-2 py-1 rounded hover:bg-slate-100/80 transition-colors"
               title="Click to rename project"
             >
-              <span className="text-sm font-semibold text-slate-100 group-hover:text-white">
+              <span className="text-sm font-semibold text-[#16324a] whitespace-nowrap">
                 {projectTitle || 'Custom STEAM Builder'}
               </span>
-              <span className="text-[10px] text-slate-500 group-hover:text-slate-400 font-mono">
+              <span className="text-[10px] text-slate-500 group-hover:text-slate-500 font-mono">
                 (Edit)
               </span>
             </div>
@@ -224,14 +215,14 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* Switch View (Visual Canvas vs Guided Walkthrough) */}
         {onSwitchView && (
-          <div className="hidden lg:flex items-center bg-slate-950/80 rounded-lg p-0.5 border border-slate-800 text-xs ml-2">
+          <div className="hidden lg:flex items-center bg-white/70 rounded-lg p-0.5 border border-slate-200 text-xs ml-2">
             <button
               onClick={onSwitchView}
               className={cn(
                 "px-2.5 py-1 rounded font-medium transition-all",
                 activeView === 'canvas' 
-                  ? "bg-sky-500 text-white shadow-sm" 
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-[#ff5a00] text-white shadow-sm" 
+                  : "text-slate-500 hover:text-slate-700"
               )}
             >
               Interactive Canvas
@@ -241,8 +232,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               className={cn(
                 "px-2.5 py-1 rounded font-medium transition-all",
                 activeView === 'guide' 
-                  ? "bg-sky-500 text-white shadow-sm" 
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-[#ff5a00] text-white shadow-sm" 
+                  : "text-slate-500 hover:text-slate-700"
               )}
             >
               Guided Wiring
@@ -252,13 +243,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
       </div>
 
       {/* Center: Canvas Controls (Zoom, Grid, Reset) */}
-      <div className="hidden md:flex items-center gap-1 bg-slate-950/60 border border-slate-800/80 rounded-lg p-1">
+      <div className="hidden md:flex items-center gap-1 bg-white/70 border border-slate-200/80 rounded-lg p-1">
         <button
           onClick={onUndo}
           disabled={!canUndo}
           className={cn(
             "p-1.5 rounded transition-colors flex items-center gap-1 text-xs",
-            canUndo ? "text-slate-300 hover:text-white hover:bg-slate-800" : "text-slate-600/60 cursor-not-allowed"
+            canUndo ? "text-slate-600 hover:text-[#16324a] hover:bg-slate-100" : "text-slate-600/60 cursor-not-allowed"
           )}
           title="Undo last canvas action (Ctrl+Z)"
         >
@@ -269,46 +260,46 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           disabled={!canRedo}
           className={cn(
             "p-1.5 rounded transition-colors flex items-center gap-1 text-xs",
-            canRedo ? "text-slate-300 hover:text-white hover:bg-slate-800" : "text-slate-600/60 cursor-not-allowed"
+            canRedo ? "text-slate-600 hover:text-[#16324a] hover:bg-slate-100" : "text-slate-600/60 cursor-not-allowed"
           )}
           title="Redo canvas action (Ctrl+Y / Ctrl+Shift+Z)"
         >
           <Redo2 className="w-3.5 h-3.5" />
         </button>
 
-        <div className="w-px h-4 bg-slate-800 mx-1" />
+        <div className="w-px h-4 bg-slate-100 mx-1" />
 
         <button
           onClick={onZoomOut}
-          className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          className="p-1.5 rounded text-slate-500 hover:text-[#16324a] hover:bg-slate-100 transition-colors"
           title="Zoom Out"
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
         <span 
           onClick={onResetZoom}
-          className="text-xs font-mono text-slate-300 px-1.5 cursor-pointer hover:text-sky-400 select-none"
+          className="text-xs font-mono text-slate-600 px-1.5 cursor-pointer hover:text-[#e64a00] select-none"
           title="Reset Zoom to 100%"
         >
           {Math.round(zoom * 100)}%
         </span>
         <button
           onClick={onZoomIn}
-          className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          className="p-1.5 rounded text-slate-500 hover:text-[#16324a] hover:bg-slate-100 transition-colors"
           title="Zoom In"
         >
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
 
-        <div className="w-px h-4 bg-slate-800 mx-1" />
+        <div className="w-px h-4 bg-slate-100 mx-1" />
 
         <button
           onClick={onToggleSnap}
           className={cn(
             "p-1.5 rounded transition-colors text-xs flex items-center gap-1",
             snapToGrid 
-              ? "bg-sky-500/20 text-sky-400 border border-sky-500/30" 
-              : "text-slate-400 hover:text-white hover:bg-slate-800"
+              ? "bg-[#ff5a00]/15 text-[#e64a00] border border-[#ff5a00]/40" 
+              : "text-slate-500 hover:text-[#16324a] hover:bg-slate-100"
           )}
           title={`Toggle Snap to Grid (${gridSize}px)`}
         >
@@ -318,13 +309,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         <button
           onClick={onResetCanvas}
-          className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-slate-800 transition-colors"
+          className="p-1.5 rounded text-slate-500 hover:text-red-400 hover:bg-slate-100 transition-colors"
           title="Clear / Reset Workspace"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
 
-        <div className="w-px h-4 bg-slate-800 mx-1" />
+        <div className="w-px h-4 bg-slate-100 mx-1" />
 
         {/* Canvas Theme Toggle (White Workbench vs Dark Blueprint) */}
         {onToggleCanvasTheme && (
@@ -333,8 +324,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             className={cn(
               "px-2 py-1 rounded text-xs flex items-center gap-1.5 transition-all font-semibold",
               canvasTheme === 'white'
-                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
+                ? "bg-amber-500/20 text-amber-600 border border-amber-500/40"
+                : "text-slate-500 hover:text-[#16324a] hover:bg-slate-100"
             )}
             title="Toggle Canvas Theme (White Canvas / Dark Blueprint) [Press T]"
           >
@@ -345,14 +336,14 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               </>
             ) : (
               <>
-                <Moon className="w-3.5 h-3.5 text-sky-400" />
+                <Moon className="w-3.5 h-3.5 text-[#e64a00]" />
                 <span className="text-[11px] hidden xl:inline">Dark Canvas</span>
               </>
             )}
           </button>
         )}
 
-        <div className="w-px h-4 bg-slate-800 mx-1" />
+        <div className="w-px h-4 bg-slate-100 mx-1" />
 
         {/* Left Sidebar (Component Library) Toggle */}
         {onToggleLeftSidebar && (
@@ -361,8 +352,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             className={cn(
               "p-1.5 rounded text-xs flex items-center gap-1 transition-all",
               isLeftSidebarOpen 
-                ? "bg-sky-500/20 text-sky-400 border border-sky-500/30" 
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
+                ? "bg-[#ff5a00]/15 text-[#e64a00] border border-[#ff5a00]/40" 
+                : "text-slate-500 hover:text-[#16324a] hover:bg-slate-100"
             )}
             title={isLeftSidebarOpen ? "Hide Component Library (Left Bar) [Press []" : "Show Component Library (Left Bar) [Press []"}
           >
@@ -378,8 +369,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             className={cn(
               "p-1.5 rounded text-xs flex items-center gap-1 transition-all",
               isRightSidebarOpen 
-                ? "bg-sky-500/20 text-sky-400 border border-sky-500/30" 
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
+                ? "bg-[#ff5a00]/15 text-[#e64a00] border border-[#ff5a00]/40" 
+                : "text-slate-500 hover:text-[#16324a] hover:bg-slate-100"
             )}
             title={isRightSidebarOpen ? "Hide Inspector & Code (Right Bar) [Press ]]" : "Show Inspector & Code (Right Bar) [Press ]]" }
           >
@@ -395,13 +386,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             className={cn(
               "p-1.5 rounded transition-all",
               (!isLeftSidebarOpen && !isRightSidebarOpen)
-                ? "bg-indigo-500/25 text-indigo-300 border border-indigo-500/40"
-                : "text-slate-400 hover:text-white hover:bg-slate-800"
+                ? "bg-[#16324a]/10 text-[#16324a] border border-[#16324a]/30"
+                : "text-slate-500 hover:text-[#16324a] hover:bg-slate-100"
             )}
             title={(!isLeftSidebarOpen && !isRightSidebarOpen) ? "Restore Sidebars [\\ or Shift+F]" : "Maximize Canvas (Hide Both Sidebars) [\\ or Shift+F]"}
           >
             {(!isLeftSidebarOpen && !isRightSidebarOpen) ? (
-              <Minimize2 className="w-3.5 h-3.5 text-indigo-400" />
+              <Minimize2 className="w-3.5 h-3.5 text-[#1e4565]" />
             ) : (
               <Maximize2 className="w-3.5 h-3.5" />
             )}
@@ -418,8 +409,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           className={cn(
             "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border",
             saveSuccess
-              ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
-              : "bg-slate-800 hover:bg-slate-700/80 border-slate-700 text-slate-200 hover:text-white"
+              ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-600"
+              : "bg-slate-100 hover:bg-slate-100 border-slate-300 text-slate-700 hover:text-[#16324a]"
           )}
           title="Save project state to local database"
         >
@@ -430,7 +421,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </>
           ) : (
             <>
-              <Save className="w-3.5 h-3.5 text-slate-400" />
+              <Save className="w-3.5 h-3.5 text-slate-500" />
               <span>{isSaving ? 'Saving...' : 'Save'}</span>
             </>
           )}
@@ -443,8 +434,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           className={cn(
             "flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-bold transition-all shadow-md",
             isSimulating
-              ? "bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-600 hover:to-rose-600 text-white shadow-amber-500/20"
-              : "bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500 hover:from-sky-400 hover:via-indigo-400 hover:to-emerald-400 text-white shadow-sky-500/25 active:scale-95"
+              ? "bg-gradient-to-r from-[#16324a] to-[#0c2236] hover:from-[#1e4565] hover:to-[#16324a] text-white shadow-[#16324a]/30"
+              : "bg-gradient-to-r from-[#ff5a00] to-[#e64a00] hover:from-[#ff6d1f] hover:to-[#f05200] text-white shadow-[#ff5a00]/30 active:scale-95"
           )}
           title={isSimulating ? "Stop Simulation" : "Compile Circuit & Run Simulation"}
         >
@@ -470,12 +461,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         {onOpenLibraries && (
           <button
             onClick={onOpenLibraries}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-950/80 hover:bg-purple-900 border border-purple-700/60 text-purple-300 hover:text-white text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[#16324a] hover:text-[#16324a] text-xs font-semibold transition-all shadow-xs cursor-pointer"
             title="Arduino Library Manager (OneWire, Servo, DHT, LiquidCrystal_I2C, NewPing...)"
           >
-            <BookOpen className="w-3.5 h-3.5 text-purple-400" />
+            <BookOpen className="w-3.5 h-3.5 text-[#e64a00]" />
             <span className="hidden sm:inline">Libraries</span>
-            <span className="text-[10px] bg-purple-500/20 text-purple-300 px-1.5 py-0.2 rounded font-mono font-bold">
+            <span className="text-[10px] bg-[#ff5a00]/10 text-[#16324a] px-1.5 py-0.2 rounded font-mono font-bold">
               ZIP
             </span>
           </button>
@@ -485,12 +476,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         {onOpenDhtDiagnostics && (
           <button
             onClick={onOpenDhtDiagnostics}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-700/60 text-cyan-300 hover:text-white text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[#16324a] hover:text-[#16324a] text-xs font-semibold transition-all shadow-xs cursor-pointer"
             title="Open DHT11 Diagnostic Visualizer & Dual-Stream Decoder"
           >
-            <Activity className="w-3.5 h-3.5 text-cyan-400" />
+            <Activity className="w-3.5 h-3.5 text-[#e64a00]" />
             <span className="hidden sm:inline">DHT Diag</span>
-            <span className="text-[10px] bg-cyan-500/20 text-cyan-300 px-1.5 py-0.2 rounded font-mono font-bold">
+            <span className="text-[10px] bg-[#ff5a00]/10 text-[#16324a] px-1.5 py-0.2 rounded font-mono font-bold">
               LIVE
             </span>
           </button>
@@ -500,33 +491,33 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         {onNavigateTab && (
           <button
             onClick={() => onNavigateTab('admin-components')}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-700/60 text-indigo-300 hover:text-white text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[#16324a] hover:text-[#16324a] text-xs font-semibold transition-all shadow-xs cursor-pointer"
             title="Open Admin Component Creator & Pin Mapping Dashboard"
           >
-            <Shield className="w-3.5 h-3.5 text-indigo-400" />
+            <Shield className="w-3.5 h-3.5 text-[#1e4565]" />
             <span className="hidden xl:inline">Admin Studio</span>
           </button>
         )}
 
         {/* User Auth Section */}
         {currentUser ? (
-          <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
-            <div className="flex items-center gap-2 bg-slate-800/80 border border-slate-700/80 px-2.5 py-1 rounded-lg">
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+            <div className="flex items-center gap-2 bg-slate-100/80 border border-slate-300/80 px-2.5 py-1 rounded-lg">
               <div className={`w-6 h-6 rounded-md flex items-center justify-center text-white font-bold text-xs ${
-                currentUser.role === 'admin' ? 'bg-indigo-600' : 'bg-sky-600'
+                currentUser.role === 'admin' ? 'bg-[#16324a]' : 'bg-[#ff5a00]'
               }`}>
                 {currentUser.role === 'admin' ? <Shield className="w-3.5 h-3.5" /> : <UserIcon className="w-3.5 h-3.5" />}
               </div>
               <div className="hidden md:block text-left leading-tight">
-                <div className="text-xs font-bold text-white truncate max-w-[100px]">{currentUser.name}</div>
-                <div className="text-[9px] uppercase font-mono text-slate-400">{currentUser.role}</div>
+                <div className="text-xs font-bold text-[#16324a] truncate max-w-[100px]">{currentUser.name}</div>
+                <div className="text-[9px] uppercase font-mono text-slate-500">{currentUser.role}</div>
               </div>
             </div>
 
             {currentUser.role === 'admin' && onOpenAdminAccounts && (
               <button
                 onClick={onOpenAdminAccounts}
-                className="px-2.5 py-1.5 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-700/60 text-indigo-300 hover:text-white text-xs font-semibold transition-all flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[#16324a] hover:text-[#16324a] text-xs font-semibold transition-all flex items-center gap-1"
                 title="Configure User Accounts"
               >
                 <Shield className="w-3.5 h-3.5" />
@@ -537,7 +528,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             {onSignOut && (
               <button
                 onClick={onSignOut}
-                className="p-2 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-slate-700 transition-colors"
+                className="p-2 rounded-lg bg-slate-100 hover:bg-rose-500/20 text-slate-500 hover:text-rose-600 border border-slate-300 transition-colors"
                 title={`Sign Out (${currentUser.username})`}
               >
                 <LogOut className="w-4 h-4" />
@@ -548,7 +539,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           onOpenSignIn && (
             <button
               onClick={onOpenSignIn}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white text-xs font-bold shadow-md shadow-indigo-500/20 transition-all"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#ff5a00] to-[#e64a00] hover:from-[#ff6d1f] hover:to-[#f05200] text-white text-xs font-bold shadow-md shadow-[#ff5a00]/25 transition-all"
               title="Sign In to account"
             >
               <LogIn className="w-3.5 h-3.5" />
@@ -561,7 +552,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         {onOpenShortcuts && (
           <button
             onClick={onOpenShortcuts}
-            className="p-2 rounded-lg text-slate-400 hover:text-sky-400 hover:bg-slate-800 border border-slate-800 transition-colors flex items-center gap-1.5"
+            className="p-2 rounded-lg text-slate-500 hover:text-[#e64a00] hover:bg-slate-100 border border-slate-200 transition-colors flex items-center gap-1.5"
             title="Keyboard Shortcuts (? or Shift+/)"
           >
             <Keyboard className="w-4 h-4" />
@@ -572,7 +563,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         {/* Settings Icon */}
         <button
           onClick={onOpenSettings}
-          className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800 transition-colors"
+          className="p-2 rounded-lg text-slate-500 hover:text-[#16324a] hover:bg-slate-100 border border-slate-200 transition-colors"
           title="Workspace Settings & Preferences"
         >
           <Settings className="w-4 h-4" />
