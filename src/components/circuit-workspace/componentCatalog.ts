@@ -15,7 +15,7 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     name: 'Arduino Uno R3',
     category: 'microcontrollers',
     description: 'ATmega328P microcontroller with 14 digital I/O pins, 6 analog inputs, and 16 MHz clock.',
-    width: 220,
+    width: 245,
     height: 160,
     tags: ['Arduino', 'Uno', 'ATmega328P', 'MCU'],
     defaultProperties: {
