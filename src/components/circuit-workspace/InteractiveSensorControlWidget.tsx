@@ -1,0 +1,387 @@
+import React, { useState } from 'react';
+import { 
+  Sliders, ToggleLeft, ToggleRight, Hash, Zap, 
+  Activity, Sparkles, CheckCircle2, ChevronRight, Gauge,
+  Cpu, ArrowRight, CornerDownRight, Binary
+} from 'lucide-react';
+import { InteractiveSensorControlConfig } from '../../types/adminComponent';
+import { calculateSensorSignalOutputs } from '../../lib/adminComponentStore';
+import { cn } from '../../lib/utils';
+
+interface InteractiveSensorControlWidgetProps {
+  componentId: string;
+  componentName: string;
+  controlConfig: InteractiveSensorControlConfig;
+  currentValue: any;
+  onUpdateValue: (newValue: any) => void;
+  variant?: 'canvas-overlay' | 'properties-panel';
+  isSimulating?: boolean;
+}
+
+export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWidgetProps> = ({
+  componentId,
+  componentName,
+  controlConfig,
+  currentValue,
+  onUpdateValue,
+  variant = 'canvas-overlay',
+  isSimulating = false
+}) => {
+  const [sliderMode, setSliderMode] = useState<'physical' | 'digital'>('physical');
+
+  if (!controlConfig || !controlConfig.enabled) return null;
+
+  const { widgetType, label, sliderConfig, toggleConfig, numericalConfig, dropdownConfig, signalMapping } = controlConfig;
+  const outputs = calculateSensorSignalOutputs(controlConfig, currentValue);
+
+  const adcMax = signalMapping?.adcResolution || 1023;
+  const vScale = signalMapping?.voltageScale || 5.0;
+
+  // Helper to convert ADC value (0 - adcMax) back to physical sensor value
+  const handleAdcSliderChange = (newAdc: number) => {
+    if (sliderConfig) {
+      const ratio = Math.max(0, Math.min(1, newAdc / adcMax));
+      const range = sliderConfig.maxValue - sliderConfig.minValue;
+      let calculatedPhysical = sliderConfig.minValue + ratio * range;
+      // Round to step precision
+      if (sliderConfig.step) {
+        calculatedPhysical = Math.round(calculatedPhysical / sliderConfig.step) * sliderConfig.step;
+      }
+      onUpdateValue(Number(calculatedPhysical.toFixed(2)));
+    } else if (toggleConfig) {
+      onUpdateValue(newAdc >= adcMax / 2);
+    } else {
+      onUpdateValue(newAdc);
+    }
+  };
+
+  // Ultrasonic microsecond calculation helper
+  const isUltrasonic = controlConfig.label?.toLowerCase().includes('ultrasonic') || 
+                       signalMapping?.variableBindingName === 'distance' ||
+                       componentId.includes('hc-sr04');
+  const echoDurationUs = isUltrasonic && typeof currentValue === 'number' 
+    ? Math.round(currentValue * 58.2) 
+    : undefined;
+
+  // ==========================================
+  // VARIANT 1: COMPACT FLOATING OVERLAY ON CANVAS
+  // ==========================================
+  if (variant === 'canvas-overlay') {
+    return (
+      <div 
+        className="absolute -bottom-28 left-1/2 -translate-x-1/2 min-w-[260px] max-w-[320px] bg-slate-950/95 border border-sky-500/60 rounded-xl p-2.5 shadow-2xl backdrop-blur-md pointer-events-auto z-40 animate-in fade-in zoom-in-95 select-none"
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        {/* Header with Title and Mode Switcher */}
+        <div className="flex items-center justify-between gap-1.5 mb-1.5">
+          <div className="flex items-center gap-1.5 overflow-hidden">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <span className="text-[10px] font-bold text-sky-300 truncate uppercase tracking-wider">
+              {label || 'Sensor Digital Out'}
+            </span>
+          </div>
+
+          {/* Mode Switcher: Physical vs Digital ADC */}
+          <div className="flex items-center bg-slate-900 rounded-md p-0.5 border border-slate-800 text-[9px] shrink-0 font-mono">
+            <button
+              type="button"
+              onClick={() => setSliderMode('physical')}
+              className={cn(
+                "px-1.5 py-0.5 rounded transition-all font-semibold",
+                sliderMode === 'physical' ? "bg-sky-500 text-white shadow-xs" : "text-slate-400 hover:text-white"
+              )}
+              title="Control physical measurement (cm, lux, °C)"
+            >
+              Phys
+            </button>
+            <button
+              type="button"
+              onClick={() => setSliderMode('digital')}
+              className={cn(
+                "px-1.5 py-0.5 rounded transition-all font-semibold",
+                sliderMode === 'digital' ? "bg-purple-600 text-white shadow-xs" : "text-slate-400 hover:text-white"
+              )}
+              title="Control direct digital integer (ADC 0-1023) into Arduino"
+            >
+              ADC #{outputs.adcValue}
+            </button>
+          </div>
+        </div>
+
+        {/* PRIMARY SLIDER: Swappable Physical or Digital ADC Mode */}
+        {sliderMode === 'physical' ? (
+          /* Physical Slider Mode */
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px] font-mono">
+              <span className="text-slate-400">Sensor Reading:</span>
+              <span className="text-emerald-400 font-bold bg-emerald-950/60 px-1 rounded border border-emerald-800/50">
+                {outputs.displayValue}
+              </span>
+            </div>
+
+            {sliderConfig && (
+              <input
+                type="range"
+                min={sliderConfig.minValue}
+                max={sliderConfig.maxValue}
+                step={sliderConfig.step}
+                value={typeof currentValue === 'number' ? currentValue : sliderConfig.defaultValue}
+                onChange={(e) => onUpdateValue(parseFloat(e.target.value))}
+                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-sky-400"
+              />
+            )}
+
+            <div className="flex justify-between text-[8px] font-mono text-slate-500">
+              <span>{sliderConfig?.minValue ?? 0} {sliderConfig?.unit}</span>
+              <span className="text-sky-400 font-semibold">{outputs.outputVoltage.toFixed(2)}V</span>
+              <span>{sliderConfig?.maxValue ?? 100} {sliderConfig?.unit}</span>
+            </div>
+          </div>
+        ) : (
+          /* Direct Digital Number Slider Mode */
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px] font-mono">
+              <span className="text-purple-300 font-semibold flex items-center gap-1">
+                <Binary className="w-3 h-3 text-purple-400" />
+                Digital MCU Number:
+              </span>
+              <span className="text-purple-400 font-bold bg-purple-950/80 px-1.5 py-0.2 rounded border border-purple-800/60">
+                ADC: {outputs.adcValue} / {adcMax}
+              </span>
+            </div>
+
+            <input
+              type="range"
+              min="0"
+              max={adcMax}
+              step="1"
+              value={outputs.adcValue}
+              onChange={(e) => handleAdcSliderChange(parseInt(e.target.value))}
+              className="w-full h-1.5 bg-purple-950/60 rounded-lg appearance-none cursor-pointer accent-purple-400"
+            />
+
+            <div className="flex justify-between text-[8px] font-mono text-purple-400/80">
+              <span>0 (0.00V / LOW)</span>
+              <span className="text-amber-400 font-semibold">{outputs.outputVoltage.toFixed(2)}V</span>
+              <span>{adcMax} (5.00V / HIGH)</span>
+            </div>
+          </div>
+        )}
+
+        {/* Binary Toggle Alternative for Digital Sensors (PIR, Button) */}
+        {widgetType === 'toggle' && toggleConfig && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => onUpdateValue(!currentValue)}
+              className={cn(
+                "w-full py-1 px-2 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer",
+                currentValue 
+                  ? "bg-emerald-600 text-white shadow-emerald-500/30 ring-1 ring-emerald-400" 
+                  : "bg-slate-800 text-slate-400 hover:text-white"
+              )}
+            >
+              {currentValue ? <ToggleRight className="w-3.5 h-3.5" /> : <ToggleLeft className="w-3.5 h-3.5" />}
+              <span className="truncate">
+                {currentValue ? toggleConfig.highLabel : toggleConfig.lowLabel}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Bottom Signal Telemetry Strip: Shows Exact Digital Number going to Arduino */}
+        <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[9px] font-mono">
+          <span className="text-slate-400 flex items-center gap-1">
+            <ArrowRight className="w-2.5 h-2.5 text-sky-400" />
+            Pin {signalMapping?.targetPinId?.toUpperCase() || 'OUT'}
+          </span>
+          {echoDurationUs !== undefined && (
+            <span className="text-indigo-300 font-semibold">{echoDurationUs} µs</span>
+          )}
+          <span className="text-amber-400 font-semibold">{outputs.outputVoltage.toFixed(2)}V</span>
+          <span className="text-emerald-400 font-bold bg-slate-900 px-1 rounded border border-slate-800">
+            {outputs.digitalValue === 1 ? 'HIGH (1)' : 'LOW (0)'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================
+  // VARIANT 2: EXPANDED IN RIGHTSIDEBAR PROPERTIES PANEL
+  // ==========================================
+  return (
+    <div className="space-y-3.5 bg-slate-950/80 border border-sky-950/80 rounded-xl p-3.5 shadow-sm">
+      {/* Title & Status */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className="p-1.5 rounded-lg bg-sky-500/10 text-sky-400">
+            <Activity className="w-4 h-4" />
+          </span>
+          <div>
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+              {label || 'Sensor Calibration & Digital Output'}
+            </h4>
+            <span className="text-[10px] text-slate-400 font-mono">
+              Target Pin: {signalMapping?.targetPinId?.toUpperCase() || 'OUT'} &bull; {signalMapping?.signalFormat?.replace('_', ' ').toUpperCase()}
+            </span>
+          </div>
+        </div>
+
+        <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-800/80 px-2 py-0.5 rounded-lg">
+          {outputs.displayValue}
+        </span>
+      </div>
+
+      {/* 1. PHYSICAL SENSOR READING SLIDER */}
+      {sliderConfig && (
+        <div className="space-y-1.5 bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80">
+          <div className="flex justify-between text-xs font-semibold text-slate-300">
+            <span className="flex items-center gap-1.5">
+              <Sliders className="w-3.5 h-3.5 text-sky-400" />
+              Physical Measurement
+            </span>
+            <span className="text-sky-400 font-mono font-bold">
+              {currentValue ?? sliderConfig.defaultValue} {sliderConfig.unit}
+            </span>
+          </div>
+          <input
+            type="range"
+            min={sliderConfig.minValue}
+            max={sliderConfig.maxValue}
+            step={sliderConfig.step}
+            value={typeof currentValue === 'number' ? currentValue : sliderConfig.defaultValue}
+            onChange={(e) => onUpdateValue(parseFloat(e.target.value))}
+            className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-sky-400"
+          />
+          <div className="flex justify-between text-[10px] text-slate-500 font-mono">
+            <span>{sliderConfig.minValue} {sliderConfig.unit}</span>
+            <span className="text-slate-400">Step: {sliderConfig.step}</span>
+            <span>{sliderConfig.maxValue} {sliderConfig.unit}</span>
+          </div>
+        </div>
+      )}
+
+      {/* 2. DEDICATED DIGITAL NUMBER (ADC 0-1023 / VOLTAGE) SLIDER */}
+      <div className="space-y-2 bg-purple-950/30 p-2.5 rounded-xl border border-purple-900/40">
+        <div className="flex items-center justify-between text-xs font-semibold text-purple-200">
+          <span className="flex items-center gap-1.5">
+            <Binary className="w-3.5 h-3.5 text-purple-400" />
+            Digital Number into Arduino MCU
+          </span>
+          <span className="text-purple-400 font-mono font-bold bg-purple-950/80 border border-purple-800/60 px-2 py-0.5 rounded">
+            ADC: {outputs.adcValue} / {adcMax}
+          </span>
+        </div>
+
+        <input
+          type="range"
+          min="0"
+          max={adcMax}
+          step="1"
+          value={outputs.adcValue}
+          onChange={(e) => handleAdcSliderChange(parseInt(e.target.value))}
+          className="w-full h-2 bg-purple-950/60 rounded-lg appearance-none cursor-pointer accent-purple-400"
+        />
+
+        {/* Quick Digital Preset Buttons */}
+        <div className="grid grid-cols-5 gap-1 pt-1 font-mono text-[9px]">
+          {[
+            { label: '0 (0V)', val: 0 },
+            { label: '256 (1.2V)', val: Math.round(adcMax * 0.25) },
+            { label: '512 (2.5V)', val: Math.round(adcMax * 0.5) },
+            { label: '768 (3.8V)', val: Math.round(adcMax * 0.75) },
+            { label: '1023 (5V)', val: adcMax }
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => handleAdcSliderChange(preset.val)}
+              className={cn(
+                "py-1 px-1 rounded border text-center transition-all cursor-pointer font-semibold truncate",
+                Math.abs(outputs.adcValue - preset.val) <= 5
+                  ? "bg-purple-600 text-white border-purple-400 shadow-xs"
+                  : "bg-slate-900/80 text-purple-300 border-purple-900/60 hover:bg-purple-900/50 hover:text-white"
+              )}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Binary / Digital Switch Alternative */}
+      {widgetType === 'toggle' && toggleConfig && (
+        <div className="space-y-2 pt-1">
+          <label className="block text-xs font-semibold text-slate-300">
+            Digital Binary Logic State
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onUpdateValue(false)}
+              className={cn(
+                "py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer",
+                !currentValue
+                  ? "bg-slate-800 border-slate-600 text-white shadow-xs"
+                  : "bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300"
+              )}
+            >
+              {toggleConfig.lowLabel || 'Idle / LOW (0)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateValue(true)}
+              className={cn(
+                "py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer",
+                currentValue
+                  ? "bg-emerald-600 border-emerald-500 text-white shadow-md shadow-emerald-600/30"
+                  : "bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300"
+              )}
+            >
+              {toggleConfig.highLabel || 'Active / HIGH (1)'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Real-time Hardware Pin Signal Telemetry Grid */}
+      <div className="grid grid-cols-4 gap-1.5 pt-1 text-center font-mono">
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
+          <span className="text-[9px] text-slate-500 block uppercase">Voltage</span>
+          <span className="text-xs font-bold text-amber-400">{outputs.outputVoltage.toFixed(2)} V</span>
+        </div>
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
+          <span className="text-[9px] text-slate-500 block uppercase">ADC Code</span>
+          <span className="text-xs font-bold text-purple-400">{outputs.adcValue}</span>
+        </div>
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
+          <span className="text-[9px] text-slate-500 block uppercase">Logic</span>
+          <span className={cn("text-xs font-bold", outputs.digitalValue === 1 ? "text-emerald-400" : "text-slate-400")}>
+            {outputs.digitalValue === 1 ? 'HIGH (1)' : 'LOW (0)'}
+          </span>
+        </div>
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
+          <span className="text-[9px] text-slate-500 block uppercase">
+            {echoDurationUs !== undefined ? 'Echo µs' : 'Hex Reg'}
+          </span>
+          <span className="text-xs font-bold text-sky-400 truncate">
+            {echoDurationUs !== undefined 
+              ? `${echoDurationUs}µs` 
+              : `0x${outputs.adcValue.toString(16).toUpperCase().padStart(3, '0')}`
+            }
+          </span>
+        </div>
+      </div>
+
+      {/* Code Loop Integration Note */}
+      {signalMapping?.codeFunctionName && (
+        <div className="text-[11px] font-mono text-slate-400 bg-slate-900/60 p-2 rounded-lg border border-slate-800/80 flex items-center justify-between">
+          <span className="text-sky-400 font-semibold">C++ Binding:</span>
+          <span className="text-white truncate font-bold">{signalMapping.codeFunctionName}</span>
+        </div>
+      )}
+    </div>
+  );
+};

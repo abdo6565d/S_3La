@@ -1,16 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Beaker, Settings, LayoutDashboard, HelpCircle, Menu, X, FolderOpen, Zap,
-  Download, Upload, Check, FileDown, Sparkles, AlertCircle
+  Download, Upload, Check, FileDown, Sparkles, AlertCircle, QrCode, Share2,
+  GraduationCap, Cpu, Shield
 } from 'lucide-react';
+import CircuitWorkspace from './components/circuit-workspace/CircuitWorkspace';
 import WiringBridge from './components/WiringBridge';
 import ContextEngine from './components/ContextEngine';
 import ActivityGenerator from './components/ActivityGenerator';
+import ShareProjectModal from './components/ShareProjectModal';
+import { AdminComponentDashboard } from './components/admin/AdminComponentDashboard';
+import { AdminAccountManager } from './components/admin/AdminAccountManager';
+import { SignInModal } from './components/auth/SignInModal';
+import { UserAccount } from './types/auth';
+import { loadCurrentUser, saveCurrentUser } from './lib/authStore';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
 import { SavedProject } from './constants';
 import { TimerProvider } from './context/TimerContext';
 import FloatingTimer from './components/FloatingTimer';
+import { fetchServerShare, deserializeProjectState } from './lib/shareProject';
 
 const Logo = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -21,12 +30,41 @@ const Logo = ({ className }: { className?: string }) => (
 );
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'wiring' | 'context' | 'activity' | 'saved'>('wiring');
+  const [activeTab, setActiveTab] = useState<'circuit-workspace' | 'admin-components' | 'admin-accounts' | 'wiring' | 'context' | 'activity' | 'saved'>('circuit-workspace');
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(loadCurrentUser);
+  const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [currentProject, setCurrentProject] = useState<SavedProject | null>(null);
   const [savedProjects, setSavedProjects] = useState<SavedProject[]>([]);
+  const [sharingProject, setSharingProject] = useState<SavedProject | null>(null);
+  const [sharedBanner, setSharedBanner] = useState<{
+    studentName?: string;
+    projectName: string;
+    notes?: string;
+  } | null>(null);
+  const [assistMode, setAssistMode] = useState<'ai' | 'self-processing'>(() => {
+    const stored = localStorage.getItem('steam_assist_mode');
+    return (stored === 'ai' || stored === 'self-processing') ? stored : 'ai';
+  });
 
-  // Load saved projects and active project from localStorage
+  const toggleAssistMode = () => {
+    const next = assistMode === 'ai' ? 'self-processing' : 'ai';
+    setAssistMode(next);
+    localStorage.setItem('steam_assist_mode', next);
+    window.dispatchEvent(new Event('storage'));
+  };
+
+  useEffect(() => {
+    const handleUserChange = () => {
+      setCurrentUser(loadCurrentUser());
+    };
+    window.addEventListener('steam_current_user_changed', handleUserChange);
+    return () => {
+      window.removeEventListener('steam_current_user_changed', handleUserChange);
+    };
+  }, []);
+
+  // Load saved projects, active project, and check for incoming shareable URL (?p=... or #share=...)
   useEffect(() => {
     const stored = localStorage.getItem('steam_saved_projects');
     if (stored) {
@@ -44,6 +82,52 @@ export default function App() {
         console.error("Failed to parse active project", e);
       }
     }
+
+    // Check for incoming share via query param (?p=...) or hash (#share=...)
+    const checkIncomingShare = async () => {
+      const searchParams = new URLSearchParams(window.location.search);
+      const shareId = searchParams.get('p') || searchParams.get('share');
+      const hash = window.location.hash;
+
+      if (shareId) {
+        try {
+          const { project, studentName, studentNotes } = await fetchServerShare(shareId);
+          saveProject(project);
+          setCurrentProject(project);
+          setActiveTab('wiring');
+          setSharedBanner({
+            studentName,
+            projectName: project.name,
+            notes: studentNotes
+          });
+          // Clean query without full refresh
+          window.history.replaceState({}, document.title, window.location.pathname);
+          return;
+        } catch (err) {
+          console.error("Failed to load shared project from server", err);
+        }
+      }
+
+      if (hash && hash.startsWith('#share=')) {
+        try {
+          const rawToken = hash.replace('#share=', '');
+          const { project, studentName, studentNotes } = deserializeProjectState(rawToken);
+          saveProject(project);
+          setCurrentProject(project);
+          setActiveTab('wiring');
+          setSharedBanner({
+            studentName,
+            projectName: project.name,
+            notes: studentNotes
+          });
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } catch (err) {
+          console.error("Failed to parse client hash share token", err);
+        }
+      }
+    };
+
+    checkIncomingShare();
   }, []);
 
   const saveProject = (project: SavedProject) => {
@@ -162,11 +246,77 @@ export default function App() {
   };
 
   const tabs = [
-    { id: 'wiring', label: 'Custom Builder', icon: LayoutDashboard },
+    { id: 'circuit-workspace', label: 'Circuit Workspace', icon: Cpu },
+    { id: 'admin-components', label: 'Admin Studio', icon: Shield },
+    { id: 'wiring', label: 'Guided Wiring', icon: LayoutDashboard },
     { id: 'saved', label: 'Saved Projects', icon: FolderOpen },
     { id: 'context', label: 'Context Engine', icon: Beaker },
     { id: 'activity', label: 'Level-Up', icon: Settings },
   ] as const;
+
+  // Dedicated Full-Page Circuit Workspace View
+  if (activeTab === 'circuit-workspace') {
+    return (
+      <TimerProvider>
+        <CircuitWorkspace
+          onSaveToPlatformProjects={saveProject}
+          onSwitchToGuidedWiring={() => setActiveTab('wiring')}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          currentUser={currentUser}
+          onOpenSignIn={() => setIsSignInModalOpen(true)}
+          onSignOut={() => { saveCurrentUser(null); setCurrentUser(null); }}
+          onOpenAdminAccounts={() => setActiveTab('admin-accounts')}
+        />
+        <FloatingTimer />
+        <SignInModal
+          isOpen={isSignInModalOpen}
+          onClose={() => setIsSignInModalOpen(false)}
+          onSuccessfulLogin={(usr) => setCurrentUser(usr)}
+        />
+      </TimerProvider>
+    );
+  }
+
+  // Dedicated Full-Page Admin Component Management Dashboard View
+  if (activeTab === 'admin-components') {
+    return (
+      <TimerProvider>
+        <AdminComponentDashboard
+          onNavigateToWorkspace={(testDefId) => {
+            if (testDefId) {
+              localStorage.setItem('steam_test_component_def_id', testDefId);
+            }
+            setActiveTab('circuit-workspace');
+          }}
+          onNavigateTab={(tab) => setActiveTab(tab as any)}
+        />
+        <FloatingTimer />
+      </TimerProvider>
+    );
+  }
+
+  // Dedicated Full-Page Admin Account Management View
+  if (activeTab === 'admin-accounts') {
+    return (
+      <TimerProvider>
+        <div className="min-h-screen bg-slate-950 text-white flex flex-col">
+          <div className="p-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+            <button
+              onClick={() => setActiveTab('circuit-workspace')}
+              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-bold transition-colors"
+            >
+              ← Back to Circuit Workspace
+            </button>
+            <div className="text-sm font-bold text-indigo-400">Admin Account Management</div>
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            <AdminAccountManager />
+          </div>
+        </div>
+        <FloatingTimer />
+      </TimerProvider>
+    );
+  }
 
   return (
     <TimerProvider>
@@ -221,15 +371,37 @@ export default function App() {
               ))}
             </nav>
 
-            <div className="mt-auto pt-6 border-t border-lab-border">
-              <div className="bg-black/20 rounded-xl p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-lab-muted uppercase">
-                  <HelpCircle className="w-3 h-3" />
-                  Lab Status
+            <div className="mt-auto pt-6 border-t border-lab-border space-y-2">
+              <div className="bg-black/20 rounded-xl p-3.5 space-y-2 border border-white/5">
+                <div className="flex items-center justify-between text-xs font-bold text-lab-muted uppercase">
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-lab-accent" />
+                    Engine Mode
+                  </span>
+                  <button
+                    onClick={toggleAssistMode}
+                    className="text-[9px] text-lab-accent hover:underline font-bold uppercase tracking-wider"
+                  >
+                    Switch
+                  </button>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                  <span className="text-xs font-medium">Self-Processing Engine</span>
+                <div 
+                  onClick={toggleAssistMode}
+                  className="flex items-center justify-between p-2 rounded-lg bg-black/40 border border-lab-border cursor-pointer hover:border-lab-accent/40 transition-colors"
+                  title="Click to toggle between AI Assistant and Self-Processing engine"
+                >
+                  <div className="flex items-center gap-2">
+                    <div className={cn(
+                      "w-2 h-2 rounded-full",
+                      assistMode === 'ai' ? "bg-purple-400 animate-pulse shadow-sm shadow-purple-400" : "bg-amber-400"
+                    )} />
+                    <span className="text-xs font-medium text-slate-200">
+                      {assistMode === 'ai' ? 'AI Assistant (Gemini)' : 'Self-Processing'}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-lab-muted font-mono uppercase">
+                    {assistMode === 'ai' ? 'AI' : 'Local'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -238,7 +410,56 @@ export default function App() {
 
         {/* Main Content */}
         <main className="flex-1 overflow-y-auto p-4 md:p-8 lg:p-12">
-          <div className="max-w-6xl mx-auto">
+          <div className="max-w-6xl mx-auto space-y-6">
+            {/* Instructor Review Mode / Shared Project Banner */}
+            {sharedBanner && (
+              <div className="bg-gradient-to-r from-purple-950/70 via-indigo-950/50 to-slate-900 border border-purple-500/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
+                <div className="flex items-start sm:items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-300 shrink-0 shadow-sm">
+                    <GraduationCap className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-purple-300">
+                        Instructor Review Mode
+                      </span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/20 text-purple-200 border border-purple-500/30">
+                        Loaded via QR / Link
+                      </span>
+                      {sharedBanner.studentName && (
+                        <span className="text-xs text-white font-semibold">
+                          Submitted by <span className="underline decoration-purple-400 font-bold">{sharedBanner.studentName}</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-300 mt-1">
+                      Reviewing circuit: <strong className="text-white">"{sharedBanner.projectName}"</strong>
+                      {sharedBanner.notes ? ` • Note: "${sharedBanner.notes}"` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                  <button
+                    onClick={() => {
+                      if (currentProject) saveProject(currentProject);
+                      setSharedBanner(null);
+                    }}
+                    className="px-3.5 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-bold transition-all shadow-sm"
+                  >
+                    Keep in My Library
+                  </button>
+                  <button
+                    onClick={() => setSharedBanner(null)}
+                    className="p-1.5 text-slate-400 hover:text-white rounded-lg transition-colors"
+                    title="Dismiss banner"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -266,6 +487,18 @@ export default function App() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5">
+                        {/* Share Active Project via QR button */}
+                        {currentProject && (
+                          <button
+                            onClick={() => setSharingProject(currentProject)}
+                            className="flex items-center gap-2 px-3.5 py-2 bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-300 rounded-xl text-xs font-bold transition-all shadow-md shadow-purple-900/10"
+                            title="Share active project via URL and QR code"
+                          >
+                            <QrCode className="w-4 h-4" />
+                            <span>Share Active (QR)</span>
+                          </button>
+                        )}
+
                         {/* Export Current Project configuration button if active project exists */}
                         {currentProject && (
                           <button
@@ -359,7 +592,7 @@ export default function App() {
                               </div>
                               <p className="text-sm text-lab-muted line-clamp-2 mb-4">{project.intent}</p>
                               <div className="flex flex-wrap gap-2 mb-4">
-                                {project.selectedComponentIds.map(id => {
+                                {project.selectedComponentIds.map((id, idIdx) => {
                                   const isRes = id === 'resistor' || id === 'resistor-330';
                                   if (isRes) {
                                     if (project.resistors && project.resistors.length > 0) {
@@ -367,21 +600,21 @@ export default function App() {
                                         ? `${project.resistors[0].value} Resistor`
                                         : `${project.resistors.length} Resistors (${project.resistors.map(r => `${r.id}: ${r.value}`).join(', ')})`;
                                       return (
-                                        <span key={id} className="text-[10px] bg-lab-accent/10 text-lab-accent px-2 py-1 rounded-md uppercase font-bold">
+                                        <span key={`${id}-${idIdx}`} className="text-[10px] bg-lab-accent/10 text-lab-accent px-2 py-1 rounded-md uppercase font-bold">
                                           {summary}
                                         </span>
                                       );
                                     }
                                     const label = project.resistorValue ? `${project.resistorValue} Resistor` : 'Resistor';
                                     return (
-                                      <span key={id} className="text-[10px] bg-lab-accent/10 text-lab-accent px-2 py-1 rounded-md uppercase font-bold">
+                                      <span key={`${id}-${idIdx}`} className="text-[10px] bg-lab-accent/10 text-lab-accent px-2 py-1 rounded-md uppercase font-bold">
                                         {label}
                                       </span>
                                     );
                                   }
                                   const label = id === 'ds18b20' ? 'DS18B20 Temp' : id;
                                   return (
-                                    <span key={id} className="text-[10px] bg-lab-accent/10 text-lab-accent px-2 py-1 rounded-md uppercase font-bold">
+                                    <span key={`${id}-${idIdx}`} className="text-[10px] bg-lab-accent/10 text-lab-accent px-2 py-1 rounded-md uppercase font-bold">
                                       {label}
                                     </span>
                                   );
@@ -399,6 +632,16 @@ export default function App() {
                                 Load Project
                               </button>
                               
+                              {/* QR & Share button */}
+                              <button
+                                onClick={() => setSharingProject(project)}
+                                className="flex items-center gap-1.5 px-3 py-2 border rounded-xl text-xs font-bold transition-all bg-purple-600/15 hover:bg-purple-600/25 border-purple-500/30 text-purple-300"
+                                title="Generate shareable URL and QR code for this project"
+                              >
+                                <QrCode className="w-3.5 h-3.5" />
+                                <span>QR & Share</span>
+                              </button>
+
                               {/* Export JSON button */}
                               <button
                                 onClick={() => exportProjectAsJSON(project)}
@@ -454,6 +697,15 @@ export default function App() {
 
         {/* Global Floating Timer */}
         <FloatingTimer />
+
+        {/* Share & QR Code Modal */}
+        {sharingProject && (
+          <ShareProjectModal
+            isOpen={Boolean(sharingProject)}
+            onClose={() => setSharingProject(null)}
+            project={sharingProject}
+          />
+        )}
       </div>
     </TimerProvider>
   );

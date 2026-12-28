@@ -1,5 +1,6 @@
 export type Difficulty = 'Beginner' | 'Intermediate' | 'Advanced';
 export type Status = 'Struggling' | 'Progressing' | 'Completed';
+export type AssistMode = 'ai' | 'self-processing';
 
 export interface ComponentInfo {
   id: string;
@@ -135,6 +136,7 @@ export interface SavedProject {
   ledColors?: string[];
   resistorValueCounts?: ResistorValueCount[];
   componentConnectionModes?: Record<string, ConnectionMode>;
+  customPinOverrides?: Record<string, Record<string, string>>;
 }
 
 export interface PopularComponent {

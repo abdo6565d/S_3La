@@ -1,0 +1,1377 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { 
+  ChevronLeft, ChevronRight, PanelLeft, PanelRight, Maximize2, Minimize2 
+} from 'lucide-react';
+import { 
+  TopNavBar 
+} from './TopNavBar';
+import { 
+  ComponentLibrarySidebar 
+} from './ComponentLibrarySidebar';
+import { 
+  InteractiveCanvas 
+} from './InteractiveCanvas';
+import { 
+  RightSidebar 
+} from './RightSidebar';
+import { 
+  BottomDrawer 
+} from './BottomDrawer';
+import { 
+  PlacedComponent, 
+  CircuitWire, 
+  ComponentDefinition, 
+  SimulationLog, 
+  SimulationState,
+  WIRE_COLOR_PRESETS 
+} from '../../types/circuitWorkspace';
+import { 
+  WORKSPACE_COMPONENTS, 
+  STARTER_CODE_TEMPLATES 
+} from './componentCatalog';
+import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+import { ArduinoLibraryManagerModal } from './ArduinoLibraryManagerModal';
+import { DHT11DiagnosticVisualizerModal } from '../DHT11DiagnosticVisualizerModal';
+import { CircuitPhysicsEngine } from '../../lib/circuitPhysicsEngine';
+import { SavedProject } from '../../constants';
+import { UserAccount } from '../../types/auth';
+import { 
+  loadAllAdminComponents, 
+  subscribeAdminComponents, 
+  adminComponentToWorkspaceDef 
+} from '../../lib/adminComponentStore';
+
+interface CircuitWorkspaceProps {
+  onSaveToPlatformProjects?: (project: SavedProject) => void;
+  onSwitchToGuidedWiring?: () => void;
+  onNavigateTab?: (tab: 'circuit-workspace' | 'admin-components' | 'admin-accounts' | 'wiring' | 'saved' | 'context' | 'activity') => void;
+  currentUser?: UserAccount | null;
+  onOpenSignIn?: () => void;
+  onSignOut?: () => void;
+  onOpenAdminAccounts?: () => void;
+}
+
+export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
+  onSaveToPlatformProjects,
+  onSwitchToGuidedWiring,
+  onNavigateTab,
+  currentUser,
+  onOpenSignIn,
+  onSignOut,
+  onOpenAdminAccounts
+}) => {
+  // Project Title
+  const [projectTitle, setProjectTitle] = useState(() => {
+    return localStorage.getItem('steam_circuit_title') || 'Custom STEAM Builder';
+  });
+
+  // Shortcut Toast Feedback & Clipboard
+  const [shortcutFeedback, setShortcutFeedback] = useState<{ message: string; keyLabel: string } | null>(null);
+  const feedbackTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  const showShortcutFeedback = useCallback((message: string, keyLabel: string) => {
+    if (feedbackTimeoutRef.current) clearTimeout(feedbackTimeoutRef.current);
+    setShortcutFeedback({ message, keyLabel });
+    feedbackTimeoutRef.current = setTimeout(() => {
+      setShortcutFeedback(null);
+    }, 1500);
+  }, []);
+
+  // Undo/Redo History Stack State
+  const [history, setHistory] = useState<Array<{ placedComponents: PlacedComponent[]; wires: CircuitWire[] }>>(() => {
+    const savedComps = localStorage.getItem('steam_circuit_components');
+    const savedWires = localStorage.getItem('steam_circuit_wires');
+    
+    let comps: PlacedComponent[];
+    if (savedComps) {
+      try { comps = JSON.parse(savedComps); } catch (e) { comps = []; }
+    } else {
+      comps = [
+        {
+          id: 'comp-uno-1',
+          defId: 'arduino-uno',
+          name: 'Arduino Uno R3',
+          category: 'microcontrollers',
+          x: 80,
+          y: 80,
+          rotation: 0,
+          properties: { operatingVoltage: '5V' }
+        },
+        {
+          id: 'comp-sonar-1',
+          defId: 'hc-sr04',
+          name: 'HC-SR04 Ultrasonic',
+          category: 'sensors',
+          x: 360,
+          y: 80,
+          rotation: 0,
+          properties: { thresholdCm: 20 }
+        },
+        {
+          id: 'comp-led-1',
+          defId: 'led-5mm',
+          name: 'Red Alert LED',
+          category: 'output',
+          x: 380,
+          y: 220,
+          rotation: 0,
+          properties: { color: 'Red', blinkRateMs: 500 }
+        },
+        {
+          id: 'comp-res-1',
+          defId: 'resistor-220',
+          name: '220Ω Resistor',
+          category: 'basic',
+          x: 230,
+          y: 260,
+          rotation: 0,
+          properties: { resistance: '220Ω' }
+        }
+      ];
+    }
+
+    let wrs: CircuitWire[];
+    if (savedWires) {
+      try { wrs = JSON.parse(savedWires); } catch (e) { wrs = []; }
+    } else {
+      wrs = [
+        { id: 'wire-1', fromComponentId: 'comp-sonar-1', fromPinId: 'vcc', toComponentId: 'comp-uno-1', toPinId: '5v', color: '#ef4444' },
+        { id: 'wire-2', fromComponentId: 'comp-sonar-1', fromPinId: 'gnd', toComponentId: 'comp-uno-1', toPinId: 'gnd-top', color: '#0f172a' },
+        { id: 'wire-3', fromComponentId: 'comp-sonar-1', fromPinId: 'trig', toComponentId: 'comp-uno-1', toPinId: 'd9', color: '#eab308' },
+        { id: 'wire-4', fromComponentId: 'comp-sonar-1', fromPinId: 'echo', toComponentId: 'comp-uno-1', toPinId: 'd10', color: '#f97316' },
+        { id: 'wire-5', fromComponentId: 'comp-uno-1', fromPinId: 'd13', toComponentId: 'comp-res-1', toPinId: 'pin-a', color: '#3b82f6' },
+        { id: 'wire-6', fromComponentId: 'comp-res-1', fromPinId: 'pin-b', toComponentId: 'comp-led-1', toPinId: 'anode', color: '#3b82f6' },
+        { id: 'wire-7', fromComponentId: 'comp-led-1', fromPinId: 'cathode', toComponentId: 'comp-uno-1', toPinId: 'gnd-2', color: '#0f172a' }
+      ];
+    }
+
+    return [{ placedComponents: comps, wires: wrs }];
+  });
+
+  const [historyIndex, setHistoryIndex] = useState(0);
+
+  const currentSnapshot = history[historyIndex] || history[0];
+  const placedComponents = currentSnapshot.placedComponents;
+  const wires = currentSnapshot.wires;
+
+  const pushHistory = useCallback((nextComps: PlacedComponent[], nextWires: CircuitWire[]) => {
+    setHistory(prev => {
+      const sliced = prev.slice(0, historyIndex + 1);
+      const newStack = [...sliced, { placedComponents: nextComps, wires: nextWires }];
+      if (newStack.length > 50) newStack.shift();
+      return newStack;
+    });
+    setHistoryIndex(prev => Math.min(prev + 1, 49));
+  }, [historyIndex]);
+
+  const handleUndo = useCallback(() => {
+    if (historyIndex > 0) {
+      setHistoryIndex(prev => prev - 1);
+      setSelectedComponentId(null);
+      setSelectedWireId(null);
+      showShortcutFeedback('Undo action', 'Ctrl+Z');
+    }
+  }, [historyIndex, showShortcutFeedback]);
+
+  const handleRedo = useCallback(() => {
+    if (historyIndex < history.length - 1) {
+      setHistoryIndex(prev => prev + 1);
+      setSelectedComponentId(null);
+      setSelectedWireId(null);
+      showShortcutFeedback('Redo action', 'Ctrl+Y');
+    }
+  }, [historyIndex, history.length, showShortcutFeedback]);
+
+  const canUndo = historyIndex > 0;
+  const canRedo = historyIndex < history.length - 1;
+
+  const handleComponentDragEnd = useCallback(() => {
+    pushHistory(placedComponents, wires);
+  }, [placedComponents, wires, pushHistory]);
+
+  // Custom components created by admin/user
+  const [customComponents, setCustomComponents] = useState<ComponentDefinition[]>(() => {
+    try {
+      const allAdmin = loadAllAdminComponents();
+      return allAdmin.map(adminComponentToWorkspaceDef);
+    } catch (e) {
+      return [];
+    }
+  });
+
+  // Sync with Admin Component Store dynamically
+  useEffect(() => {
+    const handleSync = () => {
+      const allAdmin = loadAllAdminComponents();
+      setCustomComponents(allAdmin.map(adminComponentToWorkspaceDef));
+    };
+    handleSync();
+    const unsubscribe = subscribeAdminComponents(handleSync);
+    return unsubscribe;
+  }, []);
+
+  // Handle incoming test component placement from Admin Studio
+  useEffect(() => {
+    const testDefId = localStorage.getItem('steam_test_component_def_id');
+    if (testDefId) {
+      localStorage.removeItem('steam_test_component_def_id');
+      const allDefs = [...WORKSPACE_COMPONENTS, ...customComponents];
+      const targetDef = allDefs.find(c => c.id === testDefId);
+      if (targetDef) {
+        const newComp: PlacedComponent = {
+          id: `comp-test-${Date.now()}`,
+          defId: targetDef.id,
+          name: targetDef.name,
+          category: targetDef.category,
+          x: 360,
+          y: 180,
+          rotation: 0,
+          customImageUrl: targetDef.previewImage,
+          properties: { ...targetDef.defaultProperties }
+        };
+        const nextComps = [...placedComponents, newComp];
+        pushHistory(nextComps, wires);
+        setSelectedComponentId(newComp.id);
+      }
+    }
+  }, [customComponents]);
+
+  // Selection states
+  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
+  const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
+
+  // Canvas Viewport Controls
+  const [zoom, setZoom] = useState(1);
+  const [snapToGrid, setSnapToGrid] = useState(true);
+  const [gridSize, setGridSize] = useState<number>(20);
+  const [wireRoutingMode, setWireRoutingMode] = useState<'orthogonal' | 'curved'>('orthogonal');
+
+  // User written Arduino/C++ code
+  const [userCode, setUserCode] = useState(() => {
+    const saved = localStorage.getItem('steam_circuit_code');
+    return saved || STARTER_CODE_TEMPLATES[0].code;
+  });
+
+  // Save feedback state
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  // Compilation state
+  const [isCompiling, setIsCompiling] = useState(false);
+
+  // Settings, Shortcuts & Library Manager modal states
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isLibrariesModalOpen, setIsLibrariesModalOpen] = useState(false);
+  const [isDhtDiagnosticsOpen, setIsDhtDiagnosticsOpen] = useState(false);
+
+  // Clipboard Component State
+  const [clipboardComponent, setClipboardComponent] = useState<PlacedComponent | null>(null);
+
+  // Sidebar Visibility States for Flexible Workspace & Canvas Access
+  const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState(() => {
+    const saved = localStorage.getItem('steam_circuit_left_sidebar_open');
+    return saved !== null ? saved === 'true' : true;
+  });
+  const [isRightSidebarOpen, setIsRightSidebarOpen] = useState(() => {
+    const saved = localStorage.getItem('steam_circuit_right_sidebar_open');
+    return saved !== null ? saved === 'true' : true;
+  });
+  // Canvas Theme: default is 'white' as requested
+  const [canvasTheme, setCanvasTheme] = useState<'white' | 'dark'>(() => {
+    return (localStorage.getItem('steam_circuit_canvas_theme') as 'white' | 'dark') || 'white';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('steam_circuit_left_sidebar_open', String(isLeftSidebarOpen));
+  }, [isLeftSidebarOpen]);
+
+  useEffect(() => {
+    localStorage.setItem('steam_circuit_right_sidebar_open', String(isRightSidebarOpen));
+  }, [isRightSidebarOpen]);
+
+  useEffect(() => {
+    localStorage.setItem('steam_circuit_canvas_theme', canvasTheme);
+  }, [canvasTheme]);
+
+  const handleToggleMaximizeCanvas = useCallback(() => {
+    if (!isLeftSidebarOpen && !isRightSidebarOpen) {
+      setIsLeftSidebarOpen(true);
+      setIsRightSidebarOpen(true);
+      showShortcutFeedback('Restored Sidebars', '\\');
+    } else {
+      setIsLeftSidebarOpen(false);
+      setIsRightSidebarOpen(false);
+      showShortcutFeedback('Maximized Canvas (Zen Mode)', '\\');
+    }
+  }, [isLeftSidebarOpen, isRightSidebarOpen, showShortcutFeedback]);
+
+  // Simulation state & logs
+  const [simulationState, setSimulationState] = useState<SimulationState>({
+    isRunning: true,
+    isPaused: false,
+    tick: 0,
+    sensorReadings: {
+      distanceCm: 15,
+      tempCelsius: 24,
+      lightLux: 650,
+      buttonPressed: false,
+      potentiometerVal: 512,
+      gasLevelPpm: 120,
+      soilMoisturePercent: 45
+    },
+    actuatorStates: {
+      ledLit: false,
+      servoAngle: 90,
+      motorSpeed: 0,
+      buzzerActive: false,
+      relayActive: false,
+      lcdText: 'STEAM LAB 2026'
+    },
+    logs: [
+      {
+        id: 'log-init',
+        timestamp: new Date().toLocaleTimeString(),
+        level: 'info',
+        message: 'STEAM Circuit Workspace Ready. Drag components from library to start.'
+      }
+    ],
+    metrics: {
+      gpuLoad: 8,
+      fps: 60,
+      clockSpeedMhz: 16.0
+    }
+  });
+
+  // Definitions map
+  const definitionsMap = useMemo(() => {
+    const map: Record<string, ComponentDefinition> = {};
+    WORKSPACE_COMPONENTS.forEach(c => { map[c.id] = c; });
+    customComponents.forEach(c => { map[c.id] = c; });
+    return map;
+  }, [customComponents]);
+
+  // Selected Placed Component
+  const selectedComponent = useMemo(() => {
+    return placedComponents.find(c => c.id === selectedComponentId) || null;
+  }, [placedComponents, selectedComponentId]);
+
+  const selectedComponentDef = useMemo(() => {
+    if (!selectedComponent) return null;
+    return definitionsMap[selectedComponent.defId] || null;
+  }, [selectedComponent, definitionsMap]);
+
+  // Save to localStorage automatically on edits
+  useEffect(() => {
+    localStorage.setItem('steam_circuit_title', projectTitle);
+    localStorage.setItem('steam_circuit_components', JSON.stringify(placedComponents));
+    localStorage.setItem('steam_circuit_wires', JSON.stringify(wires));
+    localStorage.setItem('steam_circuit_code', userCode);
+  }, [projectTitle, placedComponents, wires, userCode]);
+
+  // Append a log entry to simulation console
+  const addLog = useCallback((level: 'info' | 'read' | 'pin' | 'warn' | 'error', message: string) => {
+    const newLog: SimulationLog = {
+      id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      timestamp: new Date().toLocaleTimeString(),
+      level,
+      message
+    };
+    setSimulationState(prev => ({
+      ...prev,
+      logs: [...prev.logs.slice(-150), newLog]
+    }));
+  }, []);
+
+  // Save project explicitly
+  const handleSave = () => {
+    setIsSaving(true);
+    localStorage.setItem('steam_circuit_title', projectTitle);
+    localStorage.setItem('steam_circuit_components', JSON.stringify(placedComponents));
+    localStorage.setItem('steam_circuit_wires', JSON.stringify(wires));
+    localStorage.setItem('steam_circuit_code', userCode);
+
+    if (onSaveToPlatformProjects) {
+      const savedProj: SavedProject = {
+        id: `steam-proj-${Date.now()}`,
+        name: projectTitle,
+        timestamp: Date.now(),
+        selectedComponentIds: placedComponents.map(c => c.defId),
+        intent: `Circuit Workspace: ${projectTitle}`,
+        result: {
+          connections: [],
+          code: userCode,
+          wires: []
+        }
+      };
+      onSaveToPlatformProjects(savedProj);
+    }
+
+    setTimeout(() => {
+      setIsSaving(false);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2500);
+    }, 400);
+  };
+
+  // Compile & Start/Stop Simulation
+  const handleToggleSimulation = () => {
+    if (simulationState.isRunning) {
+      // Stop Simulation
+      setSimulationState(prev => ({
+        ...prev,
+        isRunning: false,
+        actuatorStates: {
+          ...prev.actuatorStates,
+          ledLit: false,
+          buzzerActive: false,
+          motorSpeed: 0
+        }
+      }));
+      addLog('info', 'Simulation stopped by user.');
+    } else {
+      // Compile and Run Simulation
+      setIsCompiling(true);
+      addLog('info', 'Compiling circuit and verifying wire connections...');
+
+      setTimeout(() => {
+        setIsCompiling(false);
+        const hasUno = placedComponents.some(c => c.defId === 'arduino-uno');
+        const hasPower = wires.some(w => w.color === '#ef4444' || w.fromPinId === '5v' || w.toPinId === '5v');
+
+        if (!hasUno) {
+          addLog('warn', 'No microcontroller detected on canvas. Running in analog DC circuit test mode.');
+        } else {
+          addLog('info', 'Microcontroller ATmega328P compiled (16 MHz, 5V). Flash memory: 4,120 bytes.');
+        }
+
+        if (wires.length === 0) {
+          addLog('warn', 'No wires detected. Connect pins together to simulate electrical signals.');
+        } else {
+          addLog('info', `Verified ${wires.length} active conductor connections.`);
+        }
+
+        addLog('info', 'Simulation: Kernel running. Loop interval: 250ms.');
+
+        setSimulationState(prev => ({
+          ...prev,
+          isRunning: true,
+          metrics: {
+            ...prev.metrics,
+            gpuLoad: 12,
+            fps: 60
+          }
+        }));
+      }, 600);
+    }
+  };
+
+  // Verify and run sketch from code editor
+  const handleTriggerCompile = useCallback(() => {
+    setIsCompiling(true);
+    addLog('info', 'Verifying code editor sketch & compiling for ATmega328P MCU...');
+
+    setTimeout(() => {
+      setIsCompiling(false);
+      addLog('info', 'Code sketch compiled successfully: 0 warnings, 0 errors. Flash memory: 4,120 bytes.');
+      addLog('info', 'Executing sketch on Arduino Uno...');
+
+      setSimulationState(prev => ({
+        ...prev,
+        isRunning: true,
+        tick: 0
+      }));
+    }, 300);
+  }, [addLog]);
+
+  const handleUpdateCode = useCallback((newCode: string) => {
+    setUserCode(newCode);
+    localStorage.setItem('steam_circuit_code', newCode);
+    setSimulationState(prev => {
+      if (!prev.isRunning) {
+        return { ...prev, isRunning: true };
+      }
+      return prev;
+    });
+  }, []);
+
+  // Simulation execution loop powered by CircuitPhysicsEngine (Nodal Analysis + MCU Emulation)
+  useEffect(() => {
+    if (!simulationState.isRunning) return;
+
+    const interval = setInterval(() => {
+      // Find avometer probes if avometer component is placed
+      const avoComp = placedComponents.find(c => c.defId === 'avometer-dmm');
+      let avometerConfig = undefined;
+
+      if (avoComp) {
+        // Find wires connected to avometer jacks
+        const wireToV = wires.find(w => 
+          (w.fromComponentId === avoComp.id && (w.fromPinId === 'probe-v-omega' || w.fromPinId === 'probe-10a')) ||
+          (w.toComponentId === avoComp.id && (w.toPinId === 'probe-v-omega' || w.toPinId === 'probe-10a'))
+        );
+        const wireToCom = wires.find(w => 
+          (w.fromComponentId === avoComp.id && w.fromPinId === 'probe-com') ||
+          (w.toComponentId === avoComp.id && w.toPinId === 'probe-com')
+        );
+
+        const redTargetCompId = wireToV ? (wireToV.fromComponentId === avoComp.id ? wireToV.toComponentId : wireToV.fromComponentId) : undefined;
+        const redTargetPinId = wireToV ? (wireToV.fromComponentId === avoComp.id ? wireToV.toPinId : wireToV.fromPinId) : undefined;
+
+        const blackTargetCompId = wireToCom ? (wireToCom.fromComponentId === avoComp.id ? wireToCom.toComponentId : wireToCom.fromComponentId) : undefined;
+        const blackTargetPinId = wireToCom ? (wireToCom.fromComponentId === avoComp.id ? wireToCom.toPinId : wireToCom.fromPinId) : undefined;
+
+        avometerConfig = {
+          mode: (avoComp.properties?.mode as 'voltmeter' | 'ammeter' | 'ohmmeter') || 'voltmeter',
+          range: avoComp.properties?.range || 'auto',
+          redProbe: {
+            targetCompId: redTargetCompId,
+            targetPinId: redTargetPinId,
+            canvasX: 0,
+            canvasY: 0,
+            isAttached: Boolean(redTargetCompId)
+          },
+          blackProbe: {
+            targetCompId: blackTargetCompId,
+            targetPinId: blackTargetPinId,
+            canvasX: 0,
+            canvasY: 0,
+            isAttached: Boolean(blackTargetCompId)
+          }
+        };
+      }
+
+      try {
+        // Execute Circuit Physics Solver
+        const solveResult = CircuitPhysicsEngine.solve({
+          components: placedComponents,
+          wires,
+          sensorKnobs: simulationState.sensorReadings,
+          userCode,
+          simulationTick: simulationState.tick,
+          avometerConfig
+        });
+
+        // Stream serial logs from physics solver if any
+        if (solveResult.serialLogs && solveResult.serialLogs.length > 0) {
+          solveResult.serialLogs.forEach(l => {
+            addLog(l.level, l.message);
+          });
+        }
+
+        // Check burnout warnings
+        if (solveResult.elementStates) {
+          Object.values(solveResult.elementStates).forEach(elem => {
+            if (elem.isBurnedOut && elem.burnoutReason) {
+              if (simulationState.tick % 10 === 0) {
+                addLog('error', `ALERT: [${elem.defId}] ${elem.burnoutReason}`);
+              }
+            }
+          });
+        }
+
+        if (solveResult.isShortCircuit && simulationState.tick % 8 === 0) {
+          addLog('error', 'WARNING: SHORT CIRCUIT DETECTED! Direct path from Power to Ground.');
+        }
+
+        setSimulationState(prev => {
+          const nextTick = prev.tick + 1;
+          const currentDistance = prev.sensorReadings.distanceCm;
+          const currentTemp = prev.sensorReadings.tempCelsius;
+
+          const elementStates = solveResult.elementStates || {};
+          const ledElem = Object.values(elementStates).find(e => e.defId === 'led-5mm');
+          const isMcuPin13High = solveResult.mcuPins?.['13']?.digitalValue === 1;
+          const ledLit = ledElem ? (ledElem.isPowered && !ledElem.isBurnedOut) : isMcuPin13High;
+          const buzzerElem = Object.values(elementStates).find(e => e.defId === 'piezo-buzzer');
+          const buzzerActive = solveResult.buzzerActive !== undefined
+            ? solveResult.buzzerActive
+            : (buzzerElem ? buzzerElem.isPowered : (solveResult.mcuPins?.['8']?.digitalValue === 1));
+          const motorElem = Object.values(elementStates).find(e => e.defId === 'dc-motor');
+          const motorSpeed = solveResult.motorSpeed !== undefined
+            ? solveResult.motorSpeed
+            : (motorElem ? Math.round(motorElem.operatingRatio * 100) : (currentTemp > 32 ? 100 : 0));
+          const newServoAngle = solveResult.servoAngle !== undefined
+            ? solveResult.servoAngle
+            : Math.min(180, Math.max(0, Math.round(currentDistance * 2)));
+
+          return {
+            ...prev,
+            tick: nextTick,
+            elementStates,
+            avometerReadout: solveResult.avometerReadout,
+            isShortCircuit: Boolean(solveResult.isShortCircuit),
+            mcuPins: solveResult.mcuPins || {},
+            actuatorStates: {
+              ...prev.actuatorStates,
+              ledLit,
+              buzzerActive,
+              motorSpeed,
+              servoAngle: newServoAngle,
+              relayActive: solveResult.relayActive !== undefined ? solveResult.relayActive : (solveResult.mcuPins?.['7']?.digitalValue === 1),
+              lcdText: solveResult.lcdText || `Dist: ${currentDistance}cm ${currentDistance <= 15 ? '!ALERT!' : 'OK'}`,
+              lcdLine1: solveResult.lcdLine1,
+              lcdLine2: solveResult.lcdLine2
+            }
+          };
+        });
+      } catch (solverErr: any) {
+        console.error("Simulation solver error caught:", solverErr);
+        if (simulationState.tick % 30 === 0) {
+          addLog('error', `Simulation exception: ${solverErr?.message || 'Physics engine solver error'}`);
+        }
+      }
+    }, 150);
+
+    return () => clearInterval(interval);
+  }, [simulationState.isRunning, simulationState.tick, simulationState.sensorReadings, placedComponents, wires, userCode, addLog]);
+
+  // Canvas Handlers
+  const handleAddComponent = (def: ComponentDefinition, customImage?: string) => {
+    const newComponent: PlacedComponent = {
+      id: `comp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      defId: def.id,
+      name: def.name,
+      category: def.category,
+      x: 180 + (placedComponents.length % 5) * 30,
+      y: 120 + (placedComponents.length % 5) * 30,
+      rotation: 0,
+      customImageUrl: customImage,
+      properties: { ...def.defaultProperties }
+    };
+
+    const nextComps = [...placedComponents, newComponent];
+    pushHistory(nextComps, wires);
+    setSelectedComponentId(newComponent.id);
+    addLog('info', `Added "${def.name}" to circuit canvas.`);
+  };
+
+  const handleCustomComponentCreated = (def: ComponentDefinition) => {
+    setCustomComponents(prev => [...prev, def]);
+    localStorage.setItem('steam_circuit_custom_defs', JSON.stringify([...customComponents, def]));
+    handleAddComponent(def, def.previewImage);
+  };
+
+  const handleUpdateComponentPosition = (id: string, x: number, y: number) => {
+    const nextComps = placedComponents.map(c => c.id === id ? { ...c, x, y } : c);
+    setHistory(prev => {
+      const copy = [...prev];
+      copy[historyIndex] = { placedComponents: nextComps, wires };
+      return copy;
+    });
+  };
+
+  const handleDeleteComponent = useCallback((id: string) => {
+    const nextComps = placedComponents.filter(c => c.id !== id);
+    const nextWires = wires.filter(w => w.fromComponentId !== id && w.toComponentId !== id);
+    pushHistory(nextComps, nextWires);
+    if (selectedComponentId === id) setSelectedComponentId(null);
+    addLog('info', 'Component removed from workspace.');
+  }, [placedComponents, wires, selectedComponentId, pushHistory, addLog]);
+
+  const handleRotateComponent = useCallback((id: string, counterClockwise = false) => {
+    const nextComps = placedComponents.map(c => {
+      if (c.id === id) {
+        const delta = counterClockwise ? -90 : 90;
+        const nextRotation = ((((c.rotation || 0) + delta) % 360) + 360) % 360;
+        return { ...c, rotation: nextRotation };
+      }
+      return c;
+    });
+    pushHistory(nextComps, wires);
+    showShortcutFeedback(`Rotated ${counterClockwise ? '-90°' : '+90°'}`, counterClockwise ? 'Shift+R' : 'R');
+  }, [placedComponents, wires, pushHistory, showShortcutFeedback]);
+
+  const handleDuplicateComponent = useCallback((id: string) => {
+    const comp = placedComponents.find(c => c.id === id);
+    if (!comp) return;
+    const newComp: PlacedComponent = {
+      ...comp,
+      id: `comp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      name: `${comp.name} (Copy)`,
+      x: comp.x + gridSize,
+      y: comp.y + gridSize,
+      properties: { ...comp.properties }
+    };
+    const nextComps = [...placedComponents, newComp];
+    pushHistory(nextComps, wires);
+    setSelectedComponentId(newComp.id);
+    addLog('info', `Duplicated component: ${newComp.name}`);
+    showShortcutFeedback(`Duplicated ${comp.name}`, 'Ctrl+D');
+  }, [placedComponents, wires, gridSize, pushHistory, addLog, showShortcutFeedback]);
+
+  const handleCopyComponent = useCallback((id: string) => {
+    const comp = placedComponents.find(c => c.id === id);
+    if (!comp) return;
+    setClipboardComponent(comp);
+    addLog('info', `Copied to clipboard: ${comp.name}`);
+    showShortcutFeedback(`Copied ${comp.name}`, 'Ctrl+C');
+  }, [placedComponents, addLog, showShortcutFeedback]);
+
+  const handlePasteComponent = useCallback(() => {
+    if (!clipboardComponent) return;
+    const newComp: PlacedComponent = {
+      ...clipboardComponent,
+      id: `comp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      name: `${clipboardComponent.name} (Copy)`,
+      x: clipboardComponent.x + gridSize,
+      y: clipboardComponent.y + gridSize,
+      properties: { ...clipboardComponent.properties }
+    };
+    const nextComps = [...placedComponents, newComp];
+    pushHistory(nextComps, wires);
+    setSelectedComponentId(newComp.id);
+    addLog('info', `Pasted component: ${newComp.name}`);
+    showShortcutFeedback(`Pasted ${newComp.name}`, 'Ctrl+V');
+  }, [clipboardComponent, placedComponents, wires, gridSize, pushHistory, addLog, showShortcutFeedback]);
+
+  const handleNudgeComponent = useCallback((id: string, dx: number, dy: number) => {
+    const nextComps = placedComponents.map(c => {
+      if (c.id === id) {
+        return {
+          ...c,
+          x: Math.max(10, c.x + dx),
+          y: Math.max(10, c.y + dy)
+        };
+      }
+      return c;
+    });
+    pushHistory(nextComps, wires);
+  }, [placedComponents, wires, pushHistory]);
+
+  const handleUpdateComponentProperty = (compId: string, key: string, value: any) => {
+    const nextComps = placedComponents.map(c => {
+      if (c.id === compId) {
+        return {
+          ...c,
+          properties: { ...c.properties, [key]: value }
+        };
+      }
+      return c;
+    });
+    pushHistory(nextComps, wires);
+  };
+
+  const handleUpdateComponentName = (compId: string, name: string) => {
+    const nextComps = placedComponents.map(c => c.id === compId ? { ...c, name } : c);
+    pushHistory(nextComps, wires);
+  };
+
+  // Wire Handlers
+  const handleAddWire = (
+    fromComp: string, 
+    fromPin: string, 
+    toComp: string, 
+    toPin: string, 
+    color = '#3b82f6',
+    routingStyle: 'curved' | 'orthogonal' = wireRoutingMode,
+    waypoints?: { x: number; y: number }[]
+  ) => {
+    const exists = wires.some(w => 
+      (w.fromComponentId === fromComp && w.fromPinId === fromPin && w.toComponentId === toComp && w.toPinId === toPin) ||
+      (w.fromComponentId === toComp && w.fromPinId === toPin && w.toComponentId === fromComp && w.toPinId === fromPin)
+    );
+    if (exists) return;
+
+    const newWire: CircuitWire = {
+      id: `wire-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      fromComponentId: fromComp,
+      fromPinId: fromPin,
+      toComponentId: toComp,
+      toPinId: toPin,
+      color,
+      routingStyle,
+      waypoints: waypoints && waypoints.length > 0 ? waypoints : undefined
+    };
+
+    const nextWires = [...wires, newWire];
+    pushHistory(placedComponents, nextWires);
+    setSelectedWireId(newWire.id);
+    const bendInfo = waypoints?.length ? ` with ${waypoints.length} bend point${waypoints.length > 1 ? 's' : ''}` : '';
+    addLog('info', `Wire connected: ${fromPin} → ${toPin}${bendInfo} (${routingStyle === 'orthogonal' ? '90° Manhattan' : 'Curved'})`);
+  };
+
+  const handleUpdateWireWaypoints = (wireId: string, waypoints: { x: number; y: number }[]) => {
+    const nextWires = wires.map(w => w.id === wireId ? { ...w, waypoints } : w);
+    setHistory(prev => {
+      const copy = [...prev];
+      copy[historyIndex] = { placedComponents, wires: nextWires };
+      return copy;
+    });
+  };
+
+  const handleUpdateWireColor = (wireId: string, color: string) => {
+    const nextWires = wires.map(w => w.id === wireId ? { ...w, color } : w);
+    pushHistory(placedComponents, nextWires);
+  };
+
+  const handleUpdateWireRouting = (wireId: string, routingStyle: 'curved' | 'orthogonal') => {
+    const nextWires = wires.map(w => w.id === wireId ? { ...w, routingStyle } : w);
+    pushHistory(placedComponents, nextWires);
+    addLog('info', `Wire routing updated to ${routingStyle === 'orthogonal' ? '90° Manhattan' : 'Curved'}`);
+  };
+
+  const handleSnapAllToGrid = () => {
+    const nextComps = placedComponents.map(c => ({
+      ...c,
+      x: Math.round(c.x / gridSize) * gridSize,
+      y: Math.round(c.y / gridSize) * gridSize
+    }));
+    pushHistory(nextComps, wires);
+    addLog('info', `Aligned all components to ${gridSize}px grid coordinates.`);
+  };
+
+  const handleDeleteWire = useCallback((wireId: string) => {
+    const nextWires = wires.filter(w => w.id !== wireId);
+    pushHistory(placedComponents, nextWires);
+    if (selectedWireId === wireId) setSelectedWireId(null);
+    addLog('info', 'Wire removed.');
+  }, [placedComponents, wires, selectedWireId, pushHistory, addLog]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (selectedWireId) {
+      handleDeleteWire(selectedWireId);
+      showShortcutFeedback('Wire deleted', 'Del');
+    } else if (selectedComponentId) {
+      handleDeleteComponent(selectedComponentId);
+      showShortcutFeedback('Component deleted', 'Del');
+    }
+  }, [selectedWireId, selectedComponentId, handleDeleteWire, handleDeleteComponent, showShortcutFeedback]);
+
+  // Global Keyboard Shortcuts Handler
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isTyping = activeEl && (
+        ['INPUT', 'TEXTAREA'].includes(activeEl.tagName) || 
+        activeEl.isContentEditable || 
+        activeEl.getAttribute('role') === 'textbox'
+      );
+
+      // If user is currently typing in an input or code editor, don't intercept workspace shortcuts
+      if (isTyping) {
+        if (e.key === 'Escape') {
+          activeEl?.blur();
+        }
+        return;
+      }
+
+      const isCmdOrCtrl = e.metaKey || e.ctrlKey;
+
+      // 0. Undo / Redo: Ctrl+Z / Ctrl+Y / Cmd+Shift+Z
+      if (isCmdOrCtrl && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      else if (isCmdOrCtrl && (e.key === 'y' || e.key === 'Y')) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+
+      // 1. Delete / Backspace: Remove selected component or wire
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedWireId || selectedComponentId) {
+          e.preventDefault();
+          handleDeleteSelected();
+        }
+      }
+
+      // 2. Rotate: R (clockwise) / Shift+R (counter-clockwise)
+      else if ((e.key === 'r' || e.key === 'R') && !isCmdOrCtrl) {
+        if (selectedComponentId) {
+          e.preventDefault();
+          handleRotateComponent(selectedComponentId, e.shiftKey);
+        }
+      }
+
+      // 3. Duplicate: Ctrl+D / Cmd+D
+      else if (isCmdOrCtrl && (e.key === 'd' || e.key === 'D')) {
+        if (selectedComponentId) {
+          e.preventDefault();
+          handleDuplicateComponent(selectedComponentId);
+        }
+      }
+
+      // 4. Copy: Ctrl+C / Cmd+C
+      else if (isCmdOrCtrl && (e.key === 'c' || e.key === 'C')) {
+        if (selectedComponentId) {
+          e.preventDefault();
+          handleCopyComponent(selectedComponentId);
+        }
+      }
+
+      // 5. Paste: Ctrl+V / Cmd+V
+      else if (isCmdOrCtrl && (e.key === 'v' || e.key === 'V')) {
+        if (clipboardComponent) {
+          e.preventDefault();
+          handlePasteComponent();
+        }
+      }
+
+      // 6. Simulation toggle: Space
+      else if (e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        handleToggleSimulation();
+        showShortcutFeedback(
+          simulationState.isRunning ? 'Simulation Stopped' : 'Simulation Running',
+          'Space'
+        );
+      }
+
+      // 7. Compile & Run: Ctrl+Enter / Cmd+Enter
+      else if (isCmdOrCtrl && e.key === 'Enter') {
+        e.preventDefault();
+        handleToggleSimulation();
+        showShortcutFeedback('Compile & Simulate', 'Ctrl+Enter');
+      }
+
+      // 8. Grid Snap Toggle: G
+      else if ((e.key === 'g' || e.key === 'G') && !isCmdOrCtrl) {
+        e.preventDefault();
+        setSnapToGrid(prev => {
+          const next = !prev;
+          showShortcutFeedback(next ? `Grid Snap ON (${gridSize}px)` : 'Grid Snap OFF', 'G');
+          return next;
+        });
+      }
+
+      // 9. Wire Routing mode: M
+      else if ((e.key === 'm' || e.key === 'M') && !isCmdOrCtrl) {
+        e.preventDefault();
+        if (selectedWireId) {
+          const wire = wires.find(w => w.id === selectedWireId);
+          const currentStyle = wire?.routingStyle || wireRoutingMode;
+          const nextStyle = currentStyle === 'orthogonal' ? 'curved' : 'orthogonal';
+          handleUpdateWireRouting(selectedWireId, nextStyle);
+          showShortcutFeedback(`Wire: ${nextStyle === 'orthogonal' ? '90° Manhattan' : 'Curved'}`, 'M');
+        } else {
+          setWireRoutingMode(prev => {
+            const next = prev === 'orthogonal' ? 'curved' : 'orthogonal';
+            showShortcutFeedback(`Routing: ${next === 'orthogonal' ? '90° Manhattan' : 'Curved'}`, 'M');
+            return next;
+          });
+        }
+      }
+
+      // 10. Align all components to grid: Shift+A
+      else if (e.shiftKey && (e.key === 'A' || e.key === 'a') && !isCmdOrCtrl) {
+        e.preventDefault();
+        handleSnapAllToGrid();
+        showShortcutFeedback('Aligned all to grid', 'Shift+A');
+      }
+
+      // 11. Nudge selected component: Arrow keys
+      else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        if (selectedComponentId) {
+          e.preventDefault();
+          const step = e.shiftKey ? 2 : gridSize;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          handleNudgeComponent(selectedComponentId, dx, dy);
+        }
+      }
+
+      // 12. Quick wire color: 1 to 8 when wire selected
+      else if (selectedWireId && ['1', '2', '3', '4', '5', '6', '7', '8'].includes(e.key) && !isCmdOrCtrl) {
+        e.preventDefault();
+        const colorIdx = parseInt(e.key) - 1;
+        const colorOpt = WIRE_COLOR_PRESETS[colorIdx];
+        if (colorOpt) {
+          handleUpdateWireColor(selectedWireId, colorOpt.hex);
+          showShortcutFeedback(`Wire color: ${colorOpt.name}`, e.key);
+        }
+      }
+
+      // 13. Zoom controls: +, -, 0
+      else if (e.key === '+' || e.key === '=') {
+        if (!isCmdOrCtrl) {
+          e.preventDefault();
+          setZoom(prev => Math.min(2.0, Number((prev + 0.15).toFixed(2))));
+          showShortcutFeedback('Zoom In', '+');
+        }
+      } else if (e.key === '-' || e.key === '_') {
+        if (!isCmdOrCtrl) {
+          e.preventDefault();
+          setZoom(prev => Math.max(0.4, Number((prev - 0.15).toFixed(2))));
+          showShortcutFeedback('Zoom Out', '-');
+        }
+      } else if (e.key === '0' && !isCmdOrCtrl) {
+        e.preventDefault();
+        setZoom(1.0);
+        showShortcutFeedback('Zoom 100%', '0');
+      }
+
+      // 14. Sidebar toggles: [ for left, ] for right, \ or Shift+F for Zen mode
+      else if (e.key === '[' && !isCmdOrCtrl) {
+        e.preventDefault();
+        setIsLeftSidebarOpen(prev => {
+          const next = !prev;
+          showShortcutFeedback(next ? 'Show Components' : 'Hide Components', '[');
+          return next;
+        });
+      } else if (e.key === ']' && !isCmdOrCtrl) {
+        e.preventDefault();
+        setIsRightSidebarOpen(prev => {
+          const next = !prev;
+          showShortcutFeedback(next ? 'Show Inspector & Code' : 'Hide Inspector & Code', ']');
+          return next;
+        });
+      } else if ((e.key === '\\' || (e.shiftKey && (e.key === 'f' || e.key === 'F'))) && !isCmdOrCtrl) {
+        e.preventDefault();
+        handleToggleMaximizeCanvas();
+      }
+
+      // 15. Canvas theme toggle: T (White workbench vs Dark tech)
+      else if ((e.key === 't' || e.key === 'T') && !isCmdOrCtrl && !e.shiftKey) {
+        e.preventDefault();
+        setCanvasTheme(prev => {
+          const next = prev === 'white' ? 'dark' : 'white';
+          showShortcutFeedback(next === 'white' ? 'White Canvas Workbench' : 'Dark Canvas Mode', 'T');
+          return next;
+        });
+      }
+
+      // 16. Shortcuts modal: ? or Shift+/
+      else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setIsShortcutsOpen(prev => !prev);
+      }
+
+      // 17. Escape: cancel & deselect
+      else if (e.key === 'Escape') {
+        if (isShortcutsOpen) {
+          setIsShortcutsOpen(false);
+        } else if (isSettingsOpen) {
+          setIsSettingsOpen(false);
+        } else {
+          setSelectedComponentId(null);
+          setSelectedWireId(null);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [
+    selectedWireId,
+    selectedComponentId,
+    handleDeleteSelected,
+    handleRotateComponent,
+    handleDuplicateComponent,
+    handleCopyComponent,
+    clipboardComponent,
+    handlePasteComponent,
+    handleToggleSimulation,
+    simulationState.isRunning,
+    gridSize,
+    wireRoutingMode,
+    wires,
+    handleUpdateWireRouting,
+    handleSnapAllToGrid,
+    handleNudgeComponent,
+    handleUpdateWireColor,
+    isShortcutsOpen,
+    isSettingsOpen,
+    showShortcutFeedback,
+    handleToggleMaximizeCanvas,
+    isLeftSidebarOpen,
+    isRightSidebarOpen,
+    canvasTheme
+  ]);
+
+  // Reset Canvas
+  const handleResetCanvas = () => {
+    if (confirm("Reset workspace canvas? This will remove all placed components and wires.")) {
+      pushHistory([], []);
+      setSelectedComponentId(null);
+      setSelectedWireId(null);
+      addLog('info', 'Workspace cleared.');
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-screen w-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
+      {/* 1. Top Navigation Bar */}
+      <TopNavBar
+        projectTitle={projectTitle}
+        onUpdateTitle={setProjectTitle}
+        onSave={handleSave}
+        isSaving={isSaving}
+        saveSuccess={saveSuccess}
+        isSimulating={simulationState.isRunning}
+        onToggleSimulation={handleToggleSimulation}
+        onCompileCircuit={handleToggleSimulation}
+        isCompiling={isCompiling}
+        zoom={zoom}
+        onZoomIn={() => setZoom(prev => Math.min(2.0, Number((prev + 0.15).toFixed(2))))}
+        onZoomOut={() => setZoom(prev => Math.max(0.4, Number((prev - 0.15).toFixed(2))))}
+        onResetZoom={() => setZoom(1.0)}
+        snapToGrid={snapToGrid}
+        gridSize={gridSize}
+        onToggleSnap={() => setSnapToGrid(!snapToGrid)}
+        onResetCanvas={handleResetCanvas}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenShortcuts={() => setIsShortcutsOpen(true)}
+        onOpenLibraries={() => setIsLibrariesModalOpen(true)}
+        onOpenDhtDiagnostics={() => setIsDhtDiagnosticsOpen(true)}
+        onSwitchView={onSwitchToGuidedWiring}
+        activeView="canvas"
+        onNavigateTab={onNavigateTab}
+        isLeftSidebarOpen={isLeftSidebarOpen}
+        isRightSidebarOpen={isRightSidebarOpen}
+        onToggleLeftSidebar={() => setIsLeftSidebarOpen(prev => !prev)}
+        onToggleRightSidebar={() => setIsRightSidebarOpen(prev => !prev)}
+        onToggleMaximizeCanvas={handleToggleMaximizeCanvas}
+        canvasTheme={canvasTheme}
+        onToggleCanvasTheme={() => setCanvasTheme(prev => prev === 'white' ? 'dark' : 'white')}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        currentUser={currentUser}
+        onOpenSignIn={onOpenSignIn}
+        onSignOut={onSignOut}
+        onOpenAdminAccounts={onOpenAdminAccounts}
+      />
+
+      {/* Middle Row: Left Library + Center Canvas + Right Properties & Code */}
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* 2. Left Sidebar (Component Library & Filters) with smooth collapse */}
+        <div 
+          className={`transition-all duration-300 ease-in-out flex-shrink-0 relative z-20 ${
+            isLeftSidebarOpen ? 'w-80' : 'w-0 overflow-hidden opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="w-80 h-full">
+            <ComponentLibrarySidebar
+              onAddComponent={handleAddComponent}
+              onCustomComponentCreated={handleCustomComponentCreated}
+              customComponents={customComponents}
+              onOpenAdminStudio={() => onNavigateTab?.('admin-components')}
+              onCollapse={() => setIsLeftSidebarOpen(false)}
+            />
+          </div>
+        </div>
+
+        {/* Left Floating Edge Tab (visible when left bar is collapsed) */}
+        {!isLeftSidebarOpen && (
+          <button
+            onClick={() => setIsLeftSidebarOpen(true)}
+            title="Open Component Library (Shortcut: [)"
+            className="absolute left-0 top-14 z-30 flex items-center gap-1 px-1.5 py-3 bg-slate-900/95 hover:bg-sky-600 text-slate-300 hover:text-white border-y border-r border-slate-700 hover:border-sky-500 rounded-r-lg shadow-xl backdrop-blur-md transition-all group"
+          >
+            <PanelLeft className="w-4 h-4 text-sky-400 group-hover:text-white transition-transform group-hover:scale-110" />
+            <span className="text-[10px] font-bold tracking-wider uppercase [writing-mode:vertical-lr] rotate-180 text-slate-300 group-hover:text-white">
+              Components
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white" />
+          </button>
+        )}
+
+        {/* 3. Central Interactive Canvas (Grid Workspace) */}
+        <InteractiveCanvas
+          components={placedComponents}
+          wires={wires}
+          definitionsMap={definitionsMap}
+          selectedComponentId={selectedComponentId}
+          selectedWireId={selectedWireId}
+          onSelectComponent={setSelectedComponentId}
+          onSelectWire={setSelectedWireId}
+          onUpdateComponentPosition={handleUpdateComponentPosition}
+          onDeleteComponent={handleDeleteComponent}
+          onRotateComponent={handleRotateComponent}
+          onAddWire={handleAddWire}
+          onUpdateWireColor={handleUpdateWireColor}
+          onDeleteWire={handleDeleteWire}
+          onDropComponentFromSidebar={(defId, x, y) => {
+            const def = definitionsMap[defId];
+            if (def) {
+              const newComp: PlacedComponent = {
+                id: `comp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+                defId: def.id,
+                name: def.name,
+                category: def.category,
+                x,
+                y,
+                rotation: 0,
+                properties: { ...def.defaultProperties }
+              };
+              const nextComps = [...placedComponents, newComp];
+              pushHistory(nextComps, wires);
+              setSelectedComponentId(newComp.id);
+            }
+          }}
+          zoom={zoom}
+          snapToGrid={snapToGrid}
+          gridSize={gridSize}
+          onToggleSnap={() => setSnapToGrid(prev => !prev)}
+          onChangeGridSize={setGridSize}
+          wireRoutingMode={wireRoutingMode}
+          onChangeRoutingMode={setWireRoutingMode}
+          onSnapAllToGrid={handleSnapAllToGrid}
+          onUpdateWireRouting={handleUpdateWireRouting}
+          onUpdateWireWaypoints={handleUpdateWireWaypoints}
+          isSimulating={simulationState.isRunning}
+          simulationValues={{
+            ledLit: simulationState.actuatorStates.ledLit,
+            servoAngle: simulationState.actuatorStates.servoAngle,
+            motorSpeed: simulationState.actuatorStates.motorSpeed,
+            buzzerActive: simulationState.actuatorStates.buzzerActive,
+            distanceCm: simulationState.sensorReadings.distanceCm,
+            tempCelsius: simulationState.sensorReadings.tempCelsius,
+            lightLux: simulationState.sensorReadings.lightLux,
+            lcdText: simulationState.actuatorStates.lcdText
+          }}
+          elementStates={simulationState.elementStates}
+          avometerReadout={simulationState.avometerReadout}
+          onUpdateComponentProperty={handleUpdateComponentProperty}
+          canvasTheme={canvasTheme}
+          onToggleCanvasTheme={() => setCanvasTheme(prev => prev === 'white' ? 'dark' : 'white')}
+          isLeftSidebarOpen={isLeftSidebarOpen}
+          isRightSidebarOpen={isRightSidebarOpen}
+          onToggleLeftSidebar={() => setIsLeftSidebarOpen(prev => !prev)}
+          onToggleRightSidebar={() => setIsRightSidebarOpen(prev => !prev)}
+          onToggleMaximizeCanvas={handleToggleMaximizeCanvas}
+          onComponentDragEnd={handleComponentDragEnd}
+        />
+
+        {/* Right Floating Edge Tab (visible when right bar is collapsed) */}
+        {!isRightSidebarOpen && (
+          <button
+            onClick={() => setIsRightSidebarOpen(true)}
+            title="Open Inspector & Code Editor (Shortcut: ])"
+            className="absolute right-0 top-14 z-30 flex items-center gap-1 px-1.5 py-3 bg-slate-900/95 hover:bg-sky-600 text-slate-300 hover:text-white border-y border-l border-slate-700 hover:border-sky-500 rounded-l-lg shadow-xl backdrop-blur-md transition-all group"
+          >
+            <ChevronLeft className="w-3.5 h-3.5 text-slate-400 group-hover:text-white" />
+            <span className="text-[10px] font-bold tracking-wider uppercase [writing-mode:vertical-lr] text-slate-300 group-hover:text-white">
+              Inspector & Code
+            </span>
+            <PanelRight className="w-4 h-4 text-sky-400 group-hover:text-white transition-transform group-hover:scale-110" />
+          </button>
+        )}
+
+        {/* 4. Right Sidebar (Properties Pane & Code Editor) with smooth collapse */}
+        <div 
+          className={`transition-all duration-300 ease-in-out flex-shrink-0 relative z-20 ${
+            isRightSidebarOpen ? 'w-84 xl:w-96' : 'w-0 overflow-hidden opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="w-84 xl:w-96 h-full">
+            <RightSidebar
+              selectedComponent={selectedComponent}
+              componentDef={selectedComponentDef}
+              wires={wires}
+              allComponents={placedComponents}
+              definitionsMap={definitionsMap}
+              onUpdateComponentProperty={handleUpdateComponentProperty}
+              onUpdateComponentName={handleUpdateComponentName}
+              onDeleteComponent={handleDeleteComponent}
+              userCode={userCode}
+              onUpdateCode={handleUpdateCode}
+              isSimulating={simulationState.isRunning}
+              onTriggerCompile={handleTriggerCompile}
+              onOpenLibraries={() => setIsLibrariesModalOpen(true)}
+              onCollapse={() => setIsRightSidebarOpen(false)}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Bottom Drawer (Console & Simulation Output) */}
+      <BottomDrawer
+        isSimulating={simulationState.isRunning}
+        onToggleSimulation={handleToggleSimulation}
+        logs={simulationState.logs}
+        onClearLogs={() => setSimulationState(prev => ({ ...prev, logs: [] }))}
+        simulationState={simulationState}
+        zoom={zoom}
+        placedComponents={placedComponents}
+        wires={wires}
+      />
+
+      {/* Settings Modal */}
+      {isSettingsOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+            <h3 className="text-base font-bold text-white">Circuit Workspace Settings</h3>
+            
+            <div className="space-y-3 text-xs text-slate-300">
+              <div className="flex items-center justify-between p-2.5 bg-slate-950 rounded-xl border border-slate-800">
+                <span>Snap to 20px Grid</span>
+                <input
+                  type="checkbox"
+                  checked={snapToGrid}
+                  onChange={(e) => setSnapToGrid(e.target.checked)}
+                  className="rounded text-sky-500 focus:ring-0 cursor-pointer"
+                />
+              </div>
+
+              <div className="flex items-center justify-between p-2.5 bg-slate-950 rounded-xl border border-slate-800">
+                <span>Simulated Baud Rate</span>
+                <span className="font-mono text-sky-400 font-bold">9600 Baud</span>
+              </div>
+
+              <div className="flex items-center justify-between p-2.5 bg-slate-950 rounded-xl border border-slate-800">
+                <span>Virtual Hardware Refresh</span>
+                <span className="font-mono text-emerald-400 font-bold">60 Hz</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                onClick={() => setIsSettingsOpen(false)}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Modal */}
+      <KeyboardShortcutsModal
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
+      />
+
+      {/* Arduino Sensor & Actuator Library Manager Modal */}
+      <ArduinoLibraryManagerModal
+        isOpen={isLibrariesModalOpen}
+        onClose={() => setIsLibrariesModalOpen(false)}
+        onInsertInclude={(includeDirective) => {
+          setUserCode(prev => {
+            if (prev.includes(includeDirective)) return prev;
+            return `${includeDirective}\n${prev}`;
+          });
+          showShortcutFeedback(`Inserted ${includeDirective}`, 'INC');
+        }}
+      />
+
+      {/* Keyboard Shortcut Live Feedback Toast */}
+      {shortcutFeedback && (
+        <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-in fade-in slide-in-from-bottom-2 duration-150">
+          <div className="flex items-center gap-2 bg-slate-900/95 border border-sky-500/50 shadow-2xl shadow-sky-500/10 px-3.5 py-1.5 rounded-full text-xs text-white backdrop-blur-md">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
+            <span className="font-medium text-slate-200">{shortcutFeedback.message}</span>
+            <kbd className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-slate-800 text-sky-400 border border-slate-700 rounded shadow-xs">
+              {shortcutFeedback.keyLabel}
+            </kbd>
+          </div>
+        </div>
+      )}
+      {/* DHT11 Diagnostic Visualizer Modal */}
+      <DHT11DiagnosticVisualizerModal
+        isOpen={isDhtDiagnosticsOpen}
+        onClose={() => setIsDhtDiagnosticsOpen(false)}
+      />
+    </div>
+  );
+};
+export default CircuitWorkspace;

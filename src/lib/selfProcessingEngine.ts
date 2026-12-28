@@ -9,6 +9,9 @@ import {
   ComponentSequentialGuide,
   SequentialWiringStep
 } from '../constants';
+import { UnifiedRuleConfig } from '../types/ruleEngine';
+import { compileRuleConfigToCpp } from './ruleCompiler';
+import { parseMissionIntent } from './promptIntentParser';
 
 // Hardware Pinout Definitions and Capabilities
 const DIGITAL_PINS = ['D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12', 'D13'];
@@ -398,7 +401,8 @@ export function allocatePins(
   selectedComponentIds: string[],
   connectionModes: Record<string, ConnectionMode> = {},
   componentCounts: Record<string, number> = {},
-  ledColors: string[] = ['Red']
+  ledColors: string[] = ['Red'],
+  customPinOverrides: Record<string, Record<string, string>> = {}
 ): {
   connections: CustomConnection[];
   assignedPinsByComp: Record<string, Record<string, string>>;
@@ -442,31 +446,43 @@ export function allocatePins(
         : null;
 
       for (const pin of rule.pins) {
-        let finalPin = pin.preferredArduinoPin;
+        // Check if student has defined an explicit override for this pin
+        const override = 
+          customPinOverrides[unitKey]?.[pin.pinName] || 
+          customPinOverrides[compId]?.[pin.pinName] ||
+          (compId === 'led' && ledColor ? customPinOverrides[`led-${ledColor}`]?.[pin.pinName] : undefined);
 
-        if (pin.pinType === 'digital') {
-          if (usedDigitalPins.has(finalPin)) {
-            const available = DIGITAL_PINS.find(p => !usedDigitalPins.has(p));
-            if (available) finalPin = available;
-          }
-          usedDigitalPins.add(finalPin);
-        } else if (pin.pinType === 'pwm') {
-          if (usedDigitalPins.has(finalPin)) {
-            const availablePWM = PWM_PINS.find(p => !usedDigitalPins.has(p));
-            if (availablePWM) {
-              finalPin = availablePWM;
-            } else {
-              const availableDig = DIGITAL_PINS.find(p => !usedDigitalPins.has(p));
-              if (availableDig) finalPin = availableDig;
+        let finalPin = override || pin.preferredArduinoPin;
+
+        if (!override) {
+          if (pin.pinType === 'digital') {
+            if (usedDigitalPins.has(finalPin)) {
+              const available = DIGITAL_PINS.find(p => !usedDigitalPins.has(p));
+              if (available) finalPin = available;
             }
+            usedDigitalPins.add(finalPin);
+          } else if (pin.pinType === 'pwm') {
+            if (usedDigitalPins.has(finalPin)) {
+              const availablePWM = PWM_PINS.find(p => !usedDigitalPins.has(p));
+              if (availablePWM) {
+                finalPin = availablePWM;
+              } else {
+                const availableDig = DIGITAL_PINS.find(p => !usedDigitalPins.has(p));
+                if (availableDig) finalPin = availableDig;
+              }
+            }
+            usedDigitalPins.add(finalPin);
+          } else if (pin.pinType === 'analog') {
+            if (usedAnalogPins.has(finalPin)) {
+              const available = ANALOG_PINS.find(p => !usedAnalogPins.has(p));
+              if (available) finalPin = available;
+            }
+            usedAnalogPins.add(finalPin);
           }
-          usedDigitalPins.add(finalPin);
-        } else if (pin.pinType === 'analog') {
-          if (usedAnalogPins.has(finalPin)) {
-            const available = ANALOG_PINS.find(p => !usedAnalogPins.has(p));
-            if (available) finalPin = available;
-          }
-          usedAnalogPins.add(finalPin);
+        } else {
+          // If override provided, mark pin as used
+          if (finalPin.startsWith('D')) usedDigitalPins.add(finalPin);
+          if (finalPin.startsWith('A')) usedAnalogPins.add(finalPin);
         }
 
         assignedPinsByComp[unitKey][pin.pinName] = finalPin;
@@ -504,7 +520,9 @@ export function generateSchematicLocal(
   resistors: ResistorItem[] = [],
   connectionModes: Record<string, ConnectionMode> = {},
   componentCounts: Record<string, number> = {},
-  ledColors: string[] = ['Red']
+  ledColors: string[] = ['Red'],
+  customRuleConfig?: UnifiedRuleConfig,
+  customPinOverrides?: Record<string, Record<string, string>>
 ): CircuitResult {
   const effectiveCounts: Record<string, number> = { ...componentCounts };
   let effectiveLedColors: string[] = [...ledColors];
@@ -533,6 +551,21 @@ export function generateSchematicLocal(
       if (!effectiveSelectedIds.includes('led')) {
         effectiveSelectedIds.push('led');
       }
+    }
+  }
+
+  // Auto-detect buzzer if intent mentions buzzer, alarm, beep, sound, siren, piezo, or alert
+  if (
+    lowerIntent.includes('buzzer') ||
+    lowerIntent.includes('alarm') ||
+    lowerIntent.includes('beep') ||
+    lowerIntent.includes('siren') ||
+    lowerIntent.includes('sound') ||
+    lowerIntent.includes('piezo') ||
+    lowerIntent.includes('alert')
+  ) {
+    if (!effectiveSelectedIds.includes('buzzer')) {
+      effectiveSelectedIds.push('buzzer');
     }
   }
 
@@ -610,7 +643,8 @@ export function generateSchematicLocal(
     effectiveSelectedIds, 
     connectionModes, 
     effectiveCounts, 
-    effectiveLedColors
+    effectiveLedColors,
+    customPinOverrides
   );
 
   const hasDS18B20 = effectiveSelectedIds.includes('ds18b20');
@@ -817,7 +851,15 @@ export function generateSchematicLocal(
   // Actuator Decision Logic Synthesis
   let triggerDescription = 'Condition met';
 
-  if (hasDS18B20 && hasLED) {
+  if (customRuleConfig && (
+    (customRuleConfig.actionMappings && customRuleConfig.actionMappings.length > 0) ||
+    (customRuleConfig.rangeTable && customRuleConfig.rangeTable.enabled && customRuleConfig.rangeTable.stages.length > 0) || 
+    (customRuleConfig.rules && customRuleConfig.rules.length > 0)
+  )) {
+    triggerDescription = 'User-Defined Action Mapping Logic';
+    const compiledRuleLines = compileRuleConfigToCpp(customRuleConfig, assignedPinsByComp, effectiveLedColors);
+    loopActionSnippets.push(...compiledRuleLines);
+  } else if (hasDS18B20 && hasLED) {
     // Parse range specifications from intent
     interface ParsedTempRange {
       min: number;
@@ -943,39 +985,99 @@ export function generateSchematicLocal(
             loopActionSnippets.push(`  digitalWrite(${v.varName}, LOW);`);
           }
         });
+        if (hasBuzzer) {
+          // If in the highest range or an alert range, sound the buzzer
+          if (idx === rangeMappings.length - 1 || m.range.min >= 40.0) {
+            loopActionSnippets.push('  // High Temperature / Alert Range: Activate Buzzer');
+            loopActionSnippets.push('  tone(PIN_BUZZER, 1000);');
+          } else {
+            loopActionSnippets.push('  noTone(PIN_BUZZER);');
+          }
+        }
       });
       loopActionSnippets.push('} else {');
       loopActionSnippets.push('  // Outside specified temperature ranges: turn all LEDs OFF');
       ledVars.forEach(v => {
         loopActionSnippets.push(`  digitalWrite(${v.varName}, LOW);`);
       });
+      if (hasBuzzer) {
+        loopActionSnippets.push('  noTone(PIN_BUZZER);');
+      }
       loopActionSnippets.push('}');
     }
   } else {
-    // Non-temperature or single trigger condition
-    let triggerCondition = 'false';
+    // Non-temperature or single trigger condition: extract exact values and conditions from mission intent or custom rule
+    const mission = parseMissionIntent(intent);
+    const activeMapping = customRuleConfig?.actionMappings?.[0] || mission.ruleConfig.actionMappings?.[0];
 
-    if (hasDS18B20) {
-      triggerCondition = 'currentTempC >= 30.0';
-      triggerDescription = 'Temperature exceeds 30°C';
-    } else if (hasUltrasonic) {
-      triggerCondition = '(distanceCm > 0 && distanceCm < 15.0)';
-      triggerDescription = 'Object detected closer than 15cm';
-    } else if (hasLDR) {
-      triggerCondition = 'lightLevel < 400';
-      triggerDescription = 'Ambient light drops below threshold';
-    } else if (effectiveSelectedIds.includes('push-button')) {
-      triggerCondition = 'buttonPressed';
-      triggerDescription = 'User pushes momentary tactile button';
-    } else if (effectiveSelectedIds.includes('pir-sensor')) {
-      triggerCondition = 'motionDetected';
-      triggerDescription = 'PIR motion sensor detects movement';
-    } else if (effectiveSelectedIds.includes('soil-moisture')) {
-      triggerCondition = 'soilValue < 300';
-      triggerDescription = 'Soil moisture drops below threshold (dry soil)';
+    let triggerCondition = mission.arduinoConditionCode;
+    let triggerDescription = mission.primaryConditionSummary;
+
+    if (activeMapping) {
+      const sId = activeMapping.sensorId;
+      const op = activeMapping.operator;
+      const th1 = activeMapping.threshold1;
+      const th2 = activeMapping.threshold2;
+
+      if (sId === 'ultrasonic') {
+        if (op === '<') triggerCondition = `(distanceCm > 0 && distanceCm < ${th1}.0)`;
+        else if (op === '<=') triggerCondition = `(distanceCm > 0 && distanceCm <= ${th1}.0)`;
+        else if (op === '>') triggerCondition = `(distanceCm > ${th1}.0)`;
+        else if (op === '>=') triggerCondition = `(distanceCm >= ${th1}.0)`;
+        else if (op === 'between') triggerCondition = `(distanceCm >= ${th1}.0 && distanceCm <= ${th2 ?? th1}.0)`;
+        else triggerCondition = `(distanceCm > 0 && distanceCm < ${th1}.0)`;
+        triggerDescription = `Distance ${op} ${th1}cm`;
+      } else if (sId === 'ds18b20') {
+        if (op === '>') triggerCondition = `currentTempC >= ${th1}.0`;
+        else if (op === '>=') triggerCondition = `currentTempC >= ${th1}.0`;
+        else if (op === '<') triggerCondition = `currentTempC <= ${th1}.0`;
+        else if (op === '<=') triggerCondition = `currentTempC <= ${th1}.0`;
+        else if (op === 'between') triggerCondition = `(currentTempC >= ${th1}.0 && currentTempC <= ${th2 ?? th1}.0)`;
+        else triggerCondition = `currentTempC >= ${th1}.0`;
+        triggerDescription = `Temperature ${op} ${th1}°C`;
+      } else if (sId === 'ldr') {
+        if (op === '<' || op === '<=') triggerCondition = `lightLevel < ${th1}`;
+        else triggerCondition = `lightLevel > ${th1}`;
+        triggerDescription = `Ambient light ${op} ${th1}`;
+      } else if (sId === 'push-button') {
+        triggerCondition = 'buttonPressed == true';
+        triggerDescription = 'Push button is pressed';
+      } else if (sId === 'pir-sensor') {
+        triggerCondition = 'motionDetected == true';
+        triggerDescription = 'PIR motion sensor detects movement';
+      } else if (sId === 'gas-sensor') {
+        triggerCondition = `gasLevel > ${th1}`;
+        triggerDescription = `Gas concentration > ${th1} PPM`;
+      } else if (sId === 'water-level') {
+        triggerCondition = `waterLevel > ${th1}`;
+        triggerDescription = `Water level > ${th1}`;
+      } else if (sId === 'soil-moisture') {
+        triggerCondition = `soilValue < ${th1}`;
+        triggerDescription = `Soil moisture < ${th1} (dry)`;
+      }
     } else {
-      triggerCondition = '(millis() % 2000 < 1000)';
-      triggerDescription = 'Periodic 1-second pulse cycle';
+      if (hasDS18B20) {
+        triggerCondition = 'currentTempC >= 30.0';
+        triggerDescription = 'Temperature exceeds 30°C';
+      } else if (hasUltrasonic) {
+        triggerCondition = '(distanceCm > 0 && distanceCm < 20.0)';
+        triggerDescription = 'Object detected closer than 20cm';
+      } else if (hasLDR) {
+        triggerCondition = 'lightLevel < 400';
+        triggerDescription = 'Ambient light drops below threshold';
+      } else if (effectiveSelectedIds.includes('push-button')) {
+        triggerCondition = 'buttonPressed';
+        triggerDescription = 'User pushes momentary tactile button';
+      } else if (effectiveSelectedIds.includes('pir-sensor')) {
+        triggerCondition = 'motionDetected';
+        triggerDescription = 'PIR motion sensor detects movement';
+      } else if (effectiveSelectedIds.includes('soil-moisture')) {
+        triggerCondition = 'soilValue < 300';
+        triggerDescription = 'Soil moisture drops below threshold (dry soil)';
+      } else {
+        triggerCondition = '(millis() % 2000 < 1000)';
+        triggerDescription = 'Periodic 1-second pulse cycle';
+      }
     }
 
     triggerCondition = triggerCondition.replace(/\/\/.*$/, '').trim();

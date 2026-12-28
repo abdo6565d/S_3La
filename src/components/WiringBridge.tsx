@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { 
   POPULAR_COMPONENTS, 
   PopularComponent, 
@@ -12,19 +12,30 @@ import {
 } from '../constants';
 import { generateSchematicLocal, COMPONENT_RULES } from '../lib/selfProcessingEngine';
 import { ComponentConfigModal } from './ComponentConfigModal';
+import { StarterTemplatesModal } from './StarterTemplatesModal';
+import ShareProjectModal from './ShareProjectModal';
+import { STARTER_TEMPLATES, StarterTemplate } from '../templates/starterTemplates';
 import { 
   Zap, CircleDot, RotateCw, Radio, Move, Thermometer, Plus, X, ArrowRight, 
   Sparkles, Loader2, MessageSquare, Code, Hash, Grid, Cpu, Sun, Eye, 
   Droplets, Palette, Volume2, Bell, Music, Gamepad2, Wind, Target, 
   Activity, Waves, ToggleRight, ClipboardList, Save, CheckCircle2, 
   Wifi, Sprout, Compass, RotateCcw, RefreshCw, Monitor, Keyboard, Settings2, Bluetooth,
-  BookOpen, Cloud, Edit2, Trash2, PlusCircle, Check, Sliders, Layers, Plug, Cable
+  BookOpen, Cloud, Edit2, Trash2, PlusCircle, Check, Sliders, Layers, Plug, Cable,
+  Download, Copy, FileCode, Terminal, HelpCircle, Bot, AlertTriangle, QrCode, Share2, Flame,
+  ListOrdered, Wrench, GitCompare
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import Stopwatch from './Stopwatch';
 import SequentialWiringWalkthrough from './SequentialWiringWalkthrough';
-import { AlertCircle } from 'lucide-react';
+import TemperatureLedSimulator from './TemperatureLedSimulator';
+import PinOutConfigSidebar from './PinOutConfigSidebar';
+import BlockBasedCodingSection from './BlockBasedCodingSection';
+import { buildDefaultRuleConfig } from '../lib/ruleCompiler';
+import { UnifiedRuleConfig } from '../types/ruleEngine';
+import DHT11WiringDiagnosticView, { DHT11_REFERENCE_CONFIG, DHT11PinConnectionState } from './DHT11WiringDiagnosticView';
+
 
 const ICON_MAP: Record<string, any> = {
   Zap, CircleDot, RotateCw, Radio, Move, Thermometer, Hash, Grid, Cpu, 
@@ -62,11 +73,9 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
   const [selectedPopularIds, setSelectedPopularIds] = useState<string[]>([]);
   const [intent, setIntent] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isExplainingCode, setIsExplainingCode] = useState(false);
   const [aiResult, setAiResult] = useState<AIResult | null>(null);
   const [isSaved, setIsSaved] = useState(false);
   const [projectName, setProjectName] = useState('');
-  const [generationError, setGenerationError] = useState<string | null>(null);
 
   // Multi-Resistor Configuration State (Count & Value of each)
   const [resistors, setResistors] = useState<ResistorItem[]>(() => {
@@ -127,6 +136,256 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(true);
   const [draftRestoredBanner, setDraftRestoredBanner] = useState(false);
+  const [showManualSimulator, setShowManualSimulator] = useState(false);
+  const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [templateNotification, setTemplateNotification] = useState<string | null>(null);
+
+  // Helper to construct a clean snapshot of current project for URL / QR code sharing
+  const getCurrentProjectSnapshot = (): SavedProject => {
+    return {
+      id: projectId,
+      name: projectName.trim() || intent.slice(0, 30) || 'Custom STEAM Project',
+      intent: intent.trim() || 'Custom STEAM Project',
+      timestamp: Date.now(),
+      selectedComponentIds: selectedPopularIds,
+      result: aiResult || {
+        connections: [],
+        code: '',
+        wires: [],
+        sequentialGuides: []
+      },
+      resistors,
+      componentConnectionModes,
+      componentCounts,
+      ledColors,
+      resistorValueCounts,
+      customPinOverrides
+    };
+  };
+
+  // Assist Mode state: AI Assistant (Gemini) vs Self-Processing (Local Rule Engine)
+  const [assistMode, setAssistMode] = useState<'ai' | 'self-processing'>(() => {
+    const saved = localStorage.getItem('steam_assist_mode');
+    return (saved === 'ai' || saved === 'self-processing') ? saved : 'ai';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('steam_assist_mode', assistMode);
+  }, [assistMode]);
+
+  const [customPinOverrides, setCustomPinOverrides] = useState<Record<string, Record<string, string>>>(() => initialProject?.customPinOverrides || {});
+  const [isPinSidebarOpen, setIsPinSidebarOpen] = useState(false);
+  const [ruleConfig, setRuleConfig] = useState<UnifiedRuleConfig>(() => 
+    buildDefaultRuleConfig(
+      initialProject?.selectedComponentIds || [],
+      initialProject?.intent || '',
+      initialProject?.ledColors || ['Red', 'Green', 'Blue'],
+      initialProject?.componentCounts || {}
+    )
+  );
+
+  // Load a Pre-Built Starter Template into the workspace
+  const handleLoadStarterTemplate = (template: StarterTemplate) => {
+    const newId = Math.random().toString(36).substring(2, 11);
+    setProjectId(newId);
+    setProjectName(template.name);
+    setIntent(template.intent);
+    setSelectedPopularIds(template.selectedComponentIds);
+    setComponentCounts(template.componentCounts || {});
+    setLedColors(template.ledColors || ['Red']);
+    setResistorValueCounts(template.resistorValueCounts || []);
+    setResistors(template.resistors || []);
+    setComponentConnectionModes(template.componentConnectionModes || {});
+
+    const targetRuleConfig = buildDefaultRuleConfig(
+      template.selectedComponentIds,
+      template.intent,
+      template.ledColors || ['Red'],
+      template.componentCounts || {}
+    );
+    setRuleConfig(targetRuleConfig);
+
+    const generatedCircuit = generateSchematicLocal(
+      template.selectedComponentIds,
+      template.intent,
+      template.resistors || [],
+      template.componentConnectionModes || {},
+      template.componentCounts || {},
+      template.ledColors || ['Red'],
+      targetRuleConfig
+    );
+
+    setAiResult(generatedCircuit);
+    setShowManualSimulator(true);
+    if (template.selectedComponentIds?.some(id => id.includes('dht11'))) {
+      setShowDht11Diagnostic(true);
+    }
+    setIsSaved(true);
+    setAutoSaveStatus('saved');
+    setTemplateNotification(`Loaded "${template.name}" starter template!`);
+    setIsTemplatesModalOpen(false);
+
+    executeAutoSave(
+      newId,
+      template.name,
+      template.intent,
+      template.selectedComponentIds,
+      generatedCircuit,
+      template.resistors || [],
+      template.componentConnectionModes || {},
+      template.componentCounts,
+      template.ledColors,
+      template.resistorValueCounts
+    );
+
+    setTimeout(() => {
+      setTemplateNotification(null);
+    }, 4500);
+  };
+
+
+  const handleCompileRules = (
+    customRuleConfig?: UnifiedRuleConfig, 
+    pinOverrides?: Record<string, Record<string, string>>
+  ) => {
+    const configToUse = customRuleConfig || ruleConfig;
+    const pinsToUse = pinOverrides || customPinOverrides;
+    if (customRuleConfig) {
+      setRuleConfig(customRuleConfig);
+    }
+    if (pinOverrides) {
+      setCustomPinOverrides(pinOverrides);
+    }
+    let targetSelected = [...selectedPopularIds];
+    if (targetSelected.length === 0) return;
+    if (!targetSelected.includes('uno')) {
+      targetSelected = ['uno', ...targetSelected];
+      setSelectedPopularIds(targetSelected);
+    }
+    const targetCounts = { ...componentCounts };
+    let targetLedColors = [...ledColors];
+    const targetResistorValCounts = [...resistorValueCounts];
+    
+    // Resistors alignment
+    const effLedCount = targetSelected.includes('led') ? (targetCounts['led'] || 1) : 0;
+    if (effLedCount > 0) {
+      if (!targetSelected.includes('resistor')) targetSelected.push('resistor');
+      const ex220 = targetResistorValCounts.find(r => r.value === '220Ω');
+      if (ex220) {
+        ex220.count = Math.max(ex220.count, effLedCount);
+      } else {
+        targetResistorValCounts.push({ value: '220Ω', count: effLedCount, label: 'LED Current Limiter' });
+      }
+    }
+    if (targetSelected.includes('ds18b20')) {
+      if (!targetSelected.includes('resistor')) targetSelected.push('resistor');
+      const has4k7 = targetResistorValCounts.some(r => r.value === '4.7kΩ' && r.count > 0);
+      if (!has4k7) {
+        targetResistorValCounts.push({ value: '4.7kΩ', count: 1, label: 'DS18B20 1-Wire Pull-Up' });
+      }
+    }
+
+    const activeResistors = syncResistorsFromValueCounts(targetResistorValCounts);
+    setResistorValueCounts(targetResistorValCounts);
+
+    const refreshed = generateSchematicLocal(
+      targetSelected,
+      intent,
+      activeResistors,
+      componentConnectionModes,
+      targetCounts,
+      targetLedColors,
+      configToUse,
+      pinsToUse
+    );
+    setAiResult(refreshed);
+    executeAutoSave(
+      projectId,
+      projectName || 'Hardware Circuit Project',
+      intent,
+      targetSelected,
+      refreshed,
+      activeResistors,
+      componentConnectionModes,
+      targetCounts,
+      targetLedColors,
+      targetResistorValCounts
+    );
+    setIsSaved(false);
+  };
+
+  // Burned Code Logic State for Hardware Simulation
+  const [burnedCode, setBurnedCode] = useState<string | null>(null);
+  const [lastBurnedTime, setLastBurnedTime] = useState<string | null>(null);
+  const [burnFeedback, setBurnFeedback] = useState<string | null>(null);
+
+  const handleBurnCodeToSimulator = (codeToBurn: string) => {
+    setBurnedCode(codeToBurn);
+    const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    setLastBurnedTime(now);
+
+    if (aiResult) {
+      const updated = { ...aiResult, code: codeToBurn };
+      setAiResult(updated);
+      executeAutoSave(
+        projectId,
+        projectName,
+        intent,
+        selectedPopularIds,
+        updated,
+        resistors,
+        componentConnectionModes,
+        componentCounts,
+        ledColors,
+        resistorValueCounts
+      );
+    } else {
+      let targetSelected = [...selectedPopularIds];
+      if (targetSelected.length === 0) {
+        targetSelected = ['uno'];
+      } else if (!targetSelected.includes('uno')) {
+        targetSelected = ['uno', ...targetSelected];
+      }
+      const generated = generateSchematicLocal(
+        targetSelected,
+        intent,
+        resistors,
+        componentConnectionModes,
+        componentCounts,
+        ledColors,
+        ruleConfig,
+        customPinOverrides
+      );
+      const updated = { ...generated, code: codeToBurn };
+      setAiResult(updated);
+      executeAutoSave(
+        projectId,
+        projectName,
+        intent,
+        targetSelected,
+        updated,
+        resistors,
+        componentConnectionModes,
+        componentCounts,
+        ledColors,
+        resistorValueCounts
+      );
+    }
+
+    setShowManualSimulator(true);
+    setBurnFeedback(`⚡ Code burned into ATmega328P Flash memory at ${now}! Running on hardware simulation.`);
+    setTimeout(() => {
+      setBurnFeedback(null);
+    }, 4500);
+
+    setTimeout(() => {
+      const simEl = document.getElementById('temperature-led-simulator');
+      if (simEl) {
+        simEl.scrollIntoView({ behavior: 'smooth' });
+      }
+    }, 250);
+  };
 
   const isInitialMount = useRef(true);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -494,6 +753,48 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
           syncResistorsFromValueCounts(updatedValCounts);
         }
       }
+
+      // If user adds dht11, automatically reveal the diagnostic inspection view and suggest 10kΩ pull-up
+      if (!isRemoving && (id === 'dht11' || id === 'dht11-sensor')) {
+        setShowDht11Diagnostic(true);
+        const has10k = resistorValueCounts.some(r => (r.value === '10kΩ' || r.value === '10k') && r.count > 0);
+        if (!has10k) {
+          const updatedValCounts = [...resistorValueCounts];
+          const existingIdx = updatedValCounts.findIndex(r => r.value === '10kΩ' || r.value === '10k');
+          if (existingIdx >= 0) {
+            updatedValCounts[existingIdx].count = Math.max(1, updatedValCounts[existingIdx].count);
+          } else {
+            updatedValCounts.push({ value: '10kΩ', count: 1, label: '10kΩ Pull-Up / LDR' });
+          }
+          setResistorValueCounts(updatedValCounts);
+          syncResistorsFromValueCounts(updatedValCounts);
+        }
+      }
+
+      const newConfig = buildDefaultRuleConfig(next, intent, ledColors, componentCounts);
+      setRuleConfig(newConfig);
+
+      if (next.length > 0) {
+        let targetSelected = [...next];
+        if (!targetSelected.includes('uno')) {
+          targetSelected = ['uno', ...targetSelected];
+        }
+        const activeResistors = syncResistorsFromValueCounts(resistorValueCounts);
+        const refreshed = generateSchematicLocal(
+          targetSelected,
+          intent,
+          activeResistors,
+          componentConnectionModes,
+          componentCounts,
+          ledColors,
+          newConfig,
+          customPinOverrides
+        );
+        setAiResult(refreshed);
+      } else {
+        setAiResult(null);
+      }
+
       return next;
     });
     setIsSaved(false);
@@ -538,164 +839,98 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
   const isResistorSelected = selectedPopularIds.includes('resistor') || selectedPopularIds.includes('resistor-330');
   const isDS18B20Selected = selectedPopularIds.includes('ds18b20');
   const isLEDSelected = selectedPopularIds.includes('led');
+  const isDHT11Selected = selectedPopularIds.includes('dht11') || selectedPopularIds.includes('dht11-sensor');
 
-  const generateSchematic = async () => {
-    if (selectedPopularIds.length === 0 || !intent.trim()) return;
-    
-    setIsGenerating(true);
-    setIsSaved(false);
-    setGenerationError(null);
+  // Diagnostic View State for DHT11 & Common Wiring Errors
+  const [showDht11Diagnostic, setShowDht11Diagnostic] = useState(false);
+  const [isDhtInCanvas, setIsDhtInCanvas] = useState(() => {
     try {
-      // 100% Deterministic Self-Processing Circuit Engine
-      await new Promise(r => setTimeout(r, 80)); // Brief smooth UI pulse
-
-      // Intelligent Intent Detection: sync UI selections if specified in prompt
-      const lowerIntent = intent.toLowerCase();
-      let targetSelectedIds = [...selectedPopularIds];
-      let targetCounts = { ...componentCounts };
-      let targetLedColors = [...ledColors];
-      let targetResistorValCounts = [...resistorValueCounts];
-
-      // Detect LED count from prompt
-      const ledMatch = lowerIntent.match(/(\d+)\s*leds?/i);
-      if (ledMatch) {
-        const n = parseInt(ledMatch[1], 10);
-        if (n > 0 && n <= 8) {
-          targetCounts['led'] = Math.max(targetCounts['led'] || 1, n);
-          if (!targetSelectedIds.includes('led')) targetSelectedIds.push('led');
-        }
+      const savedComps = localStorage.getItem('steam_circuit_components');
+      if (savedComps) {
+        const parsed = JSON.parse(savedComps);
+        return parsed.some((c: any) => c.defId === 'dht11-sensor' || c.defId === 'dht11');
       }
+    } catch {}
+    return false;
+  });
 
-      // Detect LED colors from prompt in order of appearance
-      const detectedColors: string[] = [];
-      const colorOrder = ['red', 'green', 'blue', 'yellow', 'white', 'orange'];
-      const colorMatches: { color: string; index: number }[] = [];
-      colorOrder.forEach(c => {
-        let idx = lowerIntent.indexOf(c);
-        while (idx !== -1) {
-          const before = idx === 0 ? ' ' : lowerIntent[idx - 1];
-          const after = idx + c.length >= lowerIntent.length ? ' ' : lowerIntent[idx + c.length];
-          if (/[\s\(\[\,\-\:\;\)\.\/]/.test(before) && /[\s\(\[\,\-\:\;\)\.\/]/.test(after)) {
-            colorMatches.push({ color: c.charAt(0).toUpperCase() + c.slice(1), index: idx });
-          }
-          idx = lowerIntent.indexOf(c, idx + 1);
+  // Re-check canvas on window focus or storage changes
+  useEffect(() => {
+    const checkCanvas = () => {
+      try {
+        const savedComps = localStorage.getItem('steam_circuit_components');
+        if (savedComps) {
+          const parsed = JSON.parse(savedComps);
+          setIsDhtInCanvas(parsed.some((c: any) => c.defId === 'dht11-sensor' || c.defId === 'dht11'));
         }
-      });
-      colorMatches.sort((a, b) => a.index - b.index);
-      colorMatches.forEach(m => {
-        if (!detectedColors.includes(m.color)) {
-          detectedColors.push(m.color);
-        }
-      });
+      } catch {}
+    };
+    checkCanvas();
+    window.addEventListener('focus', checkCanvas);
+    window.addEventListener('storage', checkCanvas);
+    return () => {
+      window.removeEventListener('focus', checkCanvas);
+      window.removeEventListener('storage', checkCanvas);
+    };
+  }, []);
 
-      if (detectedColors.length > 0) {
-        if (!targetSelectedIds.includes('led')) targetSelectedIds.push('led');
-        targetCounts['led'] = Math.max(targetCounts['led'] || 1, detectedColors.length);
-        targetLedColors = detectedColors;
-        const palette = ['Red', 'Green', 'Blue', 'Yellow', 'White', 'Orange'];
-        while (targetLedColors.length < (targetCounts['led'] || 1)) {
-          targetLedColors.push(palette[targetLedColors.length % palette.length]);
-        }
-      }
-
-      // If temperature is mentioned, ensure DS18B20 is selected
-      if (
-        lowerIntent.includes('temp') || 
-        lowerIntent.includes('ds18b20') || 
-        lowerIntent.includes('degree') || 
-        lowerIntent.includes('°c') || 
-        lowerIntent.includes('celsius')
-      ) {
-        if (!targetSelectedIds.includes('ds18b20')) targetSelectedIds.push('ds18b20');
-      }
-
-      // Resistors alignment
-      const effLedCount = targetSelectedIds.includes('led') ? (targetCounts['led'] || 1) : 0;
-      if (effLedCount > 0) {
-        if (!targetSelectedIds.includes('resistor')) targetSelectedIds.push('resistor');
-        const ex220 = targetResistorValCounts.find(r => r.value === '220Ω');
-        if (ex220) {
-          ex220.count = Math.max(ex220.count, effLedCount);
-        } else {
-          targetResistorValCounts.unshift({ value: '220Ω', count: effLedCount, label: 'LED Current Limiter' });
-        }
-      }
-
-      if (targetSelectedIds.includes('ds18b20')) {
-        if (!targetSelectedIds.includes('resistor')) targetSelectedIds.push('resistor');
-        const has4k7 = targetResistorValCounts.some(r => r.value === '4.7kΩ' && r.count > 0);
-        if (!has4k7) {
-          targetResistorValCounts.push({ value: '4.7kΩ', count: 1, label: 'DS18B20 1-Wire Pull-Up' });
-        }
-      }
-
-      const activeResistors = syncResistorsFromValueCounts(targetResistorValCounts);
-
-      // Update state for UI synchronicity
-      setSelectedPopularIds(targetSelectedIds);
-      setComponentCounts(targetCounts);
-      setLedColors(targetLedColors);
-      setResistorValueCounts(targetResistorValCounts);
-
-      const data = generateSchematicLocal(
-        targetSelectedIds, 
-        intent, 
-        activeResistors, 
-        componentConnectionModes,
-        targetCounts,
-        targetLedColors
-      );
-
-      setAiResult(data);
-      
-      const effectiveName = projectName || (intent.slice(0, 30) + (intent.length > 30 ? '...' : ''));
-      if (!projectName) {
-        setProjectName(effectiveName);
-      }
-
-      // Automatically auto-save immediately to localStorage
-      executeAutoSave(
-        projectId, 
-        effectiveName, 
-        intent, 
-        targetSelectedIds, 
-        data, 
-        activeResistors, 
-        componentConnectionModes,
-        targetCounts,
-        targetLedColors,
-        targetResistorValCounts
-      );
-
-    } catch (error: any) {
-      console.error("Failed to process schematic:", error);
-      setGenerationError(error?.message || "Failed to process schematic. Please try again.");
-    } finally {
-      setIsGenerating(false);
+  // Determine target DHT pin from user sketch / burned code
+  const targetCodeDhtPin = useMemo(() => {
+    const code = burnedCode || aiResult?.code || '';
+    const match = code.match(/#define\s+DHTPIN\s+([a-zA-Z0-9_]+)/i) ||
+                  code.match(/DHT\s+[a-zA-Z0-9_]+\s*\(\s*([a-zA-Z0-9_]+)/i);
+    if (match) {
+      return match[1].replace(/^d/i, 'D').toUpperCase();
     }
+    return 'D8';
+  }, [burnedCode, aiResult]);
+
+  // Current DHT pins from custom overrides or undefined (falls back to live canvas inspection)
+  const currentDhtPins = useMemo<Partial<DHT11PinConnectionState> | undefined>(() => {
+    if (customPinOverrides.dht11) {
+      return {
+        pin1_vcc: customPinOverrides.dht11.VCC || '5V',
+        pin2_data: customPinOverrides.dht11.DATA || targetCodeDhtPin,
+        pin3_nc: customPinOverrides.dht11.NC || 'Disconnected',
+        pin4_gnd: customPinOverrides.dht11.GND || 'GND',
+        hasPullUpResistor: selectedPopularIds.includes('resistor') || selectedPopularIds.includes('resistor-330'),
+        codeTargetPin: targetCodeDhtPin
+      };
+    }
+    return undefined;
+  }, [customPinOverrides, selectedPopularIds, targetCodeDhtPin]);
+
+  // Apply known-working reference configuration to project state
+  const handleApplyDhtReferenceFix = (refState: DHT11PinConnectionState) => {
+    if (!selectedPopularIds.includes('dht11')) {
+      setSelectedPopularIds(prev => [...prev, 'dht11']);
+    }
+    if (!selectedPopularIds.includes('resistor')) {
+      setSelectedPopularIds(prev => [...prev, 'resistor']);
+    }
+    setCustomPinOverrides(prev => ({
+      ...prev,
+      dht11: {
+        VCC: refState.pin1_vcc || '5V',
+        DATA: refState.pin2_data || 'D8',
+        NC: refState.pin3_nc || 'Disconnected',
+        GND: refState.pin4_gnd || 'GND'
+      }
+    }));
+    setIsSaved(false);
   };
 
-  const explainCode = async () => {
-    if (!aiResult?.code) return;
-    
-    setIsExplainingCode(true);
-    try {
-      // Local deterministic explanation synthesis
-      await new Promise(r => setTimeout(r, 100));
-      const explanation = aiResult.codeExplanation || 
-        `### Self-Processing Code Analysis\n- **Logic**: Directly synthesizes readings from ${selectedPopularIds.length} connected modules.\n- **Control Flow**: Initializes pins in setup() and executes continuous sampling and threshold tests in loop().`;
+  // Timer ref for debounced automatic regeneration of Arduino sketch upon Action Mapping edits
+  const autoRegenTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-      const updatedResult = { ...aiResult, codeExplanation: explanation };
-      setAiResult(updatedResult);
+  const handleUpdateRuleConfigAndRegen = (newCfg: UnifiedRuleConfig) => {
+    setRuleConfig(newCfg);
+    setIsSaved(false);
 
-      // Auto-save the updated explanation
-      executeAutoSave(projectId, projectName, intent, selectedPopularIds, updatedResult, resistors, componentConnectionModes);
-
-    } catch (error: any) {
-      console.error("Failed to explain code:", error);
-    } finally {
-      setIsExplainingCode(false);
-    }
+    if (autoRegenTimerRef.current) clearTimeout(autoRegenTimerRef.current);
+    autoRegenTimerRef.current = setTimeout(() => {
+      handleCompileRules(newCfg);
+    }, 250);
   };
 
   const handleManualSave = () => {
@@ -727,15 +962,57 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
             <Zap className="text-lab-accent w-5 h-5" />
             Custom STEAM Builder
           </h2>
-          <p className="text-sm text-lab-muted">Design, Wire, and Code your Arduino project</p>
+          <p className="text-sm text-lab-muted">Design, Wire, Code, and Simulate your Arduino project</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Self-Processing Status Badge */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 font-semibold text-xs shadow-sm">
-            <Zap className="w-3.5 h-3.5 text-yellow-400" />
-            <span>Self-Processing System</span>
+          {/* Assist Mode Toggle (AI Assistant vs Self-Processing) */}
+          <div className="flex items-center bg-black/60 p-1 rounded-xl border border-lab-border shadow-sm">
+            <button
+              type="button"
+              onClick={() => setAssistMode('ai')}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+                assistMode === 'ai'
+                  ? "bg-purple-600/30 text-purple-200 border border-purple-500/50 shadow-sm shadow-purple-500/20"
+                  : "text-lab-muted hover:text-white"
+              )}
+              title="Use Gemini AI for intelligent natural language circuit synthesis and custom code"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+              <span>AI Assistant</span>
+              <span className="text-[9px] bg-purple-500/30 text-purple-300 px-1 py-0.2 rounded font-mono">Gemini</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAssistMode('self-processing')}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
+                assistMode === 'self-processing'
+                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm shadow-amber-500/10"
+                  : "text-lab-muted hover:text-white"
+              )}
+              title="Use deterministic offline rule engine with instant local execution"
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-400" />
+              <span>Self-Processing</span>
+              <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1 py-0.2 rounded font-mono">Local</span>
+            </button>
           </div>
+
+          {/* Starter Templates Library Button */}
+          <button
+            type="button"
+            onClick={() => setIsTemplatesModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all bg-lab-card hover:bg-white/10 text-white border border-lab-border hover:border-lab-accent/50 shadow-sm"
+            title="Browse pre-built starter templates library (Blink LED, Distance Sensor Alarm, etc.)"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-lab-accent" />
+            <span>Starter Templates</span>
+            <span className="text-[10px] bg-lab-accent/20 text-lab-accent px-1.5 py-0.5 rounded font-bold">
+              {STARTER_TEMPLATES.length}
+            </span>
+          </button>
 
           {/* Auto-Save Status Indicator */}
           <div 
@@ -776,6 +1053,52 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
             </button>
           </div>
 
+          {/* Universal Hardware Simulator Toggle Button */}
+          <button
+            type="button"
+            onClick={() => {
+              if (aiResult) {
+                const el = document.getElementById('temperature-led-simulator');
+                if (el) {
+                  el.scrollIntoView({ behavior: 'smooth' });
+                  return;
+                }
+              }
+              setShowManualSimulator(prev => !prev);
+            }}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border shadow-sm",
+              (showManualSimulator || aiResult)
+                ? "bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25"
+                : "bg-black/30 hover:bg-white/5 text-lab-text border-lab-border"
+            )}
+            title="Interactive Universal Hardware Simulator for all circuit components"
+          >
+            <Cpu className="w-3.5 h-3.5 text-amber-400" />
+            <span>{showManualSimulator && !aiResult ? 'Hide Simulator' : 'Hardware Simulator'}</span>
+          </button>
+
+          {/* DHT11 Wiring Diagnostic Toggle Button */}
+          <button
+            type="button"
+            onClick={() => setShowDht11Diagnostic(prev => !prev)}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border shadow-sm",
+              showDht11Diagnostic
+                ? "bg-sky-500/20 text-sky-300 border-sky-500/50 shadow-sky-500/10"
+                : (isDHT11Selected || isDhtInCanvas)
+                  ? "bg-amber-500/20 text-amber-300 border-amber-500/50 hover:bg-amber-500/30 ring-1 ring-amber-500/40"
+                  : "bg-lab-card hover:bg-white/10 text-white border-lab-border"
+            )}
+            title="Compare DHT11 pinout against verified reference configuration to detect swapped VCC/DATA pins, reverse polarity, or missing pull-up"
+          >
+            <Thermometer className="w-3.5 h-3.5 text-sky-400" />
+            <span>{showDht11Diagnostic ? 'Hide DHT11 Diagnostic' : 'DHT11 Diagnostic'}</span>
+            {(isDHT11Selected || isDhtInCanvas) && (
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            )}
+          </button>
+
           {/* Project Name and Manual Save */}
           {aiResult && (
             <div className="flex items-center gap-2">
@@ -805,6 +1128,69 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
               </button>
             </div>
           )}
+
+          {/* Share & QR Code Button for Student & Instructor Sharing */}
+          <button
+            type="button"
+            onClick={() => setIsShareModalOpen(true)}
+            disabled={selectedPopularIds.length === 0 && !intent.trim()}
+            className={cn(
+              "flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all border shadow-sm",
+              selectedPopularIds.length === 0 && !intent.trim()
+                ? "opacity-50 cursor-not-allowed bg-black/20 text-slate-500 border-lab-border"
+                : "bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border-purple-500/40 hover:border-purple-400 shadow-purple-900/10 cursor-pointer"
+            )}
+            title="Generate shareable URL and QR code for student project submission"
+          >
+            <QrCode className="w-3.5 h-3.5 text-purple-300" />
+            <span>Share & QR</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Template Notification Toast */}
+      {templateNotification && (
+        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-3 flex items-center justify-between text-xs text-emerald-400 shadow-sm animate-fadeIn">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{templateNotification}</span>
+          </div>
+          <button 
+            onClick={() => setTemplateNotification(null)}
+            className="text-xs hover:text-white underline font-semibold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Quick Starter Templates Bar */}
+      <div className="bg-black/30 border border-lab-border/70 rounded-2xl p-3 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 shrink-0">
+          <Sparkles className="w-4 h-4 text-lab-accent shrink-0" />
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-300">Quick Starter Templates:</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 flex-1">
+          {STARTER_TEMPLATES.slice(0, 5).map(tpl => (
+            <button
+              key={tpl.id}
+              type="button"
+              onClick={() => handleLoadStarterTemplate(tpl)}
+              className="text-xs bg-lab-card hover:bg-white/10 border border-lab-border/80 hover:border-lab-accent/50 text-slate-300 hover:text-white px-2.5 py-1.5 rounded-xl font-medium transition-all flex items-center gap-1.5 shadow-sm"
+              title={`Load "${tpl.name}" (${tpl.difficulty} • ${tpl.estimatedTime})`}
+            >
+              <span>{tpl.id === 'blink-led' ? '⚡' : tpl.id === 'distance-sensor-alarm' ? '🚨' : tpl.id === 'smart-night-light' ? '💡' : tpl.id === 'water-temperature-alarm' ? '🌡️' : '🕹️'}</span>
+              <span>{tpl.name}</span>
+              <span className="text-[9px] opacity-60">({tpl.estimatedTime})</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setIsTemplatesModalOpen(true)}
+            className="text-xs text-lab-accent hover:text-orange-400 font-bold px-2 py-1 transition-colors underline flex items-center gap-1"
+          >
+            <span>+ View All ({STARTER_TEMPLATES.length})</span>
+          </button>
         </div>
       </div>
 
@@ -813,9 +1199,20 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold uppercase tracking-widest text-lab-muted">Select Components</h3>
-            <span className="text-[11px] text-lab-muted">
-              {selectedPopularIds.length} component{selectedPopularIds.length === 1 ? '' : 's'} selected • auto-saved
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] text-lab-muted">
+                {selectedPopularIds.length} component{selectedPopularIds.length === 1 ? '' : 's'} selected • auto-saved
+              </span>
+              <button
+                type="button"
+                onClick={() => handleCompileRules()}
+                disabled={selectedPopularIds.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 transition-all shadow-sm disabled:opacity-40"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>Compile Circuit</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
@@ -1026,6 +1423,81 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
             </div>
           )}
 
+          {/* Helper banner when DHT11 is selected or detected in canvas */}
+          {(isDHT11Selected || isDhtInCanvas) && (
+            <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl px-4 py-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-sky-300 shadow-sm">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 shrink-0">
+                  <Thermometer className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="font-bold text-white flex items-center gap-2">
+                    <span>DHT11 Temperature & Humidity Sensor Active</span>
+                    <span className="text-[10px] bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded-full font-mono border border-sky-500/40">
+                      Guided Diagnostics Available
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-sky-300/80 mt-0.5">
+                    Compare your circuit wiring against the known-working reference configuration to detect swapped VCC/DATA pins, reversed polarity, floating signal bus, or pinout discrepancies.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowDht11Diagnostic(prev => !prev)}
+                  className={cn(
+                    "px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm",
+                    showDht11Diagnostic
+                      ? "bg-slate-700 hover:bg-slate-600 text-white border border-slate-600"
+                      : "bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold shadow-sky-500/20"
+                  )}
+                >
+                  <GitCompare className="w-3.5 h-3.5" />
+                  <span>{showDht11Diagnostic ? 'Hide Diagnostic View' : 'Inspect Wiring'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Diagnostic View comparing against known-working reference configuration */}
+          <AnimatePresence>
+            {showDht11Diagnostic && (
+              <motion.div
+                initial={{ opacity: 0, y: -10, height: 0 }}
+                animate={{ opacity: 1, y: 0, height: 'auto' }}
+                exit={{ opacity: 0, y: -10, height: 0 }}
+                transition={{ duration: 0.25 }}
+                className="overflow-hidden space-y-2"
+              >
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                      <Thermometer className="w-4 h-4" /> DHT11 Reference Wiring Verification
+                    </span>
+                    <span className="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-mono border border-slate-700">
+                      Target Code Pin: {targetCodeDhtPin}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDht11Diagnostic(false)}
+                    className="text-xs text-slate-400 hover:text-white flex items-center gap-1 font-medium px-2 py-1 rounded-lg hover:bg-white/5 transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Close Diagnostic</span>
+                  </button>
+                </div>
+
+                <DHT11WiringDiagnosticView
+                  currentPins={currentDhtPins}
+                  targetCodeDhtPin={targetCodeDhtPin}
+                  onApplyReferenceFix={handleApplyDhtReferenceFix}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {/* Physical Connection Architecture & Conflict Prevention (Direct vs. Breadboard) */}
           {selectedPopularIds.length > 0 && (
             <motion.div
@@ -1050,6 +1522,15 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                     <p className="text-[11px] text-lab-muted">
                       Specify whether each component connects <strong>directly to Arduino headers</strong> or <strong>mounts via breadboard</strong>. Connections are strictly single-routed to prevent circuit diagram and code conflicts.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsPinSidebarOpen(true)}
+                      className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-bold transition-all shadow-sm"
+                      title="Open full interactive Arduino Uno pinout and pin assignment configuration"
+                    >
+                      <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Configure Microcontroller Pins & Pinout</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1176,69 +1657,98 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
           )}
         </div>
 
-        {/* Intent Input & Utilities */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 bg-lab-card border border-lab-border rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between text-lab-accent">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="w-5 h-5" />
-                <h3 className="text-sm font-bold uppercase tracking-widest">Project Purpose</h3>
-              </div>
-              <span className="text-[10px] text-lab-muted uppercase font-bold">Auto-persisted</span>
-            </div>
-            <textarea
-              value={intent}
-              onChange={(e) => {
-                setIntent(e.target.value);
-                setIsSaved(false);
-              }}
-              placeholder="Tell the program what is the purpose of connecting these components (e.g., 'Measure water temperature with the waterproof DS18B20 sensor and alert if it exceeds 30°C')..."
-              className="w-full bg-black/30 border border-lab-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-lab-accent h-24 transition-all leading-relaxed"
-            />
-            {generationError && (
-              <div className="bg-red-500/15 border border-red-500/30 text-red-300 rounded-xl p-3 text-xs flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-                  <span>{generationError}</span>
+        {/* Code Logic Element & Stopwatch */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-9 space-y-4">
+            {/* Active Burn Feedback Banner */}
+            {burnFeedback && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="bg-gradient-to-r from-orange-500/20 via-amber-500/20 to-emerald-500/20 border border-orange-500/40 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-orange-200 shadow-lg"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-orange-500/20 border border-orange-500/40 flex items-center justify-center text-orange-400 shrink-0">
+                    <Flame className="w-4 h-4 fill-current animate-pulse" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-white text-sm">Firmware Burn Complete!</div>
+                    <div className="text-orange-300 font-mono text-[11px]">{burnFeedback}</div>
+                  </div>
                 </div>
-                <button 
-                  type="button" 
-                  onClick={() => setGenerationError(null)} 
-                  className="px-2 py-0.5 hover:bg-white/10 rounded font-semibold text-xs text-red-200 transition-colors ml-2"
+                <button
+                  type="button"
+                  onClick={() => {
+                    const simEl = document.getElementById('temperature-led-simulator');
+                    if (simEl) simEl.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="px-3 py-1.5 bg-orange-500 hover:bg-orange-600 text-black font-bold rounded-xl transition-all flex items-center gap-1.5 text-xs shadow-md shrink-0"
                 >
-                  Dismiss
+                  <span>View Simulator</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
+              </motion.div>
+            )}
+
+            {selectedPopularIds.length > 0 ? (
+              <BlockBasedCodingSection
+                selectedComponentIds={selectedPopularIds}
+                ledColors={ledColors}
+                initialCode={burnedCode || aiResult?.code}
+                onCodeChange={(newCode) => {
+                  if (aiResult && aiResult.code !== newCode) {
+                    setAiResult(prev => prev ? { ...prev, code: newCode } : prev);
+                  }
+                }}
+                onBurnCode={handleBurnCodeToSimulator}
+                lastBurnedTime={lastBurnedTime}
+              />
+            ) : (
+              <div className="bg-gradient-to-b from-[#141820] to-[#0c0e12] border border-lab-border rounded-2xl p-8 text-center space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-400 mx-auto flex items-center justify-center">
+                  <Code className="w-6 h-6" />
+                </div>
+                <h3 className="text-base font-bold text-white uppercase tracking-wider">Block-Based & Text Coding Studio</h3>
+                <p className="text-xs text-lab-muted max-w-md mx-auto leading-relaxed">
+                  Select your components (such as HC-SR04 Ultrasonic distance sensor, SG90 Servo motor, LEDs, Buzzer) from the catalog above to configure visual blocks, write Arduino C++ code, and burn your logic directly into the hardware simulation.
+                </p>
               </div>
             )}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 font-medium">
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>Self-Processing: Instant &amp; Offline</span>
-                </span>
-              </div>
-
-              <button
-                onClick={generateSchematic}
-                disabled={isGenerating || selectedPopularIds.length === 0 || !intent.trim()}
-                className="bg-lab-accent hover:bg-orange-600 disabled:opacity-50 text-white px-6 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-lab-accent/20"
-              >
-                {isGenerating ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Zap className="w-4 h-4 text-yellow-200" />
-                )}
-                {isGenerating 
-                  ? 'Processing Circuit...' 
-                  : (initialProject ? '⚡ Update Circuit (Self-Processing)' : '⚡ Process Guide (Self-Processing)')}
-              </button>
-            </div>
           </div>
 
-          <div className="lg:col-span-1">
+          <div className="lg:col-span-3">
             <Stopwatch />
           </div>
         </div>
+
+        {/* Standalone Hardware Simulator preview before generating schematic */}
+        {showManualSimulator && !aiResult && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="pt-2"
+          >
+            <TemperatureLedSimulator
+              intent={intent}
+              aiResult={aiResult}
+              selectedComponentIds={selectedPopularIds}
+              ledColors={ledColors}
+              componentCounts={componentCounts}
+              ruleConfig={ruleConfig}
+              customPinOverrides={customPinOverrides}
+              onUpdatePinOverrides={(newOverrides) => {
+                setCustomPinOverrides(prev => ({ ...prev, ...newOverrides }));
+              }}
+              burnedCode={burnedCode || undefined}
+              lastBurnedTime={lastBurnedTime}
+              onReburnCode={() => {
+                const c = burnedCode || aiResult?.code;
+                if (c) handleBurnCodeToSimulator(c);
+              }}
+            />
+          </motion.div>
+        )}
 
         {/* Interactive Wiring & Schematic Engine */}
         <AnimatePresence>
@@ -1262,128 +1772,88 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
               {/* Breadboard Guide & Wire Suggestions & Code */}
               {!isGenerating && aiResult && (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                  {/* Wires & Breadboard Guide */}
-                  <div className="lg:col-span-3 space-y-6">
-                    <div className="bg-lab-card border border-lab-border rounded-2xl p-6 space-y-4">
-                      <div className="flex items-center gap-2 text-lab-accent">
-                        <ClipboardList className="w-5 h-5" />
-                        <h3 className="text-sm font-bold uppercase tracking-widest">Wire Requirements</h3>
-                      </div>
-                      <div className="space-y-3">
-                        {aiResult.wires?.map((wire, idx) => (
-                          <div key={idx} className="bg-black/20 rounded-xl p-4 border border-lab-border/50">
-                            <div className="flex justify-between items-center mb-2">
-                              <span className="text-xs font-bold text-white">{wire.type}</span>
-                              <span className="bg-lab-accent/20 text-lab-accent px-2 py-0.5 rounded text-[10px] font-bold">x{wire.count}</span>
-                            </div>
-                            <p className="text-[10px] text-lab-muted italic">{wire.reason}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                  {/* Universal Hardware Simulation Component */}
+                  <div id="temperature-led-simulator" className="lg:col-span-3">
+                    <TemperatureLedSimulator
+                      intent={intent}
+                      aiResult={aiResult}
+                      selectedComponentIds={selectedPopularIds}
+                      ledColors={ledColors}
+                      componentCounts={componentCounts}
+                      ruleConfig={ruleConfig}
+                      customPinOverrides={customPinOverrides}
+                      onUpdatePinOverrides={(newOverrides) => {
+                        setCustomPinOverrides(prev => ({ ...prev, ...newOverrides }));
+                      }}
+                      burnedCode={burnedCode || aiResult.code}
+                      lastBurnedTime={lastBurnedTime}
+                      onReburnCode={() => {
+                        const c = burnedCode || aiResult?.code;
+                        if (c) handleBurnCodeToSimulator(c);
+                      }}
+                    />
+                  </div>
 
-                    {/* Sequential Physical Step-by-Step Connection Walkthrough */}
-                    {aiResult.sequentialGuides && aiResult.sequentialGuides.length > 0 && (
+                  {/* Sequential Physical Step-by-Step Connection Walkthrough */}
+                  {aiResult.sequentialGuides && aiResult.sequentialGuides.length > 0 && (
+                    <div className="lg:col-span-3">
                       <SequentialWiringWalkthrough
                         sequentialGuides={aiResult.sequentialGuides}
                         onUpdateGuides={(updated) => {
                           const updatedResult = { ...aiResult, sequentialGuides: updated };
                           setAiResult(updatedResult);
-                          executeAutoSave(projectId, projectName, intent, selectedPopularIds, updatedResult, resistors, componentConnectionModes);
+                          executeAutoSave(projectId, projectName, intent, selectedPopularIds, updatedResult, resistors, componentConnectionModes, componentCounts, ledColors, resistorValueCounts);
                         }}
                         onResetGuides={() => {
-                          const refreshed = generateSchematicLocal(selectedPopularIds, intent, resistors, componentConnectionModes);
+                          const refreshed = generateSchematicLocal(selectedPopularIds, intent, resistors, componentConnectionModes, componentCounts, ledColors, ruleConfig);
                           if (refreshed.sequentialGuides) {
                             const updatedResult = { ...aiResult, sequentialGuides: refreshed.sequentialGuides };
                             setAiResult(updatedResult);
-                            executeAutoSave(projectId, projectName, intent, selectedPopularIds, updatedResult, resistors, componentConnectionModes);
+                            executeAutoSave(projectId, projectName, intent, selectedPopularIds, updatedResult, resistors, componentConnectionModes, componentCounts, ledColors, resistorValueCounts);
                           }
                         }}
                       />
-                    )}
-
-                    {aiResult.breadboardGuide && (
-                      <div className="bg-lab-card border border-lab-border rounded-2xl p-6 space-y-4">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2 text-lab-accent">
-                            <Grid className="w-5 h-5" />
-                            <h3 className="text-sm font-bold uppercase tracking-widest">Assembly & Connection Guide</h3>
-                          </div>
-                          <span className="text-[10px] bg-lab-accent/15 text-lab-accent border border-lab-accent/30 px-2 py-0.5 rounded font-mono font-bold">
-                            Strict Single-Route
-                          </span>
-                        </div>
-                        <div className="text-xs text-lab-text leading-relaxed whitespace-pre-line bg-black/40 p-4 rounded-xl border border-lab-border/60">
-                          {aiResult.breadboardGuide}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Arduino Code */}
-                  <div className="lg:col-span-3 space-y-6">
-                    <div className="bg-lab-card border border-lab-border rounded-2xl p-6 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-lab-accent">
-                          <Code className="w-5 h-5" />
-                          <h3 className="text-sm font-bold uppercase tracking-widest">Arduino Code</h3>
-                        </div>
-                        <div className="flex items-center gap-4">
-                          <button 
-                            onClick={explainCode}
-                            disabled={isExplainingCode}
-                            className="text-[10px] font-bold text-lab-accent hover:text-orange-400 uppercase transition-colors flex items-center gap-1 disabled:opacity-50"
-                          >
-                            {isExplainingCode ? <Loader2 className="w-3 h-3 animate-spin" /> : <BookOpen className="w-3 h-3" />}
-                            {aiResult.codeExplanation ? 'Re-explain' : 'Explain Code'}
-                          </button>
-                          <button 
-                            onClick={() => navigator.clipboard.writeText(aiResult.code)}
-                            className="text-[10px] font-bold text-lab-muted hover:text-white uppercase transition-colors"
-                          >
-                            Copy Code
-                          </button>
-                        </div>
-                      </div>
-                      <pre className="bg-black/40 rounded-xl p-5 text-xs font-mono text-lab-text overflow-y-auto max-h-[600px] border border-lab-border leading-relaxed whitespace-pre-wrap break-words">
-                        <code>{aiResult.code}</code>
-                      </pre>
                     </div>
-
-                    {/* Code Explanation */}
-                    <AnimatePresence>
-                      {(isExplainingCode || aiResult.codeExplanation) && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="bg-lab-card border border-lab-border rounded-2xl p-6 space-y-4 overflow-hidden"
-                        >
-                          <div className="flex items-center gap-2 text-lab-accent">
-                            <BookOpen className="w-5 h-5" />
-                            <h3 className="text-sm font-bold uppercase tracking-widest">Code Explanation</h3>
-                          </div>
-                          
-                          {isExplainingCode ? (
-                            <div className="flex items-center gap-3 py-4 text-lab-muted">
-                              <Loader2 className="w-4 h-4 animate-spin text-lab-accent" />
-                              <span className="text-xs animate-pulse italic">Analyzing code logic and pin routing...</span>
-                            </div>
-                          ) : (
-                            <div className="text-xs text-lab-muted leading-relaxed whitespace-pre-wrap prose prose-invert prose-xs max-w-none">
-                              {aiResult.codeExplanation}
-                            </div>
-                          )}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
+                  )}
                 </div>
               )}
             </motion.div>
           )}
         </AnimatePresence>
       </div>
+
+      {/* Pre-Built Starter Templates Library Modal */}
+      <StarterTemplatesModal
+        isOpen={isTemplatesModalOpen}
+        onClose={() => setIsTemplatesModalOpen(false)}
+        onSelectTemplate={handleLoadStarterTemplate}
+        currentComponentsCount={selectedPopularIds.length}
+      />
+
+      {/* Visual Arduino Pin-Out Config Sidebar */}
+      <PinOutConfigSidebar
+        isOpen={isPinSidebarOpen}
+        onClose={() => setIsPinSidebarOpen(false)}
+        selectedComponentIds={selectedPopularIds}
+        componentCounts={componentCounts}
+        ledColors={ledColors}
+        componentConnectionModes={componentConnectionModes}
+        customPinOverrides={customPinOverrides}
+        onUpdatePinOverrides={(newOverrides) => {
+          setCustomPinOverrides(newOverrides);
+        }}
+        onResetToDefaults={() => {
+          setCustomPinOverrides({});
+        }}
+      />
+
+      {/* Share & QR Code Modal for Student Submissions */}
+      <ShareProjectModal
+        isOpen={isShareModalOpen}
+        onClose={() => setIsShareModalOpen(false)}
+        project={getCurrentProjectSnapshot()}
+        ruleConfig={ruleConfig}
+      />
     </div>
   );
 }
