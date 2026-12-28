@@ -14,7 +14,7 @@ A high-tech lab tool for STEAM students and instructors to reduce bottlenecking 
 STEAM Lab is a **fully static** Vite + React site. There is no server and
 no external deployment platform: every push to `main` is built and
 published to GitHub Pages by the workflow in
-`.github/workflows/deploy.yml`, so code, build logs, and the live site
+`.github/workflows/static.yml`, so code, build logs, and the live site
 are all visible on GitHub.
 
 - AI features (Context Engine / Level-Up in AI mode) call Gemini

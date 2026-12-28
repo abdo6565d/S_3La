@@ -6,8 +6,8 @@ code, build, and hosting all live in this repository.
 ## GitHub Pages (the deployment)
 
 - Live URL: https://abdo6565d.github.io/Steam-Lab/
-- Every push to `main` triggers `.github/workflows/deploy.yml`, which:
-  1. installs dependencies (`npm install`),
+- Every push to `main` triggers `.github/workflows/static.yml`, which:
+  1. installs dependencies (`npm ci`),
   2. builds the static site (`npm run build`, Vite `base: '/Steam-Lab/'`),
   3. publishes `dist/` to GitHub Pages with the official
      `configure-pages` / `upload-pages-artifact` / `deploy-pages` actions.
@@ -15,10 +15,7 @@ code, build, and hosting all live in this repository.
   published URL appears in the `deploy` job and under
   **Settings → Pages**.
 
-One-time setup (only if Pages is not enabled yet):
-**Settings → Pages → Build and deployment → Source: GitHub Actions**.
-The workflow also tries to enable this automatically
-(`configure-pages` with `enablement: true`).
+Pages source is **GitHub Actions** (Settings → Pages).
 
 ## No server, no external platform
 
