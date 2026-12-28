@@ -1048,6 +1048,22 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         state.voltageDrop = v;
         state.isPowered = v >= 3;
         state.operatingRatio = state.isPowered ? 1 : 0;
+        if (comp.defId === 'hc-sr04') {
+          state.customMetrics = {
+            distanceCm: Number(p.sensorValue ?? env.sensorKnobs.distanceCm),
+          };
+        }
+        if (comp.defId === 'dht11-sensor') {
+          state.customMetrics = {
+            tempCelsius: Number(p.sensorValue ?? env.sensorKnobs.tempCelsius),
+            humidity: Number(p.humidity ?? 55),
+          };
+        }
+        if (comp.defId === 'ds18b20-probe') {
+          state.customMetrics = {
+            tempCelsius: Number(p.sensorValue ?? env.sensorKnobs.tempCelsius),
+          };
+        }
         if (comp.defId === 'ldr-module') {
           state.customMetrics = {
             aoVoltage: Math.round(pinVoltage(comp.id, 'ao') * 100) / 100,

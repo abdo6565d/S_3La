@@ -33,6 +33,7 @@ import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { ArduinoLibraryManagerModal } from './ArduinoLibraryManagerModal';
 import { DHT11DiagnosticVisualizerModal } from '../DHT11DiagnosticVisualizerModal';
 import { CircuitPhysicsEngine } from '../../lib/circuitPhysicsEngine';
+import { serialBridge } from '../../lib/serialCommunicationBridge';
 import { SavedProject } from '../../constants';
 import { UserAccount } from '../../types/auth';
 import { 
@@ -105,7 +106,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
           x: 360,
           y: 80,
           rotation: 0,
-          properties: { thresholdCm: 20 }
+          properties: { thresholdCm: 20, sensorValue: 25 }
         },
         {
           id: 'comp-led-1',
@@ -312,7 +313,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     isPaused: false,
     tick: 0,
     sensorReadings: {
-      distanceCm: 15,
+      distanceCm: 25,
       tempCelsius: 24,
       lightLux: 650,
       buttonPressed: false,
@@ -556,6 +557,10 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
         if (solveResult.serialLogs && solveResult.serialLogs.length > 0) {
           solveResult.serialLogs.forEach(l => {
             addLog(l.level, l.message);
+            // Mirror sketch Serial output into the Serial Monitor tab.
+            if (l.level === 'error') serialBridge.addErrorMessage(l.message);
+            else if (l.level === 'warn') serialBridge.addWarningMessage(l.message);
+            else serialBridge.writeFromMcu(l.message);
           });
         }
 

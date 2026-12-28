@@ -307,6 +307,61 @@ console.log('HC-SR04 trig/echo + buzzer/LED alarm');
   check('Echo wire cut: no alarm', !cut.elementStates.led.isPowered && !cut.buzzerActive);
 }
 
+/* ------------- HC-SR04 value changed live, no reset ------------- */
+console.log('HC-SR04 slider changed during run (no reset): pulseIn + Serial follow');
+{
+  const code = `
+    const int TRIG_PIN = 9; const int ECHO_PIN = 10;
+    void setup() {
+      pinMode(TRIG_PIN, OUTPUT); pinMode(ECHO_PIN, INPUT);
+      Serial.begin(9600);
+    }
+    void loop() {
+      digitalWrite(TRIG_PIN, LOW); delayMicroseconds(2);
+      digitalWrite(TRIG_PIN, HIGH); delayMicroseconds(10);
+      digitalWrite(TRIG_PIN, LOW);
+      long duration = pulseIn(ECHO_PIN, HIGH);
+      float distance = duration * 0.034 / 2;
+      Serial.print("Distance: ");
+      Serial.print(distance);
+      Serial.println(" cm");
+      delay(200);
+    }`;
+  const sonar = comp('sonar', 'hc-sr04', { sensorValue: 25 });
+  const components = [comp('uno', 'arduino-uno'), sonar];
+  const wires = [
+    wire('w1', 'uno', '5v', 'sonar', 'vcc'),
+    wire('w2', 'uno', 'gnd-top', 'sonar', 'gnd'),
+    wire('w3', 'uno', 'd9', 'sonar', 'trig'),
+    wire('w4', 'uno', 'd10', 'sonar', 'echo'),
+  ];
+  resetSimulationSession();
+  const printed = [];
+  let result = null;
+  const step = (tick) => {
+    result = CircuitPhysicsEngine.solve({
+      components, wires, userCode: code, sensorKnobs: knobs,
+      simulationTick: tick, stepMs: 150,
+    });
+    printed.push(...result.serialLogs.map((l) => l.message));
+  };
+  for (let tick = 0; tick < 6; tick++) step(tick);
+  check('Badge metric shows slider value 25cm',
+    result.elementStates.sonar.customMetrics.distanceCm === 25,
+    JSON.stringify(result.elementStates.sonar.customMetrics));
+  check('Serial prints ~25cm before change',
+    printed.some((m) => /Distance: 2[45](\.\d+)? cm/.test(m)), printed.join(' | '));
+  // User drags the slider mid-run: same session, no reset.
+  sonar.properties.sensorValue = 80;
+  printed.length = 0;
+  for (let tick = 6; tick < 14; tick++) step(tick);
+  check('Badge metric follows slider to 80cm without reset',
+    result.elementStates.sonar.customMetrics.distanceCm === 80,
+    JSON.stringify(result.elementStates.sonar.customMetrics));
+  check('Serial prints ~80cm after live change',
+    printed.some((m) => /Distance: (79|80)(\.\d+)? cm/.test(m)), printed.join(' | '));
+}
+
 /* --------------------------- Short circuit -------------------------- */
 console.log('Short circuit detection');
 {
