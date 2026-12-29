@@ -471,6 +471,10 @@ export class CircuitPhysicsEngine {
         s.servoCommandByPin.set(pin, clamp((us - 544) / (2400 - 544) * 180, 0, 180));
         dirty = true;
       },
+      servoDetach(pin) {
+        s.servoCommandByPin.delete(pin);
+        dirty = true;
+      },
       dhtRead(pin, kind) {
         const sensor = findSensorOnPin('dht11-sensor', 'data', pin);
         if (!sensor) return NaN;

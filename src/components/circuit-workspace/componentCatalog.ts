@@ -1,4 +1,4 @@
-import { ComponentDefinition, WorkspaceCategory } from '../../types/circuitWorkspace';
+import type { ComponentDefinition, WorkspaceCategory } from '../../types/circuitWorkspace';
 
 export const COMPONENT_CATEGORIES: { id: WorkspaceCategory; name: string; description: string }[] = [
   { id: 'microcontrollers', name: 'Microcontrollers', description: 'Programmable brain boards & dev kits' },
@@ -766,6 +766,56 @@ void loop() {
     myServo.write(pos);
     delay(100);
   }
+}
+`
+  },
+  {
+    id: 'ultrasonic-servo',
+    title: 'Ultrasonic Distance -> Servo Angle (0-180)',
+    description: 'HC-SR04 distance in cm becomes the SG90 servo angle with the same value: move the distance slider 0-180 and the servo horn follows 0-180 degrees.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: Ultrasonic Distance -> Servo Angle ---
+// WIRING: HC-SR04 VCC->5V, GND->GND, Trig->D9, Echo->D10
+//         SG90 Servo VCC(red)->5V, GND(brown)->GND, Signal(orange)->D11
+// The measured distance (cm) is written to the servo as the same
+// value in degrees: distance 0 -> 0 deg, 90 -> 90 deg, 180 -> 180 deg.
+#include <Servo.h>
+
+Servo myServo;
+const int TRIG_PIN = 9;
+const int ECHO_PIN = 10;
+const int SERVO_PIN = 11;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  myServo.attach(SERVO_PIN);
+  Serial.println("Ultrasonic -> Servo ready: move the distance slider");
+}
+
+void loop() {
+  // Trigger 10us ultrasonic pulse
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH);
+  float distance = duration / 58.2; // echo microseconds -> cm
+
+  // Same value, new unit: cm in, degrees out (clamped to servo range)
+  int angle = constrain((int)distance, 0, 180);
+  myServo.write(angle);
+
+  Serial.print("Read: ");
+  Serial.print(distance);
+  Serial.print(" cm | Servo Angle: ");
+  Serial.print(angle);
+  Serial.println(" deg");
+
+  delay(100);
 }
 `
   },

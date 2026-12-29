@@ -30,6 +30,7 @@ export interface ArduinoHost {
   servoAttach(pin: number): void;
   servoWrite(pin: number, angle: number): void;
   servoWriteMicroseconds(pin: number, us: number): void;
+  servoDetach(pin: number): void;
   /** Sensor library reads, conditioned on real wiring by the engine. */
   dhtRead(pin: number, kind: 'temperature' | 'humidity'): number;
   ds18b20Read(pin: number): number;
@@ -614,6 +615,7 @@ interface LibraryObject {
   pin?: number;
   args: any[];
   attachedPin?: number;
+  lastAngle?: number;
 }
 
 export class ArduinoRuntime {
@@ -1123,14 +1125,21 @@ export class ArduinoRuntime {
           return 1;
         }
         if (method === 'write' && obj.attachedPin !== undefined) {
-          this.host.servoWrite(obj.attachedPin, num(0));
+          obj.lastAngle = Math.max(0, Math.min(180, num(0)));
+          this.host.servoWrite(obj.attachedPin, obj.lastAngle);
           return 0;
         }
         if (method === 'writeMicroseconds' && obj.attachedPin !== undefined) {
+          obj.lastAngle = Math.max(0, Math.min(180, (num(0) - 544) / (2400 - 544) * 180));
           this.host.servoWriteMicroseconds(obj.attachedPin, num(0));
           return 0;
         }
-        if (method === 'detach') { obj.attachedPin = undefined; return 0; }
+        if (method === 'read') return Math.round(obj.lastAngle ?? 90);
+        if (method === 'detach') {
+          if (obj.attachedPin !== undefined) this.host.servoDetach(obj.attachedPin);
+          obj.attachedPin = undefined;
+          return 0;
+        }
         if (method === 'attached') return obj.attachedPin !== undefined ? 1 : 0;
         return 0;
       }
