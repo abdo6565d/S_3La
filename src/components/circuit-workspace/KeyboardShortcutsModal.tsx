@@ -14,6 +14,8 @@ interface ShortcutItem {
 
 const SHORTCUTS: ShortcutItem[] = [
   // Components
+  { keys: ['Ctrl / ⌘', 'A'], description: 'Select all components (drag or Delete moves/removes the group)', category: 'Components' },
+  { keys: ['Ctrl / ⌘', 'Click'], description: 'Add a component to the selection, click again to remove it', category: 'Components' },
   { keys: ['R'], description: 'Rotate selected component 90° clockwise', category: 'Components' },
   { keys: ['Shift', 'R'], description: 'Rotate component 90° counter-clockwise', category: 'Components' },
   { keys: ['Del / Backspace'], description: 'Delete selected component or wire', category: 'Components' },

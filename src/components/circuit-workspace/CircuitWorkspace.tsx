@@ -172,9 +172,27 @@ export const CircuitWorkspace: React.FC = () => {
     pushHistory(placedComponents, wires);
   }, [placedComponents, wires, pushHistory]);
 
-  // Selection states
-  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
+  // Selection states: selectedComponentId is the primary (last picked,
+  // drives the properties panel); selectedComponentIds is the full
+  // multi-selection (Ctrl+A / Ctrl+click) used for group drag & delete.
+  const [selectedComponentId, setSelectedComponentIdState] = useState<string | null>(null);
+  const [selectedComponentIds, setSelectedComponentIds] = useState<string[]>([]);
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
+  // Single-select setter used everywhere else: keeps both states in sync.
+  const setSelectedComponentId = useCallback((id: string | null) => {
+    setSelectedComponentIdState(id);
+    setSelectedComponentIds(id ? [id] : []);
+  }, []);
+  // Canvas selection: plain click = single, Ctrl/Cmd+click = toggle in group.
+  const handleSelectComponent = useCallback((id: string | null, opts?: { toggle?: boolean }) => {
+    if (!id) { setSelectedComponentId(null); return; }
+    if (!opts?.toggle) { setSelectedComponentId(id); return; }
+    setSelectedComponentIds(prev => {
+      const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
+      setSelectedComponentIdState(next.length ? next[next.length - 1] : null);
+      return next;
+    });
+  }, [setSelectedComponentId]);
 
   // Canvas Viewport Controls
   const [zoom, setZoom] = useState(1);
@@ -792,17 +810,58 @@ void loop() {
     });
   };
 
-  const handleDeleteComponent = useCallback((id: string) => {
-    const nextComps = placedComponents.filter(c => c.id !== id);
-    const nextWires = wires.filter(w => w.fromComponentId !== id && w.toComponentId !== id);
+  // Group drag: move every selected component by the same delta in one
+  // update. Wire endpoints follow their components automatically; bend
+  // points of wires fully inside the group shift with it, wires to
+  // outside parts keep their bends and just stretch.
+  const handleUpdateComponentPositions = (
+    updates: { id: string; x: number; y: number }[],
+    waypointDelta: { x: number; y: number },
+    groupIds: string[],
+  ) => {
+    const byId = new Map(updates.map(u => [u.id, u]));
+    const group = new Set(groupIds);
+    setHistory(prev => {
+      const copy = [...prev];
+      const snap = copy[historyIndex] || copy[copy.length - 1];
+      copy[historyIndex] = {
+        placedComponents: snap.placedComponents.map(c => {
+          const u = byId.get(c.id);
+          return u ? { ...c, x: u.x, y: u.y } : c;
+        }),
+        wires: snap.wires.map(w =>
+          group.has(w.fromComponentId) && group.has(w.toComponentId) && w.waypoints?.length
+            ? { ...w, waypoints: w.waypoints.map(p => ({ x: p.x + waypointDelta.x, y: p.y + waypointDelta.y })) }
+            : w),
+      };
+      return copy;
+    });
+  };
+
+  const handleDeleteComponents = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    const gone = new Set(ids);
+    const nextComps = placedComponents.filter(c => !gone.has(c.id));
+    const nextWires = wires.filter(w => !gone.has(w.fromComponentId) && !gone.has(w.toComponentId));
     pushHistory(nextComps, nextWires);
-    if (selectedComponentId === id) setSelectedComponentId(null);
-    addLog('info', 'Component removed from workspace.');
-  }, [placedComponents, wires, selectedComponentId, pushHistory, addLog]);
+    setSelectedComponentId(null);
+    addLog('info', ids.length > 1 ? `${ids.length} components removed from workspace.` : 'Component removed from workspace.');
+  }, [placedComponents, wires, pushHistory, addLog, setSelectedComponentId]);
+
+  const handleDeleteComponent = useCallback((id: string) => {
+    // Deleting a member of a multi-selection deletes the whole group.
+    if (selectedComponentIds.length > 1 && selectedComponentIds.includes(id)) {
+      handleDeleteComponents(selectedComponentIds);
+      return;
+    }
+    handleDeleteComponents([id]);
+  }, [selectedComponentIds, handleDeleteComponents]);
 
   const handleRotateComponent = useCallback((id: string, counterClockwise = false) => {
+    const targets = selectedComponentIds.length > 1 && selectedComponentIds.includes(id)
+      ? new Set(selectedComponentIds) : new Set([id]);
     const nextComps = placedComponents.map(c => {
-      if (c.id === id) {
+      if (targets.has(c.id)) {
         const delta = counterClockwise ? -90 : 90;
         const nextRotation = ((((c.rotation || 0) + delta) % 360) + 360) % 360;
         return { ...c, rotation: nextRotation };
@@ -811,15 +870,17 @@ void loop() {
     });
     pushHistory(nextComps, wires);
     showShortcutFeedback(`Rotated ${counterClockwise ? '-90°' : '+90°'}`, counterClockwise ? 'Shift+R' : 'R');
-  }, [placedComponents, wires, pushHistory, showShortcutFeedback]);
+  }, [placedComponents, wires, pushHistory, showShortcutFeedback, selectedComponentIds]);
 
   const handleMirrorComponent = useCallback((id: string, axis: 'x' | 'y') => {
-    const nextComps = placedComponents.map(c => c.id === id
+    const targets = selectedComponentIds.length > 1 && selectedComponentIds.includes(id)
+      ? new Set(selectedComponentIds) : new Set([id]);
+    const nextComps = placedComponents.map(c => targets.has(c.id)
       ? { ...c, [axis === 'x' ? 'mirrorX' : 'mirrorY']: !(axis === 'x' ? c.mirrorX : c.mirrorY) }
       : c);
     pushHistory(nextComps, wires);
     showShortcutFeedback(axis === 'x' ? 'Mirrored horizontally' : 'Mirrored vertically', axis === 'x' ? 'H' : 'V');
-  }, [placedComponents, wires, pushHistory, showShortcutFeedback]);
+  }, [placedComponents, wires, pushHistory, showShortcutFeedback, selectedComponentIds]);
 
   const handleDuplicateComponent = useCallback((id: string) => {
     const comp = placedComponents.find(c => c.id === id);
@@ -865,8 +926,10 @@ void loop() {
   }, [clipboardComponent, placedComponents, wires, gridSize, pushHistory, addLog, showShortcutFeedback]);
 
   const handleNudgeComponent = useCallback((id: string, dx: number, dy: number) => {
+    const targets = selectedComponentIds.length > 1 && selectedComponentIds.includes(id)
+      ? new Set(selectedComponentIds) : new Set([id]);
     const nextComps = placedComponents.map(c => {
-      if (c.id === id) {
+      if (targets.has(c.id)) {
         return {
           ...c,
           x: Math.max(10, c.x + dx),
@@ -876,7 +939,7 @@ void loop() {
       return c;
     });
     pushHistory(nextComps, wires);
-  }, [placedComponents, wires, pushHistory]);
+  }, [placedComponents, wires, pushHistory, selectedComponentIds]);
 
   const handleUpdateComponentProperty = (compId: string, key: string, value: any) => {
     // CRITICAL: apply to the latest snapshot functionally. Several controls
@@ -978,11 +1041,12 @@ void loop() {
     if (selectedWireId) {
       handleDeleteWire(selectedWireId);
       showShortcutFeedback('Wire deleted', 'Del');
-    } else if (selectedComponentId) {
-      handleDeleteComponent(selectedComponentId);
-      showShortcutFeedback('Component deleted', 'Del');
+    } else if (selectedComponentIds.length > 0) {
+      const count = selectedComponentIds.length;
+      handleDeleteComponents(selectedComponentIds);
+      showShortcutFeedback(count > 1 ? `${count} components deleted` : 'Component deleted', 'Del');
     }
-  }, [selectedWireId, selectedComponentId, handleDeleteWire, handleDeleteComponent, showShortcutFeedback]);
+  }, [selectedWireId, selectedComponentIds, handleDeleteWire, handleDeleteComponents, showShortcutFeedback]);
 
   // Global Keyboard Shortcuts Handler
   useEffect(() => {
@@ -1016,6 +1080,20 @@ void loop() {
 
       const isCmdOrCtrl = e.metaKey || e.ctrlKey;
 
+      // 0a. Select all components: Ctrl+A / Cmd+A (typing keeps native
+      // select-all because of the isTyping guard above).
+      if (isCmdOrCtrl && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        const ids = placedComponents.map(c => c.id);
+        setSelectedComponentIds(ids);
+        setSelectedComponentIdState(ids.length ? ids[ids.length - 1] : null);
+        setSelectedWireId(null);
+        showShortcutFeedback(
+          ids.length ? `Selected all ${ids.length} component${ids.length > 1 ? 's' : ''}` : 'No components to select',
+          'Ctrl+A');
+        return;
+      }
+
       // 0. Undo / Redo: Ctrl+Z / Ctrl+Y / Cmd+Shift+Z
       if (isCmdOrCtrl && (e.key === 'z' || e.key === 'Z')) {
         e.preventDefault();
@@ -1034,7 +1112,7 @@ void loop() {
 
       // 1. Delete / Backspace: Remove selected component or wire
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedWireId || selectedComponentId) {
+        if (selectedWireId || selectedComponentIds.length > 0) {
           e.preventDefault();
           handleDeleteSelected();
         }
@@ -1227,6 +1305,8 @@ void loop() {
   }, [
     selectedWireId,
     selectedComponentId,
+    selectedComponentIds,
+    placedComponents,
     handleDeleteSelected,
     handleRotateComponent,
     handleMirrorComponent,
@@ -1265,7 +1345,7 @@ void loop() {
 
   return (
     <div className="flex flex-col h-screen w-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
-      <p className="sr-only" role="status" aria-live="polite">{simulationState.isRunning ? 'Simulation running' : 'Simulation stopped'}{selectedComponent ? `. Selected: ${selectedComponent.name}` : ''}</p>
+      <p className="sr-only" role="status" aria-live="polite">{simulationState.isRunning ? 'Simulation running' : 'Simulation stopped'}{selectedComponentIds.length > 1 ? `. ${selectedComponentIds.length} components selected` : selectedComponent ? `. Selected: ${selectedComponent.name}` : ''}</p>
       {/* 1. Top Navigation Bar */}
       <TopNavBar
         projectTitle={projectTitle}
@@ -1373,10 +1453,12 @@ void loop() {
           wires={wires}
           definitionsMap={definitionsMap}
           selectedComponentId={selectedComponentId}
+          selectedComponentIds={selectedComponentIds}
           selectedWireId={selectedWireId}
-          onSelectComponent={setSelectedComponentId}
+          onSelectComponent={handleSelectComponent}
           onSelectWire={setSelectedWireId}
           onUpdateComponentPosition={handleUpdateComponentPosition}
+          onUpdateComponentPositions={handleUpdateComponentPositions}
           onDeleteComponent={handleDeleteComponent}
           onRotateComponent={handleRotateComponent}
           onMirrorComponent={handleMirrorComponent}

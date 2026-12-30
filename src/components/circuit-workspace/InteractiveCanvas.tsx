@@ -25,10 +25,12 @@ interface InteractiveCanvasProps {
   wires: CircuitWire[];
   definitionsMap: Record<string, ComponentDefinition>;
   selectedComponentId: string | null;
+  selectedComponentIds?: string[];
   selectedWireId: string | null;
-  onSelectComponent: (id: string | null) => void;
+  onSelectComponent: (id: string | null, opts?: { toggle?: boolean }) => void;
   onSelectWire: (id: string | null) => void;
   onUpdateComponentPosition: (id: string, x: number, y: number) => void;
+  onUpdateComponentPositions?: (updates: { id: string; x: number; y: number }[], waypointDelta: { x: number; y: number }, groupIds: string[]) => void;
   onDeleteComponent: (id: string) => void;
   onRotateComponent: (id: string) => void;
   onMirrorComponent?: (id: string, axis: 'x' | 'y') => void;
@@ -67,10 +69,12 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   wires,
   definitionsMap,
   selectedComponentId,
+  selectedComponentIds = [],
   selectedWireId,
   onSelectComponent,
   onSelectWire,
   onUpdateComponentPosition,
+  onUpdateComponentPositions,
   onDeleteComponent,
   onRotateComponent,
   onMirrorComponent,
@@ -113,6 +117,10 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
   // Component dragging state
   const [draggingCompId, setDraggingCompId] = useState<string | null>(null);
+  // Multi-selection drag: start positions of every member + last delta,
+  // so the whole group (and its internal wire bends) moves as one.
+  const dragGroupRef = useRef<{ ids: string[]; starts: Map<string, { x: number; y: number }>; lastDelta: { x: number; y: number } } | null>(null);
+  const lastMouseDownRef = useRef<{ id: string; at: number } | null>(null);
   const pressedButtonRef = React.useRef<string | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -472,7 +480,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       return;
     }
 
-    // Component Dragging with Snap
+    // Component Dragging with Snap (single or whole multi-selection)
     if (draggingCompId) {
       const newX = rawPos.x - dragOffset.x;
       const newY = rawPos.y - dragOffset.y;
@@ -480,13 +488,32 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       // so they can be inserted directly with no wires (real-board style).
       const dragging = components.find(c => c.id === draggingCompId);
       const holeSnap = dragging ? snapOffset({ ...dragging, x: newX, y: newY }, components) : null;
-      if (holeSnap) {
-        onUpdateComponentPosition(draggingCompId, newX + holeSnap.dx, newY + holeSnap.dy);
-        return;
+      let finalX = holeSnap ? newX + holeSnap.dx : (snapToGrid ? Math.round(newX / gridSize) * gridSize : newX);
+      let finalY = holeSnap ? newY + holeSnap.dy : (snapToGrid ? Math.round(newY / gridSize) * gridSize : newY);
+      finalX = Math.max(gridSize / 2, finalX);
+      finalY = Math.max(gridSize / 2, finalY);
+      const group = dragGroupRef.current;
+      if (group && group.ids.length > 1 && onUpdateComponentPositions) {
+        const start = group.starts.get(draggingCompId);
+        if (start) {
+          let dx = finalX - start.x;
+          let dy = finalY - start.y;
+          // Keep every member on the canvas.
+          for (const id of group.ids) {
+            const s = group.starts.get(id)!;
+            dx = Math.max(dx, gridSize / 2 - s.x);
+            dy = Math.max(dy, gridSize / 2 - s.y);
+          }
+          const updates = group.ids.map(id => {
+            const s = group.starts.get(id)!;
+            return { id, x: s.x + dx, y: s.y + dy };
+          });
+          onUpdateComponentPositions(updates, { x: dx - group.lastDelta.x, y: dy - group.lastDelta.y }, group.ids);
+          group.lastDelta = { x: dx, y: dy };
+          return;
+        }
       }
-      const finalX = snapToGrid ? Math.round(newX / gridSize) * gridSize : newX;
-      const finalY = snapToGrid ? Math.round(newY / gridSize) * gridSize : newY;
-      onUpdateComponentPosition(draggingCompId, Math.max(gridSize / 2, finalX), Math.max(gridSize / 2, finalY));
+      onUpdateComponentPosition(draggingCompId, finalX, finalY);
       return;
     }
 
@@ -512,9 +539,11 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
     setIsPanning(false);
     if (draggingCompId) {
       setDraggingCompId(null);
+      dragGroupRef.current = null;
       if (onComponentDragEnd) onComponentDragEnd();
     } else {
       setDraggingCompId(null);
+      dragGroupRef.current = null;
     }
     if (draggingWaypoint) {
       setDraggingWaypoint(null);
@@ -617,9 +646,21 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
     }
 
     e.stopPropagation();
+    lastMouseDownRef.current = { id: comp.id, at: Date.now() };
+    // Ctrl/Cmd+click (or Shift+click): add to / remove from the
+    // multi-selection without starting a drag or pressing anything.
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+      onSelectComponent(comp.id, { toggle: true });
+      onSelectWire(null);
+      setContextMenu(null);
+      setWireColorPickerPos(null);
+      return;
+    }
+    const inMultiSelection = selectedComponentIds.length > 1 && selectedComponentIds.includes(comp.id);
     // Push button: a click IS the press. Hold = pressed, release = released.
     // No selection, no panel, no drag (right-click still opens its menu).
-    if (comp.defId === 'push-button') {
+    // Exception: inside a multi-selection it drags with the group.
+    if (comp.defId === 'push-button' && !inMultiSelection) {
       pressedButtonRef.current = comp.id;
       onUpdateComponentProperty?.(comp.id, 'isPressed', true);
       onUpdateComponentProperty?.(comp.id, 'sensorValue', 100);
@@ -632,10 +673,18 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       window.addEventListener('mouseup', release);
       return;
     }
-    onSelectComponent(comp.id);
+    // Plain click on a group member keeps the group and drags it all;
+    // plain click elsewhere starts a fresh single selection.
+    const groupIds = inMultiSelection ? [...selectedComponentIds] : [comp.id];
+    if (!inMultiSelection) onSelectComponent(comp.id);
     onSelectWire(null);
     setContextMenu(null);
     setWireColorPickerPos(null);
+    dragGroupRef.current = {
+      ids: groupIds,
+      starts: new Map(components.filter(c => groupIds.includes(c.id)).map(c => [c.id, { x: c.x, y: c.y }])),
+      lastDelta: { x: 0, y: 0 },
+    };
 
     const canvasPos = screenToCanvasCoords(e.clientX, e.clientY);
     setDraggingCompId(comp.id);
@@ -675,7 +724,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   const handleContextMenu = (e: React.MouseEvent, type: 'component' | 'wire', targetId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    if (type === 'component') onSelectComponent(targetId); // properties via right-click / sidebar
+    // Right-click keeps a multi-selection when the part belongs to it.
+    if (type === 'component' && !selectedComponentIds.includes(targetId)) onSelectComponent(targetId);
     setContextMenu({
       type,
       targetId,
@@ -708,7 +758,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
     <div
       ref={containerRef}
       role="region"
-      aria-label={`Circuit canvas, ${components.length} components, ${wires.length} wires. Tab to a component to select it, arrow keys move it, R rotates, Delete removes it. Tab to a pin and press Enter to start or finish a wire.`}
+      aria-label={`Circuit canvas, ${components.length} components, ${wires.length} wires. Tab to a component to select it, arrow keys move it, R rotates, Delete removes it. Control A selects all components, Control click adds or removes one from the selection. Tab to a pin and press Enter to start or finish a wire.`}
       onMouseDown={handleCanvasMouseDown}
       onMouseMove={handleCanvasMouseMove}
       onMouseUp={handleCanvasMouseUp}
@@ -1041,7 +1091,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         {components.map(comp => {
           const def = definitionsMap[comp.defId];
           if (!def) return null;
-          const isSelected = selectedComponentId === comp.id;
+          const isSelected = selectedComponentIds.includes(comp.id) || selectedComponentId === comp.id;
 
           return (
             <div
@@ -1049,7 +1099,14 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
               tabIndex={0}
               role="group"
               aria-label={`${comp.name} component${isSelected ? ', selected' : ''}. Arrow keys move, R rotates, H and V mirror, Delete removes.${comp.defId === 'push-button' ? ' Hold Space to press.' : ''}`}
-              onFocus={() => { onSelectComponent(comp.id); onSelectWire(null); }}
+              onFocus={() => {
+                // Focus follows mousedown on click: never let it undo a
+                // Ctrl+click toggle or collapse a multi-selection.
+                const last = lastMouseDownRef.current;
+                if (last && last.id === comp.id && Date.now() - last.at < 500) return;
+                if (selectedComponentIds.includes(comp.id)) return;
+                onSelectComponent(comp.id); onSelectWire(null);
+              }}
               onKeyDown={(e) => {
                 if (comp.defId === 'push-button' && (e.key === ' ' || e.key === 'Enter')) {
                   e.preventDefault(); e.stopPropagation();
@@ -1513,8 +1570,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   )}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <span className={cn("text-[10px] font-bold truncate max-w-[120px]", isWhite ? "text-sky-600" : "text-sky-400")}>
-                    {comp.name}
+                  <span className={cn("text-[10px] font-bold truncate max-w-[160px]", isWhite ? "text-sky-600" : "text-sky-400")}>
+                    {selectedComponentIds.length > 1 ? `${selectedComponentIds.length} selected` : comp.name}
                   </span>
                   <span className={cn("text-[9px] font-mono", isWhite ? "text-slate-400" : "text-slate-500")}>
                     ({Math.round(comp.x)}, {Math.round(comp.y)})
@@ -1549,7 +1606,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   >
                     <FlipVertical2 className="w-3 h-3" />
                   </button>
-                  <button aria-label="Delete Component (Press Del or Backspace)"
+                  <button aria-label={selectedComponentIds.length > 1 ? `Delete ${selectedComponentIds.length} selected components (Press Del or Backspace)` : "Delete Component (Press Del or Backspace)"}
                     onClick={() => onDeleteComponent(comp.id)}
                     className="p-1 hover:bg-rose-500/20 rounded text-rose-400"
                     title="Delete Component (Press Del or Backspace)"
