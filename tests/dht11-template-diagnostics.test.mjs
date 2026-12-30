@@ -214,12 +214,14 @@ console.log('Diagnostics surfaces share the derivation');
   check('wiring diagnostic view reads the sketch key CircuitWorkspace writes',
     wiringView.includes("localStorage.getItem('steam_circuit_code')"));
 
-  const inspector = readFileSync(
-    new URL('../src/components/circuit-workspace/CircuitDiagnosticInspector.tsx', import.meta.url), 'utf8');
-  check('circuit inspector lists real catalog pins (DHT11 data included)',
-    inspector.includes('WORKSPACE_COMPONENTS') && !inspector.includes("'pin-in', 'pin-out'"));
-  check('circuit inspector does not truncate nodes after the Uno pins',
-    !inspector.includes('allNodes.slice(0, 30)'));
+  // Circuit Diagnostics was removed from the console at the owner's
+  // request; the right-side console keeps Logs / Serial / Logic Analyzer.
+  const drawer = readFileSync(
+    new URL('../src/components/circuit-workspace/BottomDrawer.tsx', import.meta.url), 'utf8');
+  check('console has no Circuit Diagnostics tab',
+    !drawer.includes('Circuit Diagnostics') && !drawer.includes('CircuitDiagnosticInspector'));
+  check('console keeps Logs / Serial Monitor / Logic Analyzer',
+    drawer.includes('Serial Monitor') && drawer.includes('Logic Analyzer') && drawer.includes('Logs ('));
 
   const modal = readFileSync(
     new URL('../src/components/DHT11DiagnosticVisualizerModal.tsx', import.meta.url), 'utf8');

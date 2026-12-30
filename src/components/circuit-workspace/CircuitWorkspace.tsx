@@ -234,6 +234,15 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     const saved = localStorage.getItem('steam_circuit_right_sidebar_open');
     return saved !== null ? saved === 'true' : true;
   });
+  // Simulation console (logs / serial / logic analyzer): medium panel on
+  // the far right, collapsible — the canvas keeps the full height.
+  const [isConsoleOpen, setIsConsoleOpen] = useState(() => {
+    const saved = localStorage.getItem('steam_circuit_console_open');
+    return saved !== null ? saved === 'true' : true;
+  });
+  useEffect(() => {
+    localStorage.setItem('steam_circuit_console_open', String(isConsoleOpen));
+  }, [isConsoleOpen]);
   // Canvas Theme: default is 'white' as requested
   const [canvasTheme, setCanvasTheme] = useState<'white' | 'dark'>(() => {
     return (localStorage.getItem('steam_circuit_canvas_theme') as 'white' | 'dark') || 'white';
@@ -725,6 +734,14 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     showShortcutFeedback(`Rotated ${counterClockwise ? '-90°' : '+90°'}`, counterClockwise ? 'Shift+R' : 'R');
   }, [placedComponents, wires, pushHistory, showShortcutFeedback]);
 
+  const handleMirrorComponent = useCallback((id: string, axis: 'x' | 'y') => {
+    const nextComps = placedComponents.map(c => c.id === id
+      ? { ...c, [axis === 'x' ? 'mirrorX' : 'mirrorY']: !(axis === 'x' ? c.mirrorX : c.mirrorY) }
+      : c);
+    pushHistory(nextComps, wires);
+    showShortcutFeedback(axis === 'x' ? 'Mirrored horizontally' : 'Mirrored vertically', axis === 'x' ? 'H' : 'V');
+  }, [placedComponents, wires, pushHistory, showShortcutFeedback]);
+
   const handleDuplicateComponent = useCallback((id: string) => {
     const comp = placedComponents.find(c => c.id === id);
     if (!comp) return;
@@ -940,6 +957,14 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
         }
       }
 
+      // 2b. Mirror: H (horizontal) / V (vertical)
+      else if ((e.key === 'h' || e.key === 'H' || e.key === 'v' || e.key === 'V') && !isCmdOrCtrl) {
+        if (selectedComponentId) {
+          e.preventDefault();
+          handleMirrorComponent(selectedComponentId, (e.key === 'h' || e.key === 'H') ? 'x' : 'y');
+        }
+      }
+
       // 3. Duplicate: Ctrl+D / Cmd+D
       else if (isCmdOrCtrl && (e.key === 'd' || e.key === 'D')) {
         if (selectedComponentId) {
@@ -1113,6 +1138,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     selectedComponentId,
     handleDeleteSelected,
     handleRotateComponent,
+    handleMirrorComponent,
     handleDuplicateComponent,
     handleCopyComponent,
     clipboardComponent,
@@ -1193,7 +1219,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
       {/* Middle Row: Left Library + Center Canvas + Right Properties & Code */}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Buzzer sound control */}
-        <div className="absolute bottom-3 right-3 z-40 flex items-center gap-2 bg-slate-900/95 border border-slate-700 rounded-xl px-2.5 py-1.5 shadow-xl" title="Buzzer sound">
+        <div className="absolute bottom-3 z-40 flex items-center gap-2 bg-slate-900/95 border border-slate-700 rounded-xl px-2.5 py-1.5 shadow-xl" style={{ left: isLeftSidebarOpen ? 332 : 12 }} title="Buzzer sound">
           <button
             type="button"
             aria-label={buzzerMuted ? 'Unmute buzzer' : 'Mute buzzer'}
@@ -1265,6 +1291,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
           onUpdateComponentPosition={handleUpdateComponentPosition}
           onDeleteComponent={handleDeleteComponent}
           onRotateComponent={handleRotateComponent}
+          onMirrorComponent={handleMirrorComponent}
           onAddWire={handleAddWire}
           onUpdateWireColor={handleUpdateWireColor}
           onDeleteWire={handleDeleteWire}
@@ -1362,19 +1389,21 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
             />
           </div>
         </div>
+
+        {/* 5. Simulation console: medium collapsible panel on the far
+            right (logs / serial monitor / logic analyzer) */}
+        <BottomDrawer
+          isOpen={isConsoleOpen}
+          onToggleOpen={() => setIsConsoleOpen(prev => !prev)}
+          isSimulating={simulationState.isRunning}
+          onToggleSimulation={handleToggleSimulation}
+          logs={simulationState.logs}
+          onClearLogs={() => setSimulationState(prev => ({ ...prev, logs: [] }))}
+          simulationState={simulationState}
+          zoom={zoom}
+        />
       </div>
 
-      {/* 5. Bottom Drawer (Console & Simulation Output) */}
-      <BottomDrawer
-        isSimulating={simulationState.isRunning}
-        onToggleSimulation={handleToggleSimulation}
-        logs={simulationState.logs}
-        onClearLogs={() => setSimulationState(prev => ({ ...prev, logs: [] }))}
-        simulationState={simulationState}
-        zoom={zoom}
-        placedComponents={placedComponents}
-        wires={wires}
-      />
 
       {/* Settings Modal */}
       {isSettingsOpen && (

@@ -16,6 +16,7 @@
  *     the engine (and the readings) follow exactly those nets.
  */
 import type { CircuitWire, PlacedComponent } from '../../types/circuitWorkspace';
+import { breadboardTiePairs, isBreadboard } from '../../lib/breadboard.ts';
 
 export interface Dht11ConnectionState {
   /** A DHT11 component exists on the canvas. */
@@ -170,9 +171,8 @@ export function deriveDht11ConnectionState(
       link(key(w.fromComponentId, w.fromPinId), key(w.toComponentId, w.toPinId));
     }
     for (const comp of components) {
-      if (comp.defId === 'breadboard-half' || comp.defId === 'breadboard-full') {
-        link(key(comp.id, 'rail-top-pos'), key(comp.id, 'rail-bot-pos'));
-        link(key(comp.id, 'rail-top-neg'), key(comp.id, 'rail-bot-neg'));
+      if (isBreadboard(comp.defId)) {
+        for (const [a, b] of breadboardTiePairs(comp.defId)) link(key(comp.id, a), key(comp.id, b));
       } else if (comp.defId === 'push-button') {
         link(key(comp.id, 'pin-1a'), key(comp.id, 'pin-1b'));
         link(key(comp.id, 'pin-2a'), key(comp.id, 'pin-2b'));

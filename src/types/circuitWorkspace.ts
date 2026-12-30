@@ -32,6 +32,8 @@ export interface PlacedComponent {
   x: number;
   y: number;
   rotation: number;
+  mirrorX?: boolean;
+  mirrorY?: boolean;
   customImageUrl?: string;
   properties: Record<string, any>;
 }

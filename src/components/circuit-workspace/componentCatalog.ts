@@ -1,4 +1,5 @@
 import type { CircuitWire, ComponentDefinition, PlacedComponent, WorkspaceCategory } from '../../types/circuitWorkspace';
+import { BREADBOARD_SPECS, breadboardHoles } from '../../lib/breadboard.ts';
 
 export const COMPONENT_CATEGORIES: { id: WorkspaceCategory; name: string; description: string }[] = [
   { id: 'microcontrollers', name: 'Microcontrollers', description: 'Programmable brain boards & dev kits' },
@@ -951,21 +952,23 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     id: 'breadboard-half',
     name: 'Half Breadboard (400 Tie)',
     category: 'basic',
-    description: 'Solderless prototyping breadboard with split power rails (+ and -).',
-    width: 250,
-    height: 140,
+    description: 'Real half breadboard: every hole usable — 30 columns a–e / f–j plus +/− power rails top and bottom.',
+    width: BREADBOARD_SPECS['breadboard-half'].width,
+    height: BREADBOARD_SPECS['breadboard-half'].height,
     tags: ['Breadboard', 'Prototyping', 'Rails'],
-    defaultProperties: {
-      tiePoints: 400
-    },
-    pins: [
-      { id: 'rail-top-pos', name: 'Top (+) Power Rail', label: '+', type: 'power', x: 40, y: 16, description: 'Positive Top Rail' },
-      { id: 'rail-top-neg', name: 'Top (-) Ground Rail', label: '-', type: 'gnd', x: 210, y: 16, description: 'Negative Top Rail' },
-      { id: 'row-a', name: 'Row A Center', label: 'A', type: 'signal', x: 70, y: 50, description: 'Terminal Tie Row A' },
-      { id: 'row-e', name: 'Row E Center', label: 'E', type: 'signal', x: 180, y: 50, description: 'Terminal Tie Row E' },
-      { id: 'rail-bot-pos', name: 'Bottom (+) Power Rail', label: '+', type: 'power', x: 40, y: 124, description: 'Positive Bottom Rail' },
-      { id: 'rail-bot-neg', name: 'Bottom (-) Ground Rail', label: '-', type: 'gnd', x: 210, y: 124, description: 'Negative Bottom Rail' }
-    ]
+    defaultProperties: { tiePoints: 400 },
+    pins: breadboardHoles('breadboard-half')
+  },
+  {
+    id: 'breadboard-full',
+    name: 'Full Breadboard (830 Tie)',
+    category: 'basic',
+    description: 'Real full breadboard: every hole usable — 63 columns a–e / f–j, +/− rails split in the middle like the real board.',
+    width: BREADBOARD_SPECS['breadboard-full'].width,
+    height: BREADBOARD_SPECS['breadboard-full'].height,
+    tags: ['Breadboard', 'Prototyping', 'Rails'],
+    defaultProperties: { tiePoints: 830 },
+    pins: breadboardHoles('breadboard-full')
   },
 
   // --- 5. POWER & REGULATORS ---

@@ -724,7 +724,12 @@ while True:
                   Pin Mappings ({connectedWires.length} wired)
                 </h4>
                 <div className="space-y-1.5">
-                  {componentDef.pins.map(pin => {
+                  {/* Breadboards have 400/830 holes: list only wired holes */}
+                  {(componentDef.pins.length > 60
+                    ? componentDef.pins.filter(pin => connectedWires.some(w =>
+                        (w.fromComponentId === selectedComponent.id && w.fromPinId === pin.id) ||
+                        (w.toComponentId === selectedComponent.id && w.toPinId === pin.id)))
+                    : componentDef.pins).map(pin => {
                     const wire = connectedWires.find(w => 
                       (w.fromComponentId === selectedComponent.id && w.fromPinId === pin.id) ||
                       (w.toComponentId === selectedComponent.id && w.toPinId === pin.id)

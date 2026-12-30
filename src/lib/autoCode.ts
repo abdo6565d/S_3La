@@ -13,6 +13,8 @@
  * so moving the distance slider moves the servo horn with it.
  */
 
+import { breadboardTiePairs } from './breadboard.ts';
+
 export interface AutoCodeComponent {
   id: string;
   defId: string;
@@ -35,10 +37,8 @@ function internalTies(defId: string): [string, string][] {
     case 'resistor-10k':
       return [['pin-a', 'pin-b']];
     case 'breadboard-half':
-      return [
-        ['rail-top-pos', 'rail-bot-pos'],
-        ['rail-top-neg', 'rail-bot-neg'],
-      ];
+    case 'breadboard-full':
+      return breadboardTiePairs(defId);
     case 'flex-sensor':
       return [['pin-a', 'pin-b']];
     case 'push-button':

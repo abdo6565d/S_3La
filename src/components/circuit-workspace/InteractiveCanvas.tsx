@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { 
-  Trash2, RotateCw, Palette, X, Sparkles, Check, Move, AlertTriangle,
+  Trash2, RotateCw, FlipHorizontal2, FlipVertical2, Palette, X, Sparkles, Check, Move, AlertTriangle,
   Grid, Crosshair, CornerDownRight, Spline, SlidersHorizontal, Compass, Magnet,
   Sun, Moon, PanelLeft, PanelRight, Maximize2, Minimize2, Plus
 } from 'lucide-react';
@@ -16,6 +16,8 @@ import {
 import { ComponentSvgRenderer } from './ComponentSvgRenderer';
 import { InteractiveSensorControlWidget } from './InteractiveSensorControlWidget';
 import { QuickControlsOverlay } from './QuickControlsOverlay';
+import { transformLocalPoint, componentCssTransform } from '../../lib/componentTransform.ts';
+import { isBreadboard } from '../../lib/breadboard.ts';
 
 interface InteractiveCanvasProps {
   components: PlacedComponent[];
@@ -28,6 +30,7 @@ interface InteractiveCanvasProps {
   onUpdateComponentPosition: (id: string, x: number, y: number) => void;
   onDeleteComponent: (id: string) => void;
   onRotateComponent: (id: string) => void;
+  onMirrorComponent?: (id: string, axis: 'x' | 'y') => void;
   onAddWire: (fromComp: string, fromPin: string, toComp: string, toPin: string, color?: string, routingStyle?: 'curved' | 'orthogonal', waypoints?: { x: number; y: number }[]) => void;
   onUpdateWireColor: (wireId: string, color: string) => void;
   onUpdateWireRouting?: (wireId: string, routingStyle: 'curved' | 'orthogonal') => void;
@@ -69,6 +72,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   onUpdateComponentPosition,
   onDeleteComponent,
   onRotateComponent,
+  onMirrorComponent,
   onAddWire,
   onUpdateWireColor,
   onUpdateWireRouting,
@@ -143,6 +147,9 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
     y: number;
   } | null>(null);
 
+  // Colour chosen in the top bar for the next wire drawn (null = auto by pin type)
+  const [nextWireColor, setNextWireColor] = useState<string | null>(null);
+
   // Floating wire color & routing toolbar coordinates
   const [wireColorPickerPos, setWireColorPickerPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -158,11 +165,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
     const pinX = pin.x !== undefined ? pin.x : (((pin as any).x_percent ?? 50) / 100) * def.width;
     const pinY = pin.y !== undefined ? pin.y : (((pin as any).y_percent ?? 50) / 100) * def.height;
-
-    return {
-      x: comp.x + pinX,
-      y: comp.y + pinY
-    };
+    const local = transformLocalPoint(pinX, pinY, def.width, def.height, comp);
+    return { x: comp.x + local.x, y: comp.y + local.y };
   }, [components, definitionsMap]);
 
   // Convert client mouse event to canvas space
@@ -190,7 +194,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         if (excludeCompId && comp.id === excludeCompId && excludePinId && pin.id === excludePinId) {
           continue;
         }
-        const pinCoords = { x: comp.x + pin.x, y: comp.y + pin.y };
+        const local = transformLocalPoint(pin.x, pin.y, def.width, def.height, comp);
+        const pinCoords = { x: comp.x + local.x, y: comp.y + local.y };
         const dist = Math.hypot(canvasPos.x - pinCoords.x, canvasPos.y - pinCoords.y);
         if (dist <= maxDistance) {
           if (!nearest || dist < nearest.distance) {
@@ -517,7 +522,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
           activeWiringOrigin.pinId,
           magnetSnappedPin.compId,
           magnetSnappedPin.pinId,
-          recommendedColor,
+          nextWireColor || recommendedColor,
           wireRoutingMode,
           activeWiringWaypoints
         );
@@ -542,7 +547,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       else if (activeWiringOrigin.pinType === 'gnd' || pin.type === 'gnd') recommendedColor = '#0f172a';
       else if (activeWiringOrigin.pinType === 'analog' || pin.type === 'analog') recommendedColor = '#22c55e';
 
-      onAddWire(activeWiringOrigin.compId, activeWiringOrigin.pinId, compId, pin.id, recommendedColor, wireRoutingMode, activeWiringWaypoints);
+      onAddWire(activeWiringOrigin.compId, activeWiringOrigin.pinId, compId, pin.id, nextWireColor || recommendedColor, wireRoutingMode, activeWiringWaypoints);
       setActiveWiringOrigin(null);
       setActiveWiringWaypoints([]);
       setMagnetSnappedPin(null);
@@ -579,7 +584,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         recommendedColor = '#22c55e';
       }
 
-      onAddWire(activeWiringOrigin.compId, activeWiringOrigin.pinId, compId, pin.id, recommendedColor, wireRoutingMode, activeWiringWaypoints);
+      onAddWire(activeWiringOrigin.compId, activeWiringOrigin.pinId, compId, pin.id, nextWireColor || recommendedColor, wireRoutingMode, activeWiringWaypoints);
       setActiveWiringOrigin(null);
       setActiveWiringWaypoints([]);
       setMagnetSnappedPin(null);
@@ -701,7 +706,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
     >
       {/* Top Left: Informative floating hint badge */}
       <div className={cn(
-        "absolute top-3 left-4 z-30 pointer-events-none flex items-center gap-2.5 text-[11px] px-3 py-1.5 rounded-full shadow-md backdrop-blur-md transition-colors",
+        "absolute top-3 left-4 z-30 pointer-events-none flex items-center gap-2.5 text-[11px] px-3 py-1.5 rounded-2xl shadow-md backdrop-blur-md transition-colors max-w-[340px]",
         isWhite 
           ? "bg-white/95 text-slate-700 border border-slate-200/90 shadow-slate-200/50 ring-1 ring-slate-900/5"
           : "bg-slate-900/85 text-slate-300 border border-slate-800 shadow-xl"
@@ -736,7 +741,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
       {/* Floating Canvas Grid & Wiring HUD Toolbar (Top Right) */}
       <div className={cn(
-        "absolute top-3 right-4 z-20 flex items-center gap-2 backdrop-blur-md p-1 rounded-xl shadow-md transition-colors",
+        "absolute top-3 right-4 z-20 flex flex-wrap justify-end items-center gap-2 backdrop-blur-md p-1 rounded-xl shadow-md transition-colors max-w-[calc(100%-380px)] min-w-[300px]",
         isWhite 
           ? "bg-white/95 border border-slate-200/90 shadow-slate-200/50 ring-1 ring-slate-900/5 text-slate-700" 
           : "bg-slate-900/90 border border-slate-800 shadow-xl text-slate-300"
@@ -861,6 +866,34 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
             <span className="hidden md:inline">Align All</span>
           </button>
         )}
+
+        <div className={cn("w-px h-4", isWhite ? "bg-slate-200" : "bg-slate-800")} />
+
+        {/* Wire colour — always in this top bar: recolours the selected
+            wire, or sets the colour of the next wire you draw */}
+        <div className="flex items-center gap-1" title="Wire colour: applies to the selected wire, or to the next wire you draw">
+          <Palette className={cn("w-3.5 h-3.5", isWhite ? "text-slate-500" : "text-slate-400")} />
+          <span className="text-[11px] font-semibold hidden lg:inline">Wire</span>
+          {WIRE_COLOR_PRESETS.map((c) => {
+            const active = selectedWire ? selectedWire.color === c.hex : nextWireColor === c.hex;
+            return (
+              <button
+                key={c.name}
+                onClick={() => {
+                  if (selectedWire) onUpdateWireColor(selectedWire.id, c.hex);
+                  else setNextWireColor(nextWireColor === c.hex ? null : c.hex);
+                }}
+                className={cn(
+                  "w-4 h-4 rounded-full border hover:scale-125 transition-transform",
+                  isWhite ? "border-slate-300" : "border-slate-600",
+                  active && "ring-2 ring-sky-500 scale-110"
+                )}
+                style={{ backgroundColor: c.hex }}
+                title={`${c.name} — ${c.label}${selectedWire ? ' (selected wire)' : ' (next wire)'}`}
+              />
+            );
+          })}
+        </div>
 
         <div className={cn("w-px h-4", isWhite ? "bg-slate-200" : "bg-slate-800")} />
 
@@ -997,89 +1030,9 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 top: comp.y,
                 width: def.width,
                 height: def.height,
-                transform: `rotate(${comp.rotation || 0}deg)`
+                transform: componentCssTransform(comp)
               }}
             >
-              {/* Floating Action Badge on Selected Component */}
-              {isSelected && (
-                <div 
-                  className={cn(
-                    "absolute -top-9 left-0 flex items-center gap-1.5 border rounded-lg px-2 py-1 shadow-lg pointer-events-auto z-30 transition-colors",
-                    isWhite 
-                      ? "bg-white border-slate-300 text-slate-800 shadow-slate-200" 
-                      : "bg-slate-900 border-slate-700 text-slate-100 shadow-black"
-                  )}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <span className={cn("text-[10px] font-bold truncate max-w-[120px]", isWhite ? "text-sky-600" : "text-sky-400")}>
-                    {comp.name}
-                  </span>
-                  <span className={cn("text-[9px] font-mono", isWhite ? "text-slate-400" : "text-slate-500")}>
-                    ({Math.round(comp.x)}, {Math.round(comp.y)})
-                  </span>
-                  <button
-                    onClick={() => onRotateComponent(comp.id)}
-                    className={cn(
-                      "p-1 rounded transition-colors",
-                      isWhite ? "hover:bg-slate-100 text-slate-600 hover:text-slate-900" : "hover:bg-slate-800 text-slate-400 hover:text-white"
-                    )}
-                    title="Rotate 90 degrees (Press R)"
-                  >
-                    <RotateCw className="w-3 h-3" />
-                  </button>
-                  <button
-                    onClick={() => onDeleteComponent(comp.id)}
-                    className="p-1 hover:bg-rose-500/20 rounded text-rose-400"
-                    title="Delete Component (Press Del or Backspace)"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
-
-              {/* Dynamic Interactive Sensor Simulation Control Overlay on Canvas */}
-              {(() => {
-                const sensorCtrl = comp.properties?.sensorControl || 
-                  comp.properties?.behavior?.sensorControl || 
-                  def.defaultProperties?.sensorControl || 
-                  def.defaultProperties?.behavior?.sensorControl;
-
-                if (!sensorCtrl || !sensorCtrl.enabled) return null;
-                // Show only when selected, so controls never cover the component
-                if (!isSelected) return null;
-
-                return (
-                  <InteractiveSensorControlWidget
-                    componentId={comp.id}
-                    componentName={comp.name}
-                    controlConfig={sensorCtrl}
-                    currentValue={comp.properties?.sensorValue}
-                    onUpdateValue={(newVal) => onUpdateComponentProperty?.(comp.id, 'sensorValue', newVal)}
-                    secondaryValue={sensorCtrl.secondarySliderConfig
-                      ? comp.properties?.[sensorCtrl.secondarySliderConfig.propertyKey]
-                      : undefined}
-                    onUpdateSecondaryValue={sensorCtrl.secondarySliderConfig
-                      ? (newVal) => onUpdateComponentProperty?.(comp.id, sensorCtrl.secondarySliderConfig.propertyKey, newVal)
-                      : undefined}
-                    extraValues={Object.fromEntries((sensorCtrl.extraSliders || []).map((c: any) => [c.propertyKey, comp.properties?.[c.propertyKey]]))}
-                    onUpdateExtraValue={(key, newVal) => onUpdateComponentProperty?.(comp.id, key, newVal)}
-                    toggleValue={sensorCtrl.toggleProperty ? Boolean(comp.properties?.[sensorCtrl.toggleProperty.propertyKey]) : undefined}
-                    onUpdateToggleValue={sensorCtrl.toggleProperty
-                      ? (newVal) => onUpdateComponentProperty?.(comp.id, sensorCtrl.toggleProperty.propertyKey, newVal)
-                      : undefined}
-                    variant="canvas-overlay"
-                    isSimulating={isSimulating}
-                  />
-                );
-              })()}
-
-              {/* Quick controls beside the component: RFID cards/tap, DFPlayer
-                  SD upload, LED colour, resistor/pot value — no sidebar hunt */}
-              {isSelected && (
-                <QuickControlsOverlay comp={comp} elementState={elementStates?.[comp.id]}
-                  onUpdateComponentProperty={onUpdateComponentProperty} />
-              )}
-
               {/* Realistic Visual SVG or Custom Image */}
               <ComponentSvgRenderer
                 component={comp}
@@ -1097,48 +1050,6 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 }}
               />
 
-              {/* Interactive Pin Connection Dots / Terminals with Magnetic Highlight */}
-              {def.pins.map(pin => {
-                const isHovered = hoveredPin?.compId === comp.id && hoveredPin?.pinId === pin.id;
-                const isOrigin = activeWiringOrigin?.compId === comp.id && activeWiringOrigin?.pinId === pin.id;
-                const isMagnetLocked = magnetSnappedPin?.compId === comp.id && magnetSnappedPin?.pinId === pin.id;
-
-                // Pin marker is a thin ring around the real hole/leg so the
-                // wire visibly enters the hole itself, not a coloured dot.
-                const pinColorMap: Record<string, string> = {
-                  power: 'border-red-500',
-                  gnd: 'border-slate-700',
-                  digital: 'border-sky-500',
-                  analog: 'border-emerald-500',
-                  signal: 'border-amber-500'
-                };
-
-                return (
-                  <div
-                    key={pin.id}
-                    onMouseDown={(e) => handlePinMouseDown(e, comp.id, pin)}
-                    onMouseUp={(e) => handlePinMouseUp(e, comp.id, pin)}
-                    onMouseEnter={() => setHoveredPin({ compId: comp.id, pinId: pin.id })}
-                    onMouseLeave={() => setHoveredPin(null)}
-                    className={cn(
-                      "absolute -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer z-30 transition-transform group/pin",
-                      pinColorMap[pin.type] || 'bg-sky-400 border-sky-600',
-                      isMagnetLocked ? "w-5 h-5 scale-150 ring-4 ring-emerald-400 bg-emerald-400/30 animate-pulse border-2" :
-                      isHovered || isOrigin ? "w-4 h-4 scale-125 ring-4 ring-sky-400/50 bg-sky-400/20 border-2" : "w-3 h-3 hover:scale-150 border-2 bg-transparent"
-                    )}
-                    style={{
-                      left: pin.x !== undefined ? pin.x : (((pin as any).x_percent ?? 50) / 100) * def.width,
-                      top: pin.y !== undefined ? pin.y : (((pin as any).y_percent ?? 50) / 100) * def.height
-                    }}
-                    title={`${pin.name} (${pin.type.toUpperCase()})`}
-                  >
-                    {/* Pin Label Tooltip on Hover */}
-                    <div className="hidden group-hover/pin:flex absolute -bottom-7 left-1/2 -translate-x-1/2 whitespace-nowrap bg-slate-900/95 text-white text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded border border-slate-700 shadow-xl pointer-events-none z-50">
-                      {pin.label || pin.name}
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           );
         })}
@@ -1411,6 +1322,190 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
             </g>
           )}
         </svg>
+
+        {/* Pin hit layer ABOVE the wires (z-[35]): a wire crossing a hole
+            must never block clicking that hole/pin */}
+        {components.map(comp => {
+          const def = definitionsMap[comp.defId];
+          if (!def) return null;
+          return (
+            <React.Fragment key={`pins-${comp.id}`}>
+              {/* Interactive Pin Connection Dots / Terminals with Magnetic Highlight */}
+              {def.pins.map(pin => {
+                const isHovered = hoveredPin?.compId === comp.id && hoveredPin?.pinId === pin.id;
+                const isOrigin = activeWiringOrigin?.compId === comp.id && activeWiringOrigin?.pinId === pin.id;
+                const isMagnetLocked = magnetSnappedPin?.compId === comp.id && magnetSnappedPin?.pinId === pin.id;
+
+                // Pin marker is a thin ring around the real hole/leg so the
+                // wire visibly enters the hole itself, not a coloured dot.
+                const pinColorMap: Record<string, string> = {
+                  power: 'border-red-500',
+                  gnd: 'border-slate-700',
+                  digital: 'border-sky-500',
+                  analog: 'border-emerald-500',
+                  signal: 'border-amber-500'
+                };
+
+                if (isBreadboard(comp.defId)) {
+                  return (
+                    <div
+                      key={`${comp.id}:${pin.id}`}
+                      onMouseDown={(e) => handlePinMouseDown(e, comp.id, pin)}
+                      onMouseUp={(e) => handlePinMouseUp(e, comp.id, pin)}
+                      onMouseEnter={() => setHoveredPin({ compId: comp.id, pinId: pin.id })}
+                      onMouseLeave={() => setHoveredPin(null)}
+                      className={cn(
+                        "absolute -translate-x-1/2 -translate-y-1/2 w-[9px] h-[11px] rounded-full cursor-pointer z-30 border-2 border-transparent",
+                        isMagnetLocked ? "border-emerald-500 bg-emerald-400/40 scale-150" :
+                        isHovered || isOrigin ? "border-sky-500 bg-sky-400/30 scale-125" : "hover:border-sky-400"
+                      )}
+                      style={{ left: comp.x + transformLocalPoint(pin.x, pin.y, def.width, def.height, comp).x, top: comp.y + transformLocalPoint(pin.x, pin.y, def.width, def.height, comp).y }}
+                      title={`${pin.name} — click to wire`}
+                    />
+                  );
+                }
+                return (
+                  <div
+                    key={`${comp.id}:${pin.id}`}
+                    onMouseDown={(e) => handlePinMouseDown(e, comp.id, pin)}
+                    onMouseUp={(e) => handlePinMouseUp(e, comp.id, pin)}
+                    onMouseEnter={() => setHoveredPin({ compId: comp.id, pinId: pin.id })}
+                    onMouseLeave={() => setHoveredPin(null)}
+                    className={cn(
+                      "absolute -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer z-30 transition-transform group/pin",
+                      pinColorMap[pin.type] || 'bg-sky-400 border-sky-600',
+                      isMagnetLocked ? "w-5 h-5 scale-150 ring-4 ring-emerald-400 bg-emerald-400/30 animate-pulse border-2" :
+                      isHovered || isOrigin ? "w-4 h-4 scale-125 ring-4 ring-sky-400/50 bg-sky-400/20 border-2" : "w-3 h-3 hover:scale-150 border-2 bg-transparent"
+                    )}
+                    style={{
+                      left: comp.x + transformLocalPoint(pin.x, pin.y, def.width, def.height, comp).x,
+                      top: comp.y + transformLocalPoint(pin.x, pin.y, def.width, def.height, comp).y
+                    }}
+                    title={`${pin.name} (${pin.type.toUpperCase()})`}
+                  >
+                    {/* Pin Label Tooltip on Hover */}
+                    <div className="hidden group-hover/pin:flex absolute -bottom-7 left-1/2 -translate-x-1/2 whitespace-nowrap bg-slate-900/95 text-white text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded border border-slate-700 shadow-xl pointer-events-none z-50">
+                      {pin.label || pin.name}
+                    </div>
+                  </div>
+                );
+              })}
+            </React.Fragment>
+          );
+        })}
+
+        {/* Selected-component panels layer: always in front of the wires,
+            never covered by them, and never rotated/mirrored with the part */}
+        {components.filter(c => c.id === selectedComponentId).map(comp => {
+          const def = definitionsMap[comp.defId];
+          if (!def) return null;
+          const isSelected = true;
+          return (
+            <div key={`panel-${comp.id}`} className="absolute z-40 pointer-events-none"
+              style={{ left: comp.x, top: comp.y, width: def.width, height: def.height }}>
+              {/* Floating Action Badge on Selected Component */}
+              {isSelected && (
+                <div 
+                  className={cn(
+                    "absolute -top-9 left-0 flex items-center gap-1.5 border rounded-lg px-2 py-1 shadow-lg pointer-events-auto z-30 transition-colors whitespace-nowrap",
+                    isWhite 
+                      ? "bg-white border-slate-300 text-slate-800 shadow-slate-200" 
+                      : "bg-slate-900 border-slate-700 text-slate-100 shadow-black"
+                  )}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span className={cn("text-[10px] font-bold truncate max-w-[120px]", isWhite ? "text-sky-600" : "text-sky-400")}>
+                    {comp.name}
+                  </span>
+                  <span className={cn("text-[9px] font-mono", isWhite ? "text-slate-400" : "text-slate-500")}>
+                    ({Math.round(comp.x)}, {Math.round(comp.y)})
+                  </span>
+                  <button
+                    onClick={() => onRotateComponent(comp.id)}
+                    className={cn(
+                      "p-1 rounded transition-colors",
+                      isWhite ? "hover:bg-slate-100 text-slate-600 hover:text-slate-900" : "hover:bg-slate-800 text-slate-400 hover:text-white"
+                    )}
+                    title="Rotate 90 degrees (Press R)"
+                  >
+                    <RotateCw className="w-3 h-3" />
+                  </button>
+                  <button
+                    onClick={() => onMirrorComponent?.(comp.id, 'x')}
+                    className={cn(
+                      "p-1 rounded transition-colors",
+                      comp.mirrorX ? "bg-sky-500/25 text-sky-500" : (isWhite ? "hover:bg-slate-100 text-slate-600 hover:text-slate-900" : "hover:bg-slate-800 text-slate-400 hover:text-white")
+                    )}
+                    title="Mirror horizontally (Press H)"
+                  >
+                    <FlipHorizontal2 className="w-3 h-3" />
+                  </button>
+                  <button
+                    onClick={() => onMirrorComponent?.(comp.id, 'y')}
+                    className={cn(
+                      "p-1 rounded transition-colors",
+                      comp.mirrorY ? "bg-sky-500/25 text-sky-500" : (isWhite ? "hover:bg-slate-100 text-slate-600 hover:text-slate-900" : "hover:bg-slate-800 text-slate-400 hover:text-white")
+                    )}
+                    title="Mirror vertically (Press V)"
+                  >
+                    <FlipVertical2 className="w-3 h-3" />
+                  </button>
+                  <button
+                    onClick={() => onDeleteComponent(comp.id)}
+                    className="p-1 hover:bg-rose-500/20 rounded text-rose-400"
+                    title="Delete Component (Press Del or Backspace)"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
+              {/* Dynamic Interactive Sensor Simulation Control Overlay on Canvas */}
+              {(() => {
+                const sensorCtrl = comp.properties?.sensorControl || 
+                  comp.properties?.behavior?.sensorControl || 
+                  def.defaultProperties?.sensorControl || 
+                  def.defaultProperties?.behavior?.sensorControl;
+
+                if (!sensorCtrl || !sensorCtrl.enabled) return null;
+                // Show only when selected, so controls never cover the component
+                if (!isSelected) return null;
+
+                return (
+                  <InteractiveSensorControlWidget
+                    componentId={comp.id}
+                    componentName={comp.name}
+                    controlConfig={sensorCtrl}
+                    currentValue={comp.properties?.sensorValue}
+                    onUpdateValue={(newVal) => onUpdateComponentProperty?.(comp.id, 'sensorValue', newVal)}
+                    secondaryValue={sensorCtrl.secondarySliderConfig
+                      ? comp.properties?.[sensorCtrl.secondarySliderConfig.propertyKey]
+                      : undefined}
+                    onUpdateSecondaryValue={sensorCtrl.secondarySliderConfig
+                      ? (newVal) => onUpdateComponentProperty?.(comp.id, sensorCtrl.secondarySliderConfig.propertyKey, newVal)
+                      : undefined}
+                    extraValues={Object.fromEntries((sensorCtrl.extraSliders || []).map((c: any) => [c.propertyKey, comp.properties?.[c.propertyKey]]))}
+                    onUpdateExtraValue={(key, newVal) => onUpdateComponentProperty?.(comp.id, key, newVal)}
+                    toggleValue={sensorCtrl.toggleProperty ? Boolean(comp.properties?.[sensorCtrl.toggleProperty.propertyKey]) : undefined}
+                    onUpdateToggleValue={sensorCtrl.toggleProperty
+                      ? (newVal) => onUpdateComponentProperty?.(comp.id, sensorCtrl.toggleProperty.propertyKey, newVal)
+                      : undefined}
+                    variant="canvas-overlay"
+                    isSimulating={isSimulating}
+                  />
+                );
+              })()}
+
+              {/* Quick controls beside the component: RFID cards/tap, DFPlayer
+                  SD upload, LED colour, resistor/pot value — no sidebar hunt */}
+              {isSelected && (
+                <QuickControlsOverlay comp={comp} elementState={elementStates?.[comp.id]}
+                  onUpdateComponentProperty={onUpdateComponentProperty} />
+              )}
+
+            </div>
+          );
+        })}
       </div>
 
       {/* Floating Wire Settings Toolbar (Colors + 90° / Curved Routing + Bending Controls) */}
@@ -1543,6 +1638,20 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
               >
                 <RotateCw className="w-3.5 h-3.5 text-sky-400" />
                 <span>Rotate 90°</span>
+              </button>
+              <button
+                onClick={() => { onMirrorComponent?.(contextMenu.targetId, 'x'); setContextMenu(null); }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5 text-sky-400" />
+                <span>Mirror Horizontal</span>
+              </button>
+              <button
+                onClick={() => { onMirrorComponent?.(contextMenu.targetId, 'y'); setContextMenu(null); }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+              >
+                <FlipVertical2 className="w-3.5 h-3.5 text-sky-400" />
+                <span>Mirror Vertical</span>
               </button>
               <button
                 onClick={() => {

@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { BREADBOARD_SPECS, colX, railColX } from '../../lib/breadboard.ts';
 import { PlacedComponent, ComponentDefinition } from '../../types/circuitWorkspace';
 import { cn } from '../../lib/utils';
 import { resistorBands, formatResistance, resistanceOhmsFromProps } from '../../lib/resistorBands';
@@ -1220,52 +1221,63 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
       break;
     }
 
-    case 'breadboard-half': {
-      // Catalog pins: rails y=16 / y=124 (x=40 +, x=210 −), rows y=50 (x=70, x=180).
-      const cols = Array.from({ length: 29 }, (_, i) => 27 + i * 7.1);
-      const railRows: Array<[number, string]> = [[16, '#d93a2b'], [25, '#2a6db0'], [115, '#2a6db0'], [124, '#d93a2b']];
-      const topRows = [36, 43, 50, 57, 64];
-      const bottomRows = [78, 85, 92, 99, 106];
-      const holeGrid = (rows: number[]) =>
-        rows.map((y) =>
-          cols.map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.9" fill="#3a3f45" stroke="#c9ced4" strokeWidth="0.5" />)
-        );
+    case 'breadboard-half':
+    case 'breadboard-full': {
+      // Drawn from the same spec that generates the catalog pins, so every
+      // drawn hole is a usable tie point at exactly that coordinate.
+      const spec = BREADBOARD_SPECS[component.defId];
+      const cols = Array.from({ length: spec.columns }, (_, i) => i + 1);
+      const holeRect = (x: number, y: number, key: string) => (
+        <rect key={key} x={x - 2.1} y={y - 2.1} width="4.2" height="4.2" rx="1" fill="#2e3238" />
+      );
+      const railLine = (y: number, color: string, key: string) => (
+        <g key={key}>
+          <line x1={railColX(spec, 1) - 8} y1={y} x2={railColX(spec, spec.railSplitAfter) + 8} y2={y} stroke={color} strokeWidth="1.8" />
+          {spec.railSplitShift > 0 && (
+            <line x1={railColX(spec, spec.railSplitAfter + 1) - 8} y1={y} x2={railColX(spec, spec.railHoles) + 8} y2={y} stroke={color} strokeWidth="1.8" />
+          )}
+        </g>
+      );
+      const sign = (y: number, ch: string, color: string) => (
+        <>
+          <text x="14" y={y + 3.5} fill={color} fontSize="11" fontWeight="900" fontFamily="sans-serif">{ch}</text>
+          <text x={spec.width - 22} y={y + 3.5} fill={color} fontSize="11" fontWeight="900" fontFamily="sans-serif">{ch}</text>
+        </>
+      );
       art = (
         <svg {...svgProps}>
           {defs}
-          <rect x="5" y="5" width="240" height="130" rx="7" fill="#f7f5ef" stroke="#c9c4b8" strokeWidth="2" />
-          <rect x="5" y="5" width="240" height="130" rx="7" fill="none" stroke="#ffffff" strokeWidth="1" opacity="0.8" />
-          {/* power rails: real red (+) / blue (−) lines beside the hole rows */}
-          <line x1="18" y1="10.5" x2="232" y2="10.5" stroke="#d93a2b" strokeWidth="1.8" />
-          <line x1="18" y1="30.5" x2="232" y2="30.5" stroke="#2a6db0" strokeWidth="1.8" />
-          <line x1="18" y1="109.5" x2="232" y2="109.5" stroke="#2a6db0" strokeWidth="1.8" />
-          <line x1="18" y1="129.5" x2="232" y2="129.5" stroke="#d93a2b" strokeWidth="1.8" />
-          <text x="12" y="19" fill="#d93a2b" fontSize="9" fontWeight="900" fontFamily="sans-serif">+</text>
-          <text x="12" y="28" fill="#2a6db0" fontSize="9" fontWeight="900" fontFamily="sans-serif">−</text>
-          <text x="12" y="118" fill="#2a6db0" fontSize="9" fontWeight="900" fontFamily="sans-serif">−</text>
-          <text x="12" y="127" fill="#d93a2b" fontSize="9" fontWeight="900" fontFamily="sans-serif">+</text>
-          {railRows.map(([y]) => cols.map((x) => <circle key={`r-${x}-${y}`} cx={x} cy={y} r="1.9" fill="#3a3f45" stroke="#c9ced4" strokeWidth="0.5" />))}
+          <rect x="4" y="4" width={spec.width - 8} height={spec.height - 8} rx="8" fill="#f7f5ef" stroke="#c9c4b8" strokeWidth="2" />
+          {/* rail colour lines run beside each +/− strip, broken at the split */}
+          {railLine(spec.railY.topPos - 7.5, '#d93a2b', 'ltp')}
+          {railLine(spec.railY.topNeg + 7.5, '#2a6db0', 'ltn')}
+          {railLine(spec.railY.botNeg - 7.5, '#2a6db0', 'lbn')}
+          {railLine(spec.railY.botPos + 7.5, '#d93a2b', 'lbp')}
+          {sign(spec.railY.topPos, '+', '#d93a2b')}
+          {sign(spec.railY.topNeg, '−', '#2a6db0')}
+          {sign(spec.railY.botNeg, '−', '#2a6db0')}
+          {sign(spec.railY.botPos, '+', '#d93a2b')}
+          {Array.from({length: spec.railHoles},(_,i)=>i+1).map((c) => holeRect(railColX(spec, c), spec.railY.topPos, `tp${c}`))}
+          {Array.from({length: spec.railHoles},(_,i)=>i+1).map((c) => holeRect(railColX(spec, c), spec.railY.topNeg, `tn${c}`))}
+          {Array.from({length: spec.railHoles},(_,i)=>i+1).map((c) => holeRect(railColX(spec, c), spec.railY.botNeg, `bn${c}`))}
+          {Array.from({length: spec.railHoles},(_,i)=>i+1).map((c) => holeRect(railColX(spec, c), spec.railY.botPos, `bp${c}`))}
           {/* terminal strips a–e / f–j with the centre channel */}
-          {holeGrid(topRows)}
-          {holeGrid(bottomRows)}
-          <rect x="14" y="68.5" width="222" height="5" rx="2" fill="#e3ded2" stroke="#cfc9ba" strokeWidth="0.7" />
-          {['a', 'b', 'c', 'd', 'e'].map((letter, i) => (
-            <text key={letter} x="16" y={topRows[i] + 2.4} fill="#8a8578" fontSize="6.5" fontFamily="monospace" fontWeight="bold">
-              {letter}
-            </text>
+          {Object.entries(spec.rows).map(([letter, y]) => (
+            <g key={letter}>
+              <text x="18" y={y + 2.6} fill="#8a8578" fontSize="7.5" fontFamily="monospace" fontWeight="bold">{letter}</text>
+              <text x={spec.width - 26} y={y + 2.6} fill="#8a8578" fontSize="7.5" fontFamily="monospace" fontWeight="bold">{letter}</text>
+              {cols.map((c) => holeRect(colX(spec, c), y, `${letter}${c}`))}
+            </g>
           ))}
-          {['f', 'g', 'h', 'i', 'j'].map((letter, i) => (
-            <text key={letter} x="16" y={bottomRows[i] + 2.4} fill="#8a8578" fontSize="6.5" fontFamily="monospace" fontWeight="bold">
-              {letter}
-            </text>
+          <rect x="14" y="104.5" width={spec.width - 28} height="8" rx="2.5" fill="#e3ded2" stroke="#cfc9ba" strokeWidth="0.7" />
+          {cols.filter((c) => c === 1 || c % 5 === 0).map((c) => (
+            <text key={`n${c}`} x={colX(spec, c)} y="48" fill="#8a8578" fontSize="6" fontFamily="monospace" textAnchor="middle">{c}</text>
           ))}
-          {[1, 5, 10, 15, 20, 25].map((n) => (
-            <text key={n} x={27 + (n - 1) * 7.1} y="34" fill="#8a8578" fontSize="5.5" fontFamily="monospace" textAnchor="middle">
-              {n}
-            </text>
+          {cols.filter((c) => c === 1 || c % 5 === 0).map((c) => (
+            <text key={`nb${c}`} x={colX(spec, c)} y="172" fill="#8a8578" fontSize="6" fontFamily="monospace" textAnchor="middle">{c}</text>
           ))}
-          <text x="125" y="72.6" fill={ORANGE} fontSize="6" fontWeight="900" fontFamily="monospace" letterSpacing="2" textAnchor="middle">
-            MINDIVORA · MB-102
+          <text x={spec.width / 2} y="110" fill={ORANGE} fontSize="6.5" fontWeight="900" fontFamily="monospace" letterSpacing="2" textAnchor="middle">
+            MINDIVORA · {component.defId === 'breadboard-full' ? 'MB-102 FULL · 830' : 'MB-102 · 400'}
           </text>
         </svg>
       );

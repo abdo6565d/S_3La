@@ -1,38 +1,40 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  ChevronUp, ChevronDown, Terminal, Sliders, Activity, 
-  Trash2, Play, Square, Cpu, Eye, Radio, Sun, Thermometer,
-  Zap, Bell, RotateCcw, AlertTriangle, CheckCircle2, RotateCw, Compass
+import {
+  ChevronRight, ChevronLeft, Terminal, Activity,
+  Trash2, Play, Square, Radio
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { SimulationLog, SimulationState, PlacedComponent, CircuitWire } from '../../types/circuitWorkspace';
+import { SimulationLog, SimulationState } from '../../types/circuitWorkspace';
 import { VirtualSerialMonitor } from './VirtualSerialMonitor';
 import { LogicAnalyzerPanel } from './LogicAnalyzerPanel';
-import { CircuitDiagnosticInspector } from './CircuitDiagnosticInspector';
 
 interface BottomDrawerProps {
+  isOpen: boolean;
+  onToggleOpen: () => void;
   isSimulating: boolean;
   onToggleSimulation: () => void;
   logs: SimulationLog[];
   onClearLogs: () => void;
   simulationState: SimulationState;
   zoom: number;
-  placedComponents: PlacedComponent[];
-  wires: CircuitWire[];
 }
 
+/**
+ * Simulation console as a medium collapsible panel on the far right:
+ * Logs / Serial Monitor / Logic Analyzer. The canvas keeps the full
+ * height of the workspace; nothing sits in a strip underneath it.
+ */
 export const BottomDrawer: React.FC<BottomDrawerProps> = ({
+  isOpen,
+  onToggleOpen,
   isSimulating,
   onToggleSimulation,
   logs,
   onClearLogs,
   simulationState,
-  zoom,
-  placedComponents,
-  wires
+  zoom
 }) => {
-  const [isExpanded, setIsExpanded] = useState(true);
-  const [activeTab, setActiveTab] = useState<'console' | 'serialMonitor' | 'logicAnalyzer' | 'diagnostics'>('console');
+  const [activeTab, setActiveTab] = useState<'console' | 'serialMonitor' | 'logicAnalyzer'>('console');
   const [autoScroll, setAutoScroll] = useState(true);
   const logContainerRef = useRef<HTMLDivElement>(null);
 
@@ -43,24 +45,31 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
     }
   }, [logs, autoScroll]);
 
-  return (
-    <footer className={cn(
-      "bg-slate-950 border-t border-slate-800 transition-all duration-200 select-none z-30 flex flex-col shrink-0",
-      isExpanded ? "h-64 sm:h-72" : "h-10"
-    )}>
-      {/* Drawer Control Bar & Status Header */}
-      <div className="h-10 px-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs shrink-0">
-        {/* Left: Simulation State Indicator & Tab Switcher */}
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setIsExpanded(!isExpanded)}
-            className="flex items-center gap-1.5 font-bold text-slate-200 hover:text-white"
-          >
-            {isExpanded ? <ChevronDown className="w-4 h-4 text-sky-400" /> : <ChevronUp className="w-4 h-4 text-sky-400" />}
-            <span>Simulation Console</span>
-          </button>
+  if (!isOpen) {
+    return (
+      <button
+        onClick={onToggleOpen}
+        title="Open Simulation Console (Logs / Serial Monitor / Logic Analyzer)"
+        className="absolute right-0 top-40 z-30 flex items-center gap-1 px-1.5 py-3 bg-slate-900/95 hover:bg-sky-600 text-slate-300 hover:text-white border-y border-l border-slate-700 hover:border-sky-500 rounded-l-lg shadow-xl backdrop-blur-md transition-all group"
+      >
+        <ChevronLeft className="w-3.5 h-3.5 text-slate-400 group-hover:text-white" />
+        <span className="text-[10px] font-bold tracking-wider uppercase [writing-mode:vertical-lr] text-slate-300 group-hover:text-white">
+          Console
+        </span>
+        <Terminal className="w-4 h-4 text-sky-400 group-hover:text-white" />
+      </button>
+    );
+  }
 
-          <div className="w-px h-4 bg-slate-800" />
+  return (
+    <aside className="w-[340px] shrink-0 h-full bg-slate-950 border-l border-slate-800 select-none z-20 flex flex-col overflow-hidden">
+      {/* Panel header: title, run state, collapse */}
+      <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs shrink-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="flex items-center gap-1.5 font-bold text-slate-200">
+            <Terminal className="w-4 h-4 text-sky-400" />
+            <span>Simulation Console</span>
+          </span>
 
           {/* Running Status Indicator */}
           <div className="flex items-center gap-2 px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800">
@@ -76,9 +85,8 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
             </span>
           </div>
 
-          {/* Console / Serial Monitor / Logic Analyzer / Sensor Controls / Diagnostics Sub-Tabs */}
-          {isExpanded && (
-            <div className="flex items-center bg-slate-950 rounded-lg p-0.5 border border-slate-800 text-[11px] ml-2">
+          {/* Logs / Serial Monitor / Logic Analyzer tabs */}
+            <div className="flex items-center bg-slate-950 rounded-lg p-0.5 border border-slate-800 text-[11px]">
               <button
                 onClick={() => setActiveTab('console')}
                 className={cn(
@@ -109,25 +117,14 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
                 <Activity className="w-3 h-3" />
                 <span>Logic Analyzer</span>
               </button>
-              <button
-                onClick={() => setActiveTab('diagnostics')}
-                className={cn(
-                  "px-2.5 py-0.5 rounded font-medium transition-all flex items-center gap-1",
-                  activeTab === 'diagnostics' ? "bg-sky-500/20 text-sky-400 border border-sky-500/30" : "text-slate-400 hover:text-slate-200"
-                )}
-              >
-                <Compass className="w-3 h-3 text-sky-400" />
-                <span>Circuit Diagnostics</span>
-              </button>
 
             </div>
-          )}
         </div>
 
-        {/* Right: Performance Metrics & Controls */}
-        <div className="flex items-center gap-3">
+        {/* Metrics & controls */}
+        <div className="flex items-center gap-2 flex-wrap ml-auto">
           {/* Performance Metrics: GPU Load, CPU Clock, Zoom */}
-          <div className="hidden md:flex items-center gap-3 font-mono text-[10px] text-slate-400 pr-2 border-r border-slate-800">
+          <div className="flex items-center gap-2 font-mono text-[10px] text-slate-400">
             <span title="Virtual GPU Hardware Load">
               GPU: <span className="text-slate-200">{simulationState.metrics.gpuLoad}%</span>
             </span>
@@ -148,7 +145,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
           </div>
 
           {/* Quick Actions */}
-          {isExpanded && activeTab === 'console' && (
+          {activeTab === 'console' && (
             <div className="flex items-center gap-1.5">
               <button
                 onClick={() => setAutoScroll(!autoScroll)}
@@ -170,7 +167,15 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
             </div>
           )}
 
-          {/* Play / Stop Toggle Button in Drawer */}
+          <button
+            onClick={onToggleOpen}
+            title="Hide console panel"
+            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          {/* Play / Stop Toggle Button */}
           <button
             onClick={onToggleSimulation}
             className={cn(
@@ -193,9 +198,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
         </div>
       </div>
 
-      {/* Drawer Body (Rendered when expanded) */}
-      {isExpanded && (
-        <div className="flex-1 overflow-hidden flex">
+      <div className="flex-1 overflow-hidden flex min-h-0">
           {activeTab === 'console' ? (
             /* TAB 1: REAL-TIME CONSOLE LOGS */
             <div
@@ -239,17 +242,8 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
           ) : activeTab === 'logicAnalyzer' ? (
             /* TAB 3: LOGIC ANALYZER */
             <LogicAnalyzerPanel simulationState={simulationState} isSimulating={isSimulating} />
-          ) : activeTab === 'diagnostics' ? (
-            /* TAB 4: CIRCUIT DIAGNOSTICS & NODE INSPECTOR */
-            <CircuitDiagnosticInspector 
-              placedComponents={placedComponents} 
-              wires={wires} 
-              simulationState={simulationState} 
-              isSimulating={isSimulating} 
-            />
           ) : null}
-        </div>
-      )}
-    </footer>
+      </div>
+    </aside>
   );
 };

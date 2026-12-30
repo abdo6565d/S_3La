@@ -13,6 +13,7 @@
 import { solveMna } from './mna.ts';
 import type { MnaResistor, MnaVoltageSource } from './mna.ts';
 import { ArduinoRuntime, SketchError } from './arduino.ts';
+import { breadboardTieGroups, isBreadboard } from '../breadboard.ts';
 import type { ArduinoHost } from './arduino.ts';
 
 export interface CircuitNode {
@@ -887,10 +888,14 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
 
   // Internal ties: breadboard rails/rows, push-button contact pairs.
   for (const comp of env.components) {
-    if (comp.defId === 'breadboard-half') {
-      ds.union(nodeKey(comp.id, 'rail-top-pos'), nodeKey(comp.id, 'rail-bot-pos'));
-      ds.union(nodeKey(comp.id, 'rail-top-neg'), nodeKey(comp.id, 'rail-bot-neg'));
-      // row-a and row-e are separate tie rows (centre gap of the breadboard)
+    if (isBreadboard(comp.defId)) {
+      // Every hole is a real tie point: a–e / f–j per column, each rail
+      // strip its own net (full board rails split in the middle).
+      for (const group of breadboardTieGroups(comp.defId)) {
+        for (let i = 1; i < group.length; i++) {
+          ds.union(nodeKey(comp.id, group[0]), nodeKey(comp.id, group[i]));
+        }
+      }
     } else if (comp.defId === 'push-button') {
       ds.union(nodeKey(comp.id, 'pin-1a'), nodeKey(comp.id, 'pin-1b'));
       ds.union(nodeKey(comp.id, 'pin-2a'), nodeKey(comp.id, 'pin-2b'));
@@ -1324,6 +1329,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           break;
         }
         case 'breadboard-half':
+        case 'breadboard-full':
           break;
         default: {
           // Custom/admin components: a modest load between power-ish pins.
@@ -1977,8 +1983,12 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         };
         break;
       }
-      case 'breadboard-half': {
-        const railV = pinVoltage(comp.id, 'rail-top-pos') - pinVoltage(comp.id, 'rail-top-neg');
+      case 'breadboard-half':
+      case 'breadboard-full': {
+        const railV = Math.max(
+          Math.abs(pinVoltage(comp.id, 'rail-top-pos-1') - pinVoltage(comp.id, 'rail-top-neg-1')),
+          Math.abs(pinVoltage(comp.id, 'rail-top-pos') - pinVoltage(comp.id, 'rail-top-neg')),
+        );
         state.voltageDrop = railV;
         state.isPowered = Math.abs(railV) > 0.5;
         state.operatingRatio = state.isPowered ? 1 : 0;
