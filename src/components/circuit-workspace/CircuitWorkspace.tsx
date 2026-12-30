@@ -28,6 +28,9 @@ import {
 } from './componentCatalog';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { ArduinoLibraryManagerModal } from './ArduinoLibraryManagerModal';
+import { ProjectsModal } from './ProjectsModal';
+import { projectStore } from '../../lib/projectStore';
+import type { ProjectRecord } from '../../lib/projectStore';
 import { CircuitPhysicsEngine } from '../../lib/circuitPhysicsEngine';
 import { serialBridge } from '../../lib/serialCommunicationBridge';
 import { buzzerAudio } from '../../lib/buzzerAudio';
@@ -232,6 +235,10 @@ void loop() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isLibrariesModalOpen, setIsLibrariesModalOpen] = useState(false);
+  const [isProjectsOpen, setIsProjectsOpen] = useState(false);
+  // Saved project currently open, so Save updates it instead of copies.
+  const [currentProjectId, setCurrentProjectId] = useState<string | null>(() =>
+    localStorage.getItem('steam_circuit_current_project_id'));
   // Clipboard Component State
   const [clipboardComponent, setClipboardComponent] = useState<PlacedComponent | null>(null);
 
@@ -373,6 +380,42 @@ void loop() {
   };
 
   // Buzzer sound: mute + volume, persisted; audio unlocks on user gesture.
+
+  // ---- Saved projects library (lib/projectStore.ts) ----
+  const handleSaveProject = useCallback(async (name: string, asCopy: boolean): Promise<ProjectRecord> => {
+    const record = await projectStore.save({
+      id: asCopy ? undefined : currentProjectId ?? undefined,
+      name,
+      data: { title: name, components: placedComponents, wires, sketches: sketchesForEngine, userCode },
+    });
+    setCurrentProjectId(record.id);
+    localStorage.setItem('steam_circuit_current_project_id', record.id);
+    setProjectTitle(record.name);
+    addLog('info', `Project "${record.name}" saved to your projects.`);
+    return record;
+  }, [currentProjectId, placedComponents, wires, sketchesForEngine, userCode, addLog]);
+
+  const handleOpenProject = useCallback((record: ProjectRecord) => {
+    const knownDefIds = new Set(WORKSPACE_COMPONENTS.map(c => c.id));
+    const comps = (record.data.components || [])
+      .filter(c => knownDefIds.has(c.defId))
+      .map(c => ({ ...c, properties: { ...(definitionsMap[c.defId]?.defaultProperties || {}), ...c.properties } }));
+    const keptIds = new Set(comps.map(c => c.id));
+    const projectWires = (record.data.wires || [])
+      .filter(w => keptIds.has(w.fromComponentId) && keptIds.has(w.toComponentId));
+    setSketchesByMcu({ ...(record.data.sketches || {}) });
+    const firstSketch = Object.values(record.data.sketches || {})[0];
+    if (record.data.userCode || firstSketch) setLegacyCode(record.data.userCode || firstSketch);
+    setProjectTitle(record.name);
+    setCurrentProjectId(record.id);
+    localStorage.setItem('steam_circuit_current_project_id', record.id);
+    pushHistory(comps, projectWires);
+    setSelectedComponentId(null);
+    setSelectedWireId(null);
+    addLog('info', `Project "${record.name}" opened (${comps.length} components, ${projectWires.length} wires).`);
+    showShortcutFeedback(`Opened "${record.name}"`, 'Projects');
+  }, [definitionsMap, pushHistory, addLog, showShortcutFeedback]);
+
   const [buzzerMuted, setBuzzerMuted] = useState(() => localStorage.getItem('steam_buzzer_muted') === '1');
   const [buzzerVolume, setBuzzerVolume] = useState(() => {
     const v = Number(localStorage.getItem('steam_buzzer_volume'));
@@ -1202,6 +1245,7 @@ void loop() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
         onOpenLibraries={() => setIsLibrariesModalOpen(true)}
+        onOpenProjects={() => setIsProjectsOpen(true)}
         isLeftSidebarOpen={isLeftSidebarOpen}
         isRightSidebarOpen={isRightSidebarOpen}
         onToggleLeftSidebar={() => setIsLeftSidebarOpen(prev => !prev)}
@@ -1444,6 +1488,23 @@ void loop() {
           </div>
         </div>
       )}
+
+      {/* Saved projects library */}
+      <ProjectsModal
+        isOpen={isProjectsOpen}
+        onClose={() => setIsProjectsOpen(false)}
+        store={projectStore}
+        currentTitle={projectTitle}
+        currentProjectId={currentProjectId}
+        onSaveProject={handleSaveProject}
+        onOpenProject={handleOpenProject}
+        onProjectDeleted={(id) => {
+          if (id === currentProjectId) {
+            setCurrentProjectId(null);
+            localStorage.removeItem('steam_circuit_current_project_id');
+          }
+        }}
+      />
 
       {/* Keyboard Shortcuts Modal */}
       <KeyboardShortcutsModal

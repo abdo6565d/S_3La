@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { 
   Play, Square, Save, Settings, RotateCcw, ZoomIn, ZoomOut, Maximize2, Minimize2,
   Check, Grid, Keyboard, BookOpen,
-  PanelLeft, PanelRight, Sun, Moon, Undo2, Redo2
+  PanelLeft, PanelRight, Sun, Moon, Undo2, Redo2, FolderOpen
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { STEAMIVORA_LOGO_DATA_URI } from './steamivoraLogo';
@@ -28,6 +28,7 @@ interface TopNavBarProps {
   onOpenSettings: () => void;
   onOpenShortcuts?: () => void;
   onOpenLibraries?: () => void;
+  onOpenProjects?: () => void;
   isLeftSidebarOpen?: boolean;
   isRightSidebarOpen?: boolean;
   onToggleLeftSidebar?: () => void;
@@ -62,6 +63,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onOpenSettings,
   onOpenShortcuts,
   onOpenLibraries,
+  onOpenProjects,
   isLeftSidebarOpen = true,
   isRightSidebarOpen = true,
   onToggleLeftSidebar,
@@ -293,6 +295,18 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
       {/* Right: Actions (Save, Compile/Run Simulation, Settings) */}
       <div className="flex items-center gap-2.5">
+        {/* Saved Projects Button */}
+        {onOpenProjects && (
+          <button aria-label="Open saved projects"
+            onClick={onOpenProjects}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border bg-white/10 hover:bg-white/10 border-[#2a3d70] text-white"
+            title="Browse your saved projects"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-[#aebadd]" />
+            <span>Projects</span>
+          </button>
+        )}
+
         {/* Save Button */}
         <button aria-label="Save project state to local database"
           onClick={onSave}

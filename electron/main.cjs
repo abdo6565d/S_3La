@@ -16,7 +16,11 @@ function createSplash() {
     frame: false,
     resizable: false,
     center: true,
-    backgroundColor: '#050f2d',
+    // Truly transparent: only the logo animation shows on the desktop,
+    // no blue box behind it.
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
     show: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
