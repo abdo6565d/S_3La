@@ -3,11 +3,15 @@
 // with VITE_BASE=./ VITE_DESKTOP=1 (relative paths, no 2D/3D switch).
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { pingDevice } = require('./device-stats.cjs');
 
 const SPLASH_MS = 3300; // approved transparent reveal animation is 3s
 let mainWindow = null;
 let splashWindow = null;
+// Set by setupAutoUpdate(); lets a re-launch / window focus re-check for
+// updates instead of waiting for the next 4-hour interval.
+let checkForUpdatesNow = null;
 
 function createSplash() {
   splashWindow = new BrowserWindow({
@@ -51,7 +55,36 @@ function createMain() {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Coming back to the app window is a natural moment to re-check for an
+  // update (throttled inside checkForUpdatesNow).
+  mainWindow.on('focus', () => { if (checkForUpdatesNow) checkForUpdatesNow('focus'); });
   mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+// Small append-only log so update problems are diagnosable on the user's
+// machine (%APPDATA%/Steamivora/update.log) instead of failing silently.
+function logUpdate(message) {
+  const line = `${new Date().toISOString()} ${message}\n`;
+  console.log('[update]', message);
+  try {
+    fs.appendFileSync(path.join(app.getPath('userData'), 'update.log'), line);
+  } catch (_) { /* logging must never break the app */ }
+}
+
+// The prompt must never appear behind the splash or a hidden/minimized
+// main window: wait until the main window is actually visible, then bring
+// it to the front before showing the dialog.
+async function showUpdateDialog(options) {
+  for (let i = 0; i < 50 && (!mainWindow || !mainWindow.isVisible()); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    return dialog.showMessageBox(mainWindow, options);
+  }
+  return dialog.showMessageBox(options);
 }
 
 function setupAutoUpdate() {
@@ -62,10 +95,28 @@ function setupAutoUpdate() {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
     let promptedVersion = null;
+    let lastCheckAt = 0;
+    let checkInFlight = false;
+
+    const check = (reason) => {
+      const now = Date.now();
+      // Throttle: focus events fire often; a re-launch click should still
+      // get a fresh check quickly, so keep the window short.
+      if (checkInFlight || now - lastCheckAt < 15000) return;
+      lastCheckAt = now;
+      checkInFlight = true;
+      logUpdate(`checking for updates (${reason}), current version ${app.getVersion()}`);
+      autoUpdater.checkForUpdates()
+        .catch((e) => logUpdate(`update check failed: ${e && e.message}`))
+        .finally(() => { checkInFlight = false; });
+    };
+    checkForUpdatesNow = check;
+
     autoUpdater.on('update-available', async (info) => {
+      logUpdate(`update available: ${info.version}`);
       if (promptedVersion === info.version) return;
       promptedVersion = info.version;
-      const { response } = await dialog.showMessageBox(mainWindow, {
+      const { response } = await showUpdateDialog({
         type: 'question',
         title: 'Steamivora update',
         message: `في update جديد نزل (Steamivora ${info.version})، تحب نعمل update ولا لأ؟`,
@@ -75,11 +126,18 @@ function setupAutoUpdate() {
         cancelId: 1,
       });
       if (response === 0) {
-        autoUpdater.downloadUpdate().catch((e) => console.error('Update download failed:', e && e.message));
+        logUpdate(`user accepted update ${info.version}, downloading`);
+        autoUpdater.downloadUpdate().catch((e) => logUpdate(`update download failed: ${e && e.message}`));
+      } else {
+        logUpdate(`user postponed update ${info.version}`);
       }
     });
+    autoUpdater.on('update-not-available', (info) => {
+      logUpdate(`no update available (latest is ${info && info.version})`);
+    });
     autoUpdater.on('update-downloaded', async (info) => {
-      const { response } = await dialog.showMessageBox(mainWindow, {
+      logUpdate(`update downloaded: ${info.version}`);
+      const { response } = await showUpdateDialog({
         type: 'info',
         title: 'Steamivora update ready',
         message: `Steamivora ${info.version} has been downloaded.`,
@@ -90,12 +148,18 @@ function setupAutoUpdate() {
       });
       if (response === 0) autoUpdater.quitAndInstall();
     });
-    autoUpdater.on('error', (err) => console.error('Auto-update error:', err && err.message));
-    // Check GitHub Releases on launch, then every 4 hours while open.
-    autoUpdater.checkForUpdates().catch((e) => console.error('Update check failed:', e && e.message));
-    setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 4 * 60 * 60 * 1000);
+    autoUpdater.on('error', (err) => logUpdate(`auto-update error: ${err && err.message}`));
+    // Check GitHub Releases on launch. The first check runs in parallel
+    // with the splash; the prompt itself waits for the main window.
+    // Retry shortly after launch too: a release published moments before
+    // launch (or a transient network failure) must not mean "no prompt
+    // until the 4-hour interval".
+    check('launch');
+    setTimeout(() => { if (!promptedVersion) check('launch-retry-30s'); }, 30 * 1000);
+    setTimeout(() => { if (!promptedVersion) check('launch-retry-2m'); }, 2 * 60 * 1000);
+    setInterval(() => check('interval-4h'), 4 * 60 * 60 * 1000);
   } catch (err) {
-    console.error('Auto-update unavailable:', err && err.message);
+    logUpdate(`auto-update unavailable: ${err && err.message}`);
   }
 }
 
@@ -106,8 +170,13 @@ if (!gotLock) {
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
+    // The app was already running (possibly since before a new release
+    // was published): clicking the icon again must re-check for updates,
+    // not just focus the old window.
+    if (checkForUpdatesNow) checkForUpdatesNow('second-instance');
   });
 
   app.whenReady().then(() => {
@@ -117,6 +186,7 @@ if (!gotLock) {
     }
     createSplash();
     createMain();
+    setupAutoUpdate();
     const started = Date.now();
     mainWindow.once('ready-to-show', () => {
       const wait = Math.max(0, SPLASH_MS - (Date.now() - started));
@@ -124,7 +194,6 @@ if (!gotLock) {
         if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
         splashWindow = null;
         if (mainWindow) { mainWindow.show(); mainWindow.focus(); }
-        setupAutoUpdate();
       }, wait);
     });
     app.on('activate', () => {
