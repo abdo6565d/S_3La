@@ -308,7 +308,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         )}
 
         {/* Save Button */}
-        <button aria-label="Save project state to local database"
+        <button aria-label="Save project to your saved projects"
           onClick={onSave}
           disabled={isSaving}
           className={cn(
@@ -317,7 +317,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
               : "bg-white/10 hover:bg-white/10 border-[#2a3d70] text-white hover:text-white"
           )}
-          title="Save project state to local database"
+          title="Save project to your saved projects (Ctrl+S)"
         >
           {saveSuccess ? (
             <>

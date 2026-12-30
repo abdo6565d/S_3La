@@ -236,6 +236,10 @@ void loop() {
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isLibrariesModalOpen, setIsLibrariesModalOpen] = useState(false);
   const [isProjectsOpen, setIsProjectsOpen] = useState(false);
+  // One-time name prompt when the top-bar Save is pressed on a project
+  // that has never been saved (and still carries the default title).
+  const [isSaveNameOpen, setIsSaveNameOpen] = useState(false);
+  const [saveNameDraft, setSaveNameDraft] = useState('');
   // Saved project currently open, so Save updates it instead of copies.
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(() =>
     localStorage.getItem('steam_circuit_current_project_id'));
@@ -363,22 +367,6 @@ void loop() {
     }));
   }, []);
 
-  // Save project explicitly
-  const handleSave = () => {
-    setIsSaving(true);
-    localStorage.setItem('steam_circuit_title', projectTitle);
-    localStorage.setItem('steam_circuit_components', JSON.stringify(placedComponents));
-    localStorage.setItem('steam_circuit_wires', JSON.stringify(wires));
-    localStorage.setItem('steam_circuit_code', userCode);
-    localStorage.setItem('steam_circuit_sketches', JSON.stringify(sketchesForEngine));
-
-    setTimeout(() => {
-      setIsSaving(false);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 2500);
-    }, 400);
-  };
-
   // Buzzer sound: mute + volume, persisted; audio unlocks on user gesture.
 
   // ---- Saved projects library (lib/projectStore.ts) ----
@@ -394,6 +382,53 @@ void loop() {
     addLog('info', `Project "${record.name}" saved to your projects.`);
     return record;
   }, [currentProjectId, placedComponents, wires, sketchesForEngine, userCode, addLog]);
+
+  // Top-bar Save: really saves into Saved Projects (not just the local
+  // draft). A project that is already saved — or already has a name —
+  // updates immediately with visible confirmation; a brand-new unnamed
+  // project asks for its name once, then saves.
+  const performSave = useCallback(async (name: string) => {
+    setIsSaving(true);
+    try {
+      const record = await handleSaveProject(name, false);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2500);
+      showShortcutFeedback(`Saved "${record.name}"`, 'Save');
+    } catch (e: any) {
+      addLog('error', `Could not save project: ${e?.message || e}`);
+      showShortcutFeedback('Save failed — see console log', 'Save');
+    } finally {
+      setIsSaving(false);
+    }
+  }, [handleSaveProject, addLog, showShortcutFeedback]);
+
+  const handleSave = useCallback(async () => {
+    if (isSaving) return;
+    const title = projectTitle.trim();
+    const hasRealName = title !== '' && title !== 'Custom STEAM Builder';
+    if (currentProjectId) {
+      const existing = await projectStore.load(currentProjectId).catch(() => null);
+      if (existing) {
+        await performSave(hasRealName ? title : existing.name);
+        return;
+      }
+      // The open project was deleted elsewhere — fall through to the
+      // new-project path below; saving recreates it in the library.
+    }
+    if (hasRealName) {
+      await performSave(title);
+      return;
+    }
+    setSaveNameDraft('');
+    setIsSaveNameOpen(true);
+  }, [isSaving, projectTitle, currentProjectId, performSave]);
+
+  const handleConfirmSaveName = useCallback(async () => {
+    const name = saveNameDraft.trim();
+    if (!name) return;
+    setIsSaveNameOpen(false);
+    await performSave(name);
+  }, [saveNameDraft, performSave]);
 
   const handleOpenProject = useCallback((record: ProjectRecord) => {
     const knownDefIds = new Set(WORKSPACE_COMPONENTS.map(c => c.id));
@@ -964,6 +999,13 @@ void loop() {
       const isControl = activeEl && ['BUTTON', 'SELECT', 'A'].includes(activeEl.tagName);
       if (isControl && [' ', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
       if (activeEl?.tagName === 'SELECT') return;
+      // Ctrl+S / Cmd+S saves the project even from the code editor
+      // (and never opens the browser's save-page dialog).
+      if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        handleSave();
+        return;
+      }
       // If user is currently typing in an input or code editor, don't intercept workspace shortcuts
       if (isTyping) {
         if (e.key === 'Escape') {
@@ -1207,7 +1249,8 @@ void loop() {
     handleToggleMaximizeCanvas,
     isLeftSidebarOpen,
     isRightSidebarOpen,
-    canvasTheme
+    canvasTheme,
+    handleSave
   ]);
 
   // Reset Canvas
@@ -1483,6 +1526,41 @@ void loop() {
                 className="px-4 py-2 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* One-time name prompt for a brand-new project saved from the top bar */}
+      {isSaveNameOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsSaveNameOpen(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Name your project"
+            className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-sm shadow-2xl p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-bold text-white">Name your project</h3>
+            <p className="text-xs text-slate-400">
+              Give this circuit a name once — after that, Save updates it directly.
+            </p>
+            <input
+              type="text" value={saveNameDraft} autoFocus aria-label="Project name"
+              onChange={(e) => setSaveNameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleConfirmSaveName();
+                if (e.key === 'Escape') setIsSaveNameOpen(false);
+              }}
+              placeholder="Project name…"
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+            />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setIsSaveNameOpen(false)}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200">
+                Cancel
+              </button>
+              <button onClick={handleConfirmSaveName} disabled={!saveNameDraft.trim() || isSaving}
+                className="px-4 py-2 rounded-lg text-xs font-bold bg-[#ff5a00] hover:bg-[#ff6d1f] disabled:opacity-50 text-white">
+                Save project
               </button>
             </div>
           </div>
