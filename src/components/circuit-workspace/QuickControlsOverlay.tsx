@@ -76,6 +76,23 @@ export const QuickControlsOverlay: React.FC<Props> = ({ comp, elementState, onUp
     return (
       <div className={shell} {...stop}>
         <div className="text-[11px] font-bold text-sky-300">🎵 MP3 Player — SD card sounds</div>
+        {metrics.playing === 'yes' ? (
+          <div className="text-center py-1.5 rounded-lg text-xs font-black text-white bg-emerald-600">
+            ▶ PLAYING track {metrics.track} · VOL {metrics.volume ?? 20}
+          </div>
+        ) : metrics.warning ? (
+          <div className="text-center py-1.5 px-2 rounded-lg text-[11px] font-bold text-white bg-red-600">
+            {String(metrics.warning)}
+          </div>
+        ) : metrics.commanded === 'yes' ? (
+          <div className="text-center py-1.5 rounded-lg text-[11px] font-bold text-white bg-amber-600">
+            Track {metrics.track} commanded — check speaker / power
+          </div>
+        ) : (
+          <div className="text-center py-1 rounded-lg text-[11px] font-semibold text-slate-300 bg-slate-800">
+            ✓ Wired &amp; powered — ready. Run the code to play.
+          </div>
+        )}
         <DfPlayerSoundsPanel componentId={comp.id} onUpdateComponentProperty={onUpdateComponentProperty} />
       </div>
     );

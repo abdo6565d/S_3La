@@ -9,6 +9,7 @@ import { VirtualSerialMonitor } from './VirtualSerialMonitor';
 import { LogicAnalyzerPanel } from './LogicAnalyzerPanel';
 
 interface BottomDrawerProps {
+  embedded?: boolean;
   isOpen: boolean;
   onToggleOpen: () => void;
   isSimulating: boolean;
@@ -25,6 +26,7 @@ interface BottomDrawerProps {
  * height of the workspace; nothing sits in a strip underneath it.
  */
 export const BottomDrawer: React.FC<BottomDrawerProps> = ({
+  embedded,
   isOpen,
   onToggleOpen,
   isSimulating,
@@ -62,7 +64,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
   }
 
   return (
-    <aside className="w-[340px] shrink-0 h-full bg-slate-950 border-l border-slate-800 select-none z-20 flex flex-col overflow-hidden">
+    <aside className={`${embedded ? "w-full flex-1 min-h-0" : "w-[340px] shrink-0 h-full border-l"} bg-slate-950 border-slate-800 select-none z-20 flex flex-col overflow-hidden`}>
       {/* Panel header: title, run state, collapse */}
       <div className="px-3 py-2 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs shrink-0">
         <div className="flex items-center gap-2 flex-wrap">
@@ -167,13 +169,13 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
             </div>
           )}
 
-          <button
+          {!embedded && (<button
             onClick={onToggleOpen}
             title="Hide console panel"
             className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
             <ChevronRight className="w-4 h-4" />
-          </button>
+          </button>)}
 
           {/* Play / Stop Toggle Button */}
           <button

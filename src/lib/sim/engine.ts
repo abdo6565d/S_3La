@@ -14,6 +14,7 @@ import { solveMna } from './mna.ts';
 import type { MnaResistor, MnaVoltageSource } from './mna.ts';
 import { ArduinoRuntime, SketchError } from './arduino.ts';
 import { breadboardTieGroups, isBreadboard } from '../breadboard.ts';
+import { legHoleConnections } from '../breadboardSnap.ts';
 import type { ArduinoHost } from './arduino.ts';
 
 export interface CircuitNode {
@@ -111,6 +112,9 @@ export interface SimulationEnvironmentInput {
     properties: Record<string, any>;
     x: number;
     y: number;
+    rotation?: number;
+    mirrorX?: boolean;
+    mirrorY?: boolean;
   }>;
   wires: Array<{
     id: string;
@@ -576,9 +580,17 @@ export class CircuitPhysicsEngine {
         const player = env.components.find((c) => c.defId === 'dfplayer-mini' &&
           circuit.rootOf(c.id, 'tx') === circuit.rootOf(primaryMcu.id, rxId) &&
           circuit.rootOf(c.id, 'rx') === circuit.rootOf(primaryMcu.id, txId));
-        if (!player) return null;
+        if (!player) {
+          const msg = 'DFPlayer: no crossed TX/RX wiring to the Arduino pins in code — cross TX→RX and RX→TX.';
+          if (!s.logs.some((l) => l.message === msg)) s.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'warn', message: msg });
+          return null;
+        }
         const v = circuit.netVoltage(`${player.id}:vcc`) - circuit.netVoltage(`${player.id}:gnd`);
-        if (v < 3) return null;
+        if (v < 3) {
+          const msg = 'DFPlayer: no power — wire VCC (5V) and GND.';
+          if (!s.logs.some((l) => l.message === msg)) s.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'warn', message: msg });
+          return null;
+        }
         let st = s.dfByComp.get(player.id);
         if (!st) { st = { track: 1, playing: false, paused: false, volume: 20, nonce: 0, folder: 1 }; s.dfByComp.set(player.id, st); }
         const trackCount = Math.max(1, Math.trunc(Number(player.properties?.trackCount ?? 2)) || 2);
@@ -908,6 +920,11 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
   }
   for (const wire of env.wires) {
     ds.union(nodeKey(wire.fromComponentId, wire.fromPinId), nodeKey(wire.toComponentId, wire.toPinId));
+  }
+  // Legs dropped into breadboard holes are tied to that hole's net,
+  // exactly like inserting the real part — no wire needed.
+  for (const c of legHoleConnections(env.components)) {
+    ds.union(nodeKey(c.compId, c.pinId), nodeKey(c.boardId, c.holeId));
   }
 
   const rootOf = (compId: string, pinId: string) => ds.find(nodeKey(compId, pinId));
@@ -1863,13 +1880,33 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         state.isPowered = v >= 3;
         const audible = Boolean(state.isPowered && speaker && st?.playing && !st?.paused);
         state.operatingRatio = audible ? 1 : 0;
+        // Serial wiring check: TX and RX nets must each reach an MCU pin
+        // (crossed TX->RX / RX->TX is enforced when code talks to it).
+        const mcuPinRoots = new Set<string>();
+        for (const m of env.components.filter((c) => isMcu(c.defId))) {
+          for (const pin of ['d0','d1','d2','d3','d4','d5','d6','d7','d8','d9','d10','d11','d12','d13','a0','a1','a2','a3','a4','a5','tx','rx']) {
+            mcuPinRoots.add(rootOf(m.id, pin));
+          }
+        }
+        const serialWired = mcuPinRoots.has(rootOf(comp.id, 'tx')) && mcuPinRoots.has(rootOf(comp.id, 'rx'));
+        const warning = !state.isPowered
+          ? '⚠ No power — wire VCC (5V) + GND'
+          : !serialWired
+            ? '⚠ Cross TX→Arduino RX, RX→Arduino TX'
+            : !speaker
+              ? '⚠ Connect speaker to SPK_1 + SPK_2'
+              : '';
         state.customMetrics = {
           track: st?.track ?? 1,
           folder: st?.folder ?? 1,
           volume: st?.volume ?? 20,
           playing: audible ? 'yes' : 'no',
+          commanded: st?.playing && !st?.paused ? 'yes' : 'no',
           paused: st?.paused ? 'yes' : 'no',
           speakerConnected: speaker ? 'yes' : 'no',
+          serialWired: serialWired ? 'yes' : 'no',
+          powered: state.isPowered ? 'yes' : 'no',
+          warning,
           nonce: st?.nonce ?? 0,
         };
         break;

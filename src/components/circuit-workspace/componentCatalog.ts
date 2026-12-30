@@ -506,8 +506,8 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       }
     },
     pins: [
-      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 14, y: 128, description: 'Flex terminal A' },
-      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 38, y: 128, description: 'Flex terminal B' }
+      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 12.5, y: 128, description: 'Flex terminal A' },
+      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 39.5, y: 128, description: 'Flex terminal B' }
     ]
   },
 
@@ -654,8 +654,8 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       blinkRateMs: 500
     },
     pins: [
-      { id: 'anode', name: 'Anode (+) Long Leg', label: 'A(+)', type: 'digital', x: 30, y: 80, description: 'Positive leg (Connect to Digital Pin via Resistor)' },
-      { id: 'cathode', name: 'Cathode (-) Short Leg', label: 'K(-)', type: 'gnd', x: 50, y: 80, description: 'Negative leg (Connect to GND)' }
+      { id: 'anode', name: 'Anode (+) Long Leg', label: 'A(+)', type: 'digital', x: 26.5, y: 80, description: 'Positive leg (Connect to Digital Pin via Resistor)' },
+      { id: 'cathode', name: 'Cathode (-) Short Leg', label: 'K(-)', type: 'gnd', x: 53.5, y: 69, description: 'Negative short leg (Connect to GND)' }
     ]
   },
 
@@ -723,8 +723,8 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       state: 'OFF'
     },
     pins: [
-      { id: 'pos', name: 'Positive (+)', label: '+', type: 'digital', x: 28, y: 68, description: 'Positive signal' },
-      { id: 'gnd', name: 'Negative (-)', label: '-', type: 'gnd', x: 52, y: 68, description: 'Ground' }
+      { id: 'pos', name: 'Positive (+)', label: '+', type: 'digital', x: 26.5, y: 68, description: 'Positive signal' },
+      { id: 'gnd', name: 'Negative (-)', label: '-', type: 'gnd', x: 53.5, y: 68, description: 'Ground' }
     ]
   },
   {
@@ -822,8 +822,8 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     tags: ['Speaker', 'Audio', '8 ohm'],
     defaultProperties: { },
     pins: [
-      { id: 'pos', name: 'Positive (+)', label: '+', type: 'signal', x: 30, y: 90, description: 'Speaker + terminal' },
-      { id: 'neg', name: 'Negative (-)', label: '-', type: 'signal', x: 60, y: 90, description: 'Speaker - terminal' }
+      { id: 'pos', name: 'Positive (+)', label: '+', type: 'signal', x: 31.5, y: 90, description: 'Speaker + terminal' },
+      { id: 'neg', name: 'Negative (-)', label: '-', type: 'signal', x: 58.5, y: 90, description: 'Speaker - terminal' }
     ]
   },
 
@@ -856,8 +856,8 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       bands: ['Red', 'Red', 'Brown', 'Gold']
     },
     pins: [
-      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 10, y: 22, description: 'Resistor Lead A' },
-      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 90, y: 22, description: 'Resistor Lead B' }
+      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 9.5, y: 22, description: 'Resistor Lead A' },
+      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 90.5, y: 22, description: 'Resistor Lead B' }
     ]
   },
   {
@@ -873,8 +873,8 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       bands: ['Brown', 'Black', 'Orange', 'Gold']
     },
     pins: [
-      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 10, y: 22, description: 'Resistor Lead A' },
-      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 90, y: 22, description: 'Resistor Lead B' }
+      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 9.5, y: 22, description: 'Resistor Lead A' },
+      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 90.5, y: 22, description: 'Resistor Lead B' }
     ]
   },
   {
@@ -890,7 +890,7 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       pullMode: 'Pull-down',
       sensorValue: 0,
       sensorControl: {
-        enabled: true,
+        enabled: false,
         widgetType: 'slider',
         label: 'Push Button Contact Force',
         description: 'Tactile switch input: slider simulates pressing the button (>= 50% gives HIGH / 1).',
@@ -918,10 +918,10 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       }
     },
     pins: [
-      { id: 'pin-1a', name: 'Pin 1A', label: '1A', type: 'signal', x: 15, y: 25, description: 'Contact Terminal 1' },
-      { id: 'pin-1b', name: 'Pin 1B', label: '1B', type: 'signal', x: 65, y: 25, description: 'Contact Terminal 1 (Tied)' },
-      { id: 'pin-2a', name: 'Pin 2A', label: '2A', type: 'signal', x: 15, y: 55, description: 'Contact Terminal 2' },
-      { id: 'pin-2b', name: 'Pin 2B', label: '2B', type: 'signal', x: 65, y: 55, description: 'Contact Terminal 2 (Tied)' }
+      { id: 'pin-1a', name: 'Pin 1A', label: '1A', type: 'signal', x: 17.5, y: 23.5, description: 'Contact Terminal 1' },
+      { id: 'pin-1b', name: 'Pin 1B', label: '1B', type: 'signal', x: 62.5, y: 23.5, description: 'Contact Terminal 1 (Tied)' },
+      { id: 'pin-2a', name: 'Pin 2A', label: '2A', type: 'signal', x: 17.5, y: 56.5, description: 'Contact Terminal 2' },
+      { id: 'pin-2b', name: 'Pin 2B', label: '2B', type: 'signal', x: 62.5, y: 56.5, description: 'Contact Terminal 2 (Tied)' }
     ]
   },
 

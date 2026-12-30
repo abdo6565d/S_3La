@@ -15,9 +15,6 @@ import {
   RightSidebar 
 } from './RightSidebar';
 import { 
-  BottomDrawer 
-} from './BottomDrawer';
-import { 
   PlacedComponent, 
   CircuitWire, 
   ComponentDefinition, 
@@ -234,15 +231,8 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     const saved = localStorage.getItem('steam_circuit_right_sidebar_open');
     return saved !== null ? saved === 'true' : true;
   });
-  // Simulation console (logs / serial / logic analyzer): medium panel on
-  // the far right, collapsible — the canvas keeps the full height.
-  const [isConsoleOpen, setIsConsoleOpen] = useState(() => {
-    const saved = localStorage.getItem('steam_circuit_console_open');
-    return saved !== null ? saved === 'true' : true;
-  });
-  useEffect(() => {
-    localStorage.setItem('steam_circuit_console_open', String(isConsoleOpen));
-  }, [isConsoleOpen]);
+  // Simulation console (logs / serial / logic analyzer) is a tab inside
+  // the right sidebar, hidden until its Console tab is pressed.
   // Canvas Theme: default is 'white' as requested
   const [canvasTheme, setCanvasTheme] = useState<'white' | 'dark'>(() => {
     return (localStorage.getItem('steam_circuit_canvas_theme') as 'white' | 'dark') || 'white';
@@ -1386,22 +1376,16 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
               onTriggerCompile={handleTriggerCompile}
               onOpenLibraries={() => setIsLibrariesModalOpen(true)}
               onCollapse={() => setIsRightSidebarOpen(false)}
+              consolePanel={{
+                logs: simulationState.logs,
+                onClearLogs: () => setSimulationState(prev => ({ ...prev, logs: [] })),
+                simulationState,
+                zoom,
+                onToggleSimulation: handleToggleSimulation,
+              }}
             />
           </div>
         </div>
-
-        {/* 5. Simulation console: medium collapsible panel on the far
-            right (logs / serial monitor / logic analyzer) */}
-        <BottomDrawer
-          isOpen={isConsoleOpen}
-          onToggleOpen={() => setIsConsoleOpen(prev => !prev)}
-          isSimulating={simulationState.isRunning}
-          onToggleSimulation={handleToggleSimulation}
-          logs={simulationState.logs}
-          onClearLogs={() => setSimulationState(prev => ({ ...prev, logs: [] }))}
-          simulationState={simulationState}
-          zoom={zoom}
-        />
       </div>
 
 

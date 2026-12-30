@@ -17,6 +17,7 @@ import { ComponentSvgRenderer } from './ComponentSvgRenderer';
 import { InteractiveSensorControlWidget } from './InteractiveSensorControlWidget';
 import { QuickControlsOverlay } from './QuickControlsOverlay';
 import { transformLocalPoint, componentCssTransform } from '../../lib/componentTransform.ts';
+import { snapOffset } from '../../lib/breadboardSnap.ts';
 import { isBreadboard } from '../../lib/breadboard.ts';
 
 interface InteractiveCanvasProps {
@@ -112,6 +113,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
   // Component dragging state
   const [draggingCompId, setDraggingCompId] = useState<string | null>(null);
+  const pressedButtonRef = React.useRef<string | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Wiring state (drawing wire from pin to pin with interactive multi-segment bends)
@@ -474,6 +476,14 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
     if (draggingCompId) {
       const newX = rawPos.x - dragOffset.x;
       const newY = rawPos.y - dragOffset.y;
+      // Two-leg parts snap their legs into breadboard holes when close,
+      // so they can be inserted directly with no wires (real-board style).
+      const dragging = components.find(c => c.id === draggingCompId);
+      const holeSnap = dragging ? snapOffset({ ...dragging, x: newX, y: newY }, components) : null;
+      if (holeSnap) {
+        onUpdateComponentPosition(draggingCompId, newX + holeSnap.dx, newY + holeSnap.dy);
+        return;
+      }
       const finalX = snapToGrid ? Math.round(newX / gridSize) * gridSize : newX;
       const finalY = snapToGrid ? Math.round(newY / gridSize) * gridSize : newY;
       onUpdateComponentPosition(draggingCompId, Math.max(gridSize / 2, finalX), Math.max(gridSize / 2, finalY));
@@ -607,6 +617,21 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
     }
 
     e.stopPropagation();
+    // Push button: a click IS the press. Hold = pressed, release = released.
+    // No selection, no panel, no drag (right-click still opens its menu).
+    if (comp.defId === 'push-button') {
+      pressedButtonRef.current = comp.id;
+      onUpdateComponentProperty?.(comp.id, 'isPressed', true);
+      onUpdateComponentProperty?.(comp.id, 'sensorValue', 100);
+      const release = () => {
+        if (pressedButtonRef.current === comp.id) pressedButtonRef.current = null;
+        onUpdateComponentProperty?.(comp.id, 'isPressed', false);
+        onUpdateComponentProperty?.(comp.id, 'sensorValue', 0);
+        window.removeEventListener('mouseup', release);
+      };
+      window.addEventListener('mouseup', release);
+      return;
+    }
     onSelectComponent(comp.id);
     onSelectWire(null);
     setContextMenu(null);
@@ -650,6 +675,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   const handleContextMenu = (e: React.MouseEvent, type: 'component' | 'wire', targetId: string) => {
     e.preventDefault();
     e.stopPropagation();
+    if (type === 'component') onSelectComponent(targetId); // properties via right-click / sidebar
     setContextMenu({
       type,
       targetId,
@@ -1467,6 +1493,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   def.defaultProperties?.sensorControl || 
                   def.defaultProperties?.behavior?.sensorControl;
 
+                if (comp.defId === 'push-button') return null; // a button is just pressed, no panel
                 if (!sensorCtrl || !sensorCtrl.enabled) return null;
                 // Show only when selected, so controls never cover the component
                 if (!isSelected) return null;

@@ -771,7 +771,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     }
 
     case 'led-5mm': {
-      // Catalog pins: anode (30,80), cathode (50,80).
+      // Catalog pins: anode (26.5,80) LONG leg, cathode (53.5,69) SHORT leg — 27px = 3 hole columns, 11px = 1 row.
       const colorProp = String(props.color || 'Red');
       const isLitPhysically = elementState ? elementState.isPowered && !isBurnedOut : Boolean(simulationValues.ledLit);
       const isLit = isSimulating && isLitPhysically;
@@ -793,10 +793,12 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
         <svg {...svgProps}>
           {defs}
           {/* leads down to the pin coordinates (anode = long leg, left) */}
-          <path d="M30 52 V80" stroke="#c3cedb" strokeWidth="3" strokeLinecap="round" />
-          <path d="M50 52 V72 H50 V80" stroke="#aebfcf" strokeWidth="3" strokeLinecap="round" fill="none" />
-          {silk(30, 89, '+', 8, 'middle', '#33506b')}
-          {silk(50, 89, '−', 8, 'middle', '#33506b')}
+          <path d="M26.5 52 V80" stroke="#c3cedb" strokeWidth="3" strokeLinecap="round" />
+          <path d="M53.5 52 V69" stroke="#aebfcf" strokeWidth="3" strokeLinecap="round" fill="none" />
+          <circle cx="26.5" cy="80" r="2.6" fill="#e8eff5" stroke="#8fa1b5" />
+          <circle cx="53.5" cy="69" r="2.6" fill="#e8eff5" stroke="#8fa1b5" />
+          {silk(26.5, 89, '+ long', 7, 'middle', '#33506b')}
+          {silk(62, 72, '− short', 7, 'middle', '#33506b')}
           {/* glow, proportional to operating ratio */}
           {isLit && !isBurnedOut && (
             <>
@@ -984,9 +986,11 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
       art = (
         <svg {...svgProps}>
           {defs}
-          <path d="M28 54 V68 M52 54 V68" stroke="#c3cedb" strokeWidth="3" strokeLinecap="round" />
-          {silk(28, 77, '+', 8, 'middle', '#c2410c')}
-          {silk(52, 77, '−', 8, 'middle', '#33506b')}
+          <path d="M26.5 54 V68 M53.5 54 V68" stroke="#c3cedb" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="26.5" cy="68" r="2.4" fill="#e8eff5" stroke="#8fa1b5" />
+          <circle cx="53.5" cy="68" r="2.4" fill="#e8eff5" stroke="#8fa1b5" />
+          {silk(26.5, 77, '+', 8, 'middle', '#c2410c')}
+          {silk(53.5, 77, '−', 8, 'middle', '#33506b')}
           {isBeeping &&
             [0, 1].map((i) => (
               <circle
@@ -1152,7 +1156,9 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             <path d="M30 13 Q26 22 30 31 L70 31 Q74 22 70 13 Z" />
           </clipPath>
           {/* axial leads to the pin coordinates */}
-          <path d="M10 22 H32 M68 22 H90" stroke="#b8c6d4" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M9.5 22 H32 M68 22 H90.5" stroke="#b8c6d4" strokeWidth="2.6" strokeLinecap="round" />
+          <circle cx="9.5" cy="22" r="2.4" fill="#e8eff5" stroke="#8fa1b5" />
+          <circle cx="90.5" cy="22" r="2.4" fill="#e8eff5" stroke="#8fa1b5" />
           {/* tan ceramic body with bulged ends */}
           <path
             d="M30 13 Q26 22 30 31 L70 31 Q74 22 70 13 Z"
@@ -1177,8 +1183,8 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
 
     case 'push-button': {
       // Catalog pins: (15,25) 1A, (65,25) 1B, (15,55) 2A, (65,55) 2B.
-      const pressed = metrics.pressed !== undefined ? Boolean(metrics.pressed) : Boolean(props.isPressed) || Number(props.sensorValue ?? 0) > 0;
-      const legs: Array<[number, number]> = [[15, 25], [65, 25], [15, 55], [65, 55]];
+      const pressed = metrics.pressed !== undefined ? metrics.pressed === 'yes' || metrics.pressed === true : Boolean(props.isPressed) || Number(props.sensorValue ?? 0) >= 50;
+      const legs: Array<[number, number]> = [[17.5, 23.5], [62.5, 23.5], [17.5, 56.5], [62.5, 56.5]];
       art = (
         <svg {...svgProps}>
           {defs}
@@ -1212,10 +1218,10 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           />
           <ellipse cx="36" cy="35" rx="4" ry="2.6" fill="#ffffff" opacity={pressed ? 0.15 : 0.45} transform="rotate(-24 36 35)" />
           {pressed && <circle cx="40" cy="40" r="16" fill="none" stroke={ORANGE} strokeWidth="1.8" className="animate-pulse" />}
-          {silk(15, 17, '1A', 6, 'middle', '#33506b')}
-          {silk(65, 17, '1B', 6, 'middle', '#33506b')}
-          {silk(15, 68, '2A', 6, 'middle', '#33506b')}
-          {silk(65, 68, '2B', 6, 'middle', '#33506b')}
+          {silk(17.5, 16, '1A', 6, 'middle', '#33506b')}
+          {silk(62.5, 16, '1B', 6, 'middle', '#33506b')}
+          {silk(17.5, 68, '2A', 6, 'middle', '#33506b')}
+          {silk(62.5, 68, '2B', 6, 'middle', '#33506b')}
         </svg>
       );
       break;
@@ -1792,12 +1798,12 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           <rect x="28" y="30" width="64" height="30" rx="3" fill="#9ca3af" stroke="#4b5563" strokeWidth="1.4" />
           <rect x="36" y="24" width="48" height="30" rx="3" fill="#1f2937" stroke="#030712" />
           {silk(60, 38, 'microSD', 6)}
-          {silk(60, 48, playing ? `▶ 000${metrics.track ?? 1}.mp3` : '0001.mp3…', 5.6, 'middle', playing ? '#86efac' : '#d1d5db')}
+          {silk(60, 48, playing ? `▶ ${String(metrics.track ?? 1).padStart(4, '0')}.mp3` : '0001.mp3…', 5.6, 'middle', playing ? '#86efac' : '#d1d5db')}
           <circle cx="98" cy="38" r="3.4" fill={playing ? '#22c55e' : '#374151'} className={playing ? 'animate-pulse' : undefined} />
           {pinXs.map(([x, label]) => (
             <g key={label}><line x1={x} y1="90" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 88, label, 5)}</g>
           ))}
-          {silk(60, 109, playing ? `PLAYING · VOL ${metrics.volume ?? 20}` : 'DFPLAYER', 6, 'middle', '#33506b')}
+          {silk(60, 109, playing ? `PLAYING · VOL ${metrics.volume ?? 20}` : metrics.warning ? String(metrics.warning) : 'DFPLAYER ✓ READY', 5.4, 'middle', metrics.warning && !playing ? '#dc2626' : '#33506b')}
         </svg>
       );
       break;
@@ -1808,9 +1814,9 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
       art = (
         <svg {...svgProps}>
           {defs}
-          <path d="M34 72 C32 80 31 85 30 90 M56 72 C58 80 59 85 60 90" fill="none" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
-          {hole(30, 90, 2.2)}{hole(60, 90, 2.2)}
-          {silk(30, 99, '+', 8, 'middle', '#c2410c')}{silk(60, 99, '−', 8, 'middle', '#33506b')}
+          <path d="M34 72 C33 80 32 85 31.5 90 M56 72 C57 80 58 85 58.5 90" fill="none" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
+          {hole(31.5, 90, 2.2)}{hole(58.5, 90, 2.2)}
+          {silk(31.5, 99, '+', 8, 'middle', '#c2410c')}{silk(58.5, 99, '−', 8, 'middle', '#33506b')}
           {sounding && [42, 50].map(r => (
             <circle key={r} cx="45" cy="42" r={r - 8} fill="none" stroke={ORANGE} strokeWidth="2" opacity="0.55" className="animate-ping" />
           ))}

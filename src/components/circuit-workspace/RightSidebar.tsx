@@ -12,6 +12,7 @@ import {
 } from '../../types/circuitWorkspace';
 import { STARTER_CODE_TEMPLATES } from './componentCatalog';
 import { InteractiveSensorControlWidget } from './InteractiveSensorControlWidget';
+import { BottomDrawer } from './BottomDrawer';
 import { BlockCodeEditor } from './BlockCodeEditor';
 import { generateAutoCode } from '../../lib/autoCode';
 import { DEFAULT_DF_SOUNDS, listUploadedSounds, addUploadedSound, deleteUploadedSound, DfSound } from '../../lib/dfSounds';
@@ -34,6 +35,15 @@ interface RightSidebarProps {
   onTriggerCompile: () => void;
   onOpenLibraries?: () => void;
   onCollapse?: () => void;
+  // Simulation console lives as a tab inside this sidebar (hidden until
+  // its tab is pressed — it never eats workspace width on its own).
+  consolePanel?: {
+    logs: any[];
+    onClearLogs: () => void;
+    simulationState: any;
+    zoom: number;
+    onToggleSimulation: () => void;
+  };
 }
 
 
@@ -56,6 +66,7 @@ export const DfPlayerSoundsPanel: React.FC<{
       <div className="space-y-1">
         {all.map(sound => (
           <div key={sound.track} className="flex items-center gap-1.5 text-[11px] font-mono text-slate-200 bg-slate-900 rounded px-2 py-1 border border-slate-800">
+            <span className="font-bold text-sky-300 shrink-0">play({sound.track})</span>
             <span className="truncate flex-1">{sound.name}</span>
             <span className="text-slate-500">{sound.source === 'default' ? 'site' : 'yours'}</span>
             {sound.source === 'uploaded' && (
@@ -75,8 +86,10 @@ export const DfPlayerSoundsPanel: React.FC<{
           }} />
       </label>
       <p className="text-[10px] text-slate-400 leading-relaxed">
-        Example tracks ship with the site (sounds folder in the repo). Your uploads are numbered
-        0003.mp3, 0004.mp3… and stored only in this browser (IndexedDB) — never uploaded to GitHub.
+        Track numbers: 1 and 2 are the site examples. Your first upload becomes
+        track 3 (0003), the next track 4… — so play(3) plays your file. With the
+        button code, press 1 plays track 1, press 2 track 2, press 3 your upload.
+        Uploads (mp3/wav) are stored only in this browser — never sent to GitHub.
         Wire VCC 5V, GND, TX→Arduino RX pin, RX→Arduino TX pin (1kΩ), SPK_1/SPK_2→speaker.
       </p>
     </div>
@@ -165,9 +178,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   isSimulating,
   onTriggerCompile,
   onOpenLibraries,
-  onCollapse
+  onCollapse,
+  consolePanel
 }) => {
-  const [activeTab, setActiveTab] = useState<'properties' | 'code'>('properties');
+  const [activeTab, setActiveTab] = useState<'properties' | 'code' | 'console'>('properties');
   const [codeLanguage, setCodeLanguage] = useState<'cpp' | 'python'>('cpp');
   const [codeMode, setCodeMode] = useState<'text' | 'blocks'>('text');
   const [copied, setCopied] = useState(false);
@@ -297,6 +311,19 @@ while True:
         >
           <Code className="w-3.5 h-3.5" />
           <span>Code Editor</span>
+        </button>
+        <button
+          onClick={() => setActiveTab(activeTab === 'console' ? 'properties' : 'console')}
+          className={cn(
+            "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all",
+            activeTab === 'console'
+              ? "bg-slate-800 text-sky-400 border border-slate-700 shadow-sm"
+              : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
+          )}
+          title="Simulation Console: Logs / Serial Monitor / Logic Analyzer"
+        >
+          <Terminal className="w-3.5 h-3.5" />
+          <span>Console</span>
         </button>
         {onCollapse && (
           <button
@@ -434,7 +461,7 @@ while True:
 
                 {/* Interactive Sensor Input Control Configurator Widget */}
                 {(() => {
-                  const sensorCtrl = selectedComponent.properties?.sensorControl || 
+                  const sensorCtrl = selectedComponent.defId === 'push-button' ? null : selectedComponent.properties?.sensorControl || 
                     selectedComponent.properties?.behavior?.sensorControl || 
                     componentDef?.defaultProperties?.sensorControl || 
                     componentDef?.defaultProperties?.behavior?.sensorControl;
@@ -948,6 +975,21 @@ while True:
             </button>
           </div>
         </div>
+      )}
+
+      {/* TAB 3: SIMULATION CONSOLE (logs / serial / logic analyzer) */}
+      {activeTab === 'console' && consolePanel && (
+        <BottomDrawer
+          embedded
+          isOpen
+          onToggleOpen={() => setActiveTab('properties')}
+          isSimulating={isSimulating}
+          onToggleSimulation={consolePanel.onToggleSimulation}
+          logs={consolePanel.logs}
+          onClearLogs={consolePanel.onClearLogs}
+          simulationState={consolePanel.simulationState}
+          zoom={consolePanel.zoom}
+        />
       )}
     </aside>
   );
