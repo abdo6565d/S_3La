@@ -90,6 +90,8 @@ export interface CircuitSimulationResult {
   mcuPins: Record<string, McuPinState>;
   wireStates: Record<string, WireState>;
   avometerReadout: AvometerMeasurement;
+  /** Per-instance readouts keyed by component id (each DMM independent). */
+  avometerReadouts: Record<string, AvometerMeasurement>;
   serialLogs: { timestamp: string; level: 'info' | 'read' | 'pin' | 'warn' | 'error'; message: string }[];
   warnings: string[];
   isShortCircuit: boolean;
@@ -137,12 +139,16 @@ export interface SimulationEnvironmentInput {
   simulationTick: number;
   /** Virtual milliseconds to advance this call (default 150, the UI interval). */
   stepMs?: number;
-  avometerConfig?: {
-    mode: 'voltmeter' | 'ammeter' | 'ohmmeter';
-    range?: string;
-    redProbe: AvometerProbeConnection;
-    blackProbe: AvometerProbeConnection;
-  };
+  avometerConfig?: AvometerConfig;
+  /** Per-instance configs keyed by component id. */
+  avometerConfigs?: Record<string, AvometerConfig>;
+}
+
+export interface AvometerConfig {
+  mode: 'voltmeter' | 'ammeter' | 'ohmmeter';
+  range?: string;
+  redProbe: AvometerProbeConnection;
+  blackProbe: AvometerProbeConnection;
 }
 
 type Comp = SimulationEnvironmentInput['components'][number];
@@ -322,6 +328,7 @@ interface SolvedCircuit {
   lcdLine1?: string;
   lcdLine2?: string;
   avometerReadout: AvometerMeasurement;
+  avometerReadouts: Record<string, AvometerMeasurement>;
 }
 
 export class CircuitPhysicsEngine {
@@ -741,6 +748,7 @@ export class CircuitPhysicsEngine {
       mcuPins: circuit.mcuPins,
       wireStates: circuit.wireStates,
       avometerReadout: circuit.avometerReadout,
+      avometerReadouts: circuit.avometerReadouts,
       serialLogs: s.logs,
       warnings: circuit.warnings,
       isShortCircuit: circuit.isShortCircuit,
@@ -1159,7 +1167,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           break;
         }
         case 'avometer-dmm': {
-          const mode = env.avometerConfig?.mode || p.mode || 'voltmeter';
+          const mode = avometerConfigFor(env, comp.id)?.mode || p.mode || 'voltmeter';
           // The red lead measures from whichever red jack it is actually
           // wired into. Requiring the lead to move to the 10A jack before
           // current flows left the circuit open (0.0 mA, load dark) for
@@ -2073,12 +2081,16 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
   const noteCurrent = (root: string, amps: number) => {
     netCurrent.set(root, Math.max(netCurrent.get(root) ?? 0, Math.abs(amps)));
   };
+  // Index -> root lookup once: scanning every net per resistor was
+  // O(resistors x nets) and froze the UI on breadboard-sized circuits.
+  const rootByIndex = new Map<number, string>();
+  for (const [root, idx] of netIndexByRoot.entries()) rootByIndex.set(idx, root);
   for (const r of stamps.resistors) {
     const amps = branchCurrent(r.id);
-    for (const [root, idx] of netIndexByRoot.entries()) {
-      if (idx === r.a || idx === r.b) noteCurrent(root, amps);
-    }
-    if (r.a === -1 || r.b === -1) noteCurrent(referenceRoot, amps);
+    const ra = r.a === -1 ? referenceRoot : rootByIndex.get(r.a);
+    const rb = r.b === -1 ? referenceRoot : rootByIndex.get(r.b);
+    if (ra) noteCurrent(ra, amps);
+    if (rb) noteCurrent(rb, amps);
   }
   for (const wire of env.wires) {
     const root = rootOf(wire.fromComponentId, wire.fromPinId);
@@ -2117,7 +2129,14 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
   }
 
   /* ----------------------------- avometer ----------------------------- */
-  const avometerReadout = computeAvometer(env, pinVoltage, branchCurrent, rootOf);
+  const avometerReadouts: Record<string, AvometerMeasurement> = {};
+  for (const comp of env.components) {
+    if (comp.defId !== 'avometer-dmm') continue;
+    avometerReadouts[comp.id] = computeAvometer(env, comp, pinVoltage, branchCurrent, rootOf);
+  }
+  const firstAvo = env.components.find((c) => c.defId === 'avometer-dmm');
+  const avometerReadout = (firstAvo && avometerReadouts[firstAvo.id]) ||
+    computeAvometer(env, undefined, pinVoltage, branchCurrent, rootOf);
 
   return {
     netIndexByNode: new Map(),
@@ -2139,6 +2158,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
     lcdLine1,
     lcdLine2,
     avometerReadout,
+    avometerReadouts,
   };
 }
 
@@ -2204,17 +2224,37 @@ function stampMcuPins(comp: Comp, s: Session, thevenin: StampFns['thevenin'], R:
   }
 }
 
+function avometerConfigFor(env: SimulationEnvironmentInput, compId: string): AvometerConfig | undefined {
+  if (env.avometerConfigs?.[compId]) return env.avometerConfigs[compId];
+  // Legacy single config applies only to the first DMM, never to all of them.
+  const first = env.components.find((c) => c.defId === 'avometer-dmm');
+  return first?.id === compId ? env.avometerConfig : undefined;
+}
+
+function probeFromWires(env: SimulationEnvironmentInput, compId: string, pins: string[]): AvometerProbeConnection {
+  const wire = env.wires.find((w) =>
+    (w.fromComponentId === compId && pins.includes(w.fromPinId)) ||
+    (w.toComponentId === compId && pins.includes(w.toPinId)));
+  if (!wire) return { canvasX: 0, canvasY: 0, isAttached: false };
+  const fromMine = wire.fromComponentId === compId;
+  return {
+    targetCompId: fromMine ? wire.toComponentId : wire.fromComponentId,
+    targetPinId: fromMine ? wire.toPinId : wire.fromPinId,
+    canvasX: 0, canvasY: 0, isAttached: true,
+  };
+}
+
 function computeAvometer(
   env: SimulationEnvironmentInput,
+  avoComp: Comp | undefined,
   pinVoltage: (compId: string, pinId: string) => number,
   branchCurrent: (id: string) => number,
   rootOf: (compId: string, pinId: string) => string,
 ): AvometerMeasurement {
-  const config = env.avometerConfig;
-  const avoComp = env.components.find((c) => c.defId === 'avometer-dmm');
+  const config = avoComp ? avometerConfigFor(env, avoComp.id) : env.avometerConfig;
   const mode = config?.mode || (avoComp?.properties?.mode as AvometerMeasurement['mode']) || 'voltmeter';
-  const red = config?.redProbe;
-  const black = config?.blackProbe;
+  const red = config?.redProbe || (avoComp ? probeFromWires(env, avoComp.id, ['probe-v-omega', 'probe-10a']) : undefined);
+  const black = config?.blackProbe || (avoComp ? probeFromWires(env, avoComp.id, ['probe-com']) : undefined);
   const redConnected = Boolean(red?.isAttached && red.targetCompId && red.targetPinId);
   const blackConnected = Boolean(black?.isAttached && black.targetCompId && black.targetPinId);
   const base: AvometerMeasurement = {

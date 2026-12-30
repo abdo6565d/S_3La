@@ -518,44 +518,27 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     if (!simulationState.isRunning) return;
 
     const interval = setInterval(() => {
-      // Find avometer probes if avometer component is placed
-      const avoComp = placedComponents.find(c => c.defId === 'avometer-dmm');
-      let avometerConfig = undefined;
-
-      if (avoComp) {
-        // Find wires connected to avometer jacks
-        const wireToV = wires.find(w => 
+      // One config per placed avometer, keyed by its own id: each DMM
+      // keeps its own mode and probes, independent of the others.
+      const avometerConfigs: Record<string, any> = {};
+      for (const avoComp of placedComponents.filter(c => c.defId === 'avometer-dmm')) {
+        const wireToV = wires.find(w =>
           (w.fromComponentId === avoComp.id && (w.fromPinId === 'probe-v-omega' || w.fromPinId === 'probe-10a')) ||
           (w.toComponentId === avoComp.id && (w.toPinId === 'probe-v-omega' || w.toPinId === 'probe-10a'))
         );
-        const wireToCom = wires.find(w => 
+        const wireToCom = wires.find(w =>
           (w.fromComponentId === avoComp.id && w.fromPinId === 'probe-com') ||
           (w.toComponentId === avoComp.id && w.toPinId === 'probe-com')
         );
-
         const redTargetCompId = wireToV ? (wireToV.fromComponentId === avoComp.id ? wireToV.toComponentId : wireToV.fromComponentId) : undefined;
         const redTargetPinId = wireToV ? (wireToV.fromComponentId === avoComp.id ? wireToV.toPinId : wireToV.fromPinId) : undefined;
-
         const blackTargetCompId = wireToCom ? (wireToCom.fromComponentId === avoComp.id ? wireToCom.toComponentId : wireToCom.fromComponentId) : undefined;
         const blackTargetPinId = wireToCom ? (wireToCom.fromComponentId === avoComp.id ? wireToCom.toPinId : wireToCom.fromPinId) : undefined;
-
-        avometerConfig = {
+        avometerConfigs[avoComp.id] = {
           mode: (avoComp.properties?.mode as 'voltmeter' | 'ammeter' | 'ohmmeter') || 'voltmeter',
           range: avoComp.properties?.range || 'auto',
-          redProbe: {
-            targetCompId: redTargetCompId,
-            targetPinId: redTargetPinId,
-            canvasX: 0,
-            canvasY: 0,
-            isAttached: Boolean(redTargetCompId)
-          },
-          blackProbe: {
-            targetCompId: blackTargetCompId,
-            targetPinId: blackTargetPinId,
-            canvasX: 0,
-            canvasY: 0,
-            isAttached: Boolean(blackTargetCompId)
-          }
+          redProbe: { targetCompId: redTargetCompId, targetPinId: redTargetPinId, canvasX: 0, canvasY: 0, isAttached: Boolean(redTargetCompId) },
+          blackProbe: { targetCompId: blackTargetCompId, targetPinId: blackTargetPinId, canvasX: 0, canvasY: 0, isAttached: Boolean(blackTargetCompId) }
         };
       }
 
@@ -567,7 +550,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
           sensorKnobs: simulationState.sensorReadings,
           userCode,
           simulationTick: simulationState.tick,
-          avometerConfig
+          avometerConfigs
         });
 
         // Stream serial logs from physics solver if any
@@ -624,6 +607,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
             wireStates: solveResult.wireStates || {},
             simWarnings: solveResult.warnings || [],
             avometerReadout: solveResult.avometerReadout,
+            avometerReadouts: solveResult.avometerReadouts,
             isShortCircuit: Boolean(solveResult.isShortCircuit),
             mcuPins: solveResult.mcuPins || {},
             actuatorStates: {
@@ -1326,7 +1310,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
           }}
           elementStates={simulationState.elementStates}
           wireStates={simulationState.wireStates}
-          avometerReadout={simulationState.avometerReadout}
+          avometerReadouts={simulationState.avometerReadouts}
           onUpdateComponentProperty={handleUpdateComponentProperty}
           canvasTheme={canvasTheme}
           onToggleCanvasTheme={() => setCanvasTheme(prev => prev === 'white' ? 'dark' : 'white')}

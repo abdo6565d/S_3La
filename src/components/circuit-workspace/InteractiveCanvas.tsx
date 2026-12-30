@@ -50,7 +50,7 @@ interface InteractiveCanvasProps {
   simulationValues?: any;
   elementStates?: Record<string, any>;
   wireStates?: Record<string, { voltage: number; currentAmps: number }>;
-  avometerReadout?: any;
+  avometerReadouts?: Record<string, any>;
   onUpdateComponentProperty?: (compId: string, key: string, value: any) => void;
   canvasTheme?: 'white' | 'dark';
   onToggleCanvasTheme?: () => void;
@@ -92,7 +92,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   simulationValues,
   elementStates,
   wireStates,
-  avometerReadout,
+  avometerReadouts,
   onUpdateComponentProperty,
   canvasTheme = 'white',
   onToggleCanvasTheme,
@@ -1066,7 +1066,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 isSimulating={isSimulating}
                 simulationValues={simulationValues}
                 elementState={elementStates?.[comp.id]}
-                avometerReadout={comp.defId === 'avometer-dmm' ? avometerReadout : undefined}
+                avometerReadout={comp.defId === 'avometer-dmm' ? avometerReadouts?.[comp.id] : undefined}
                 onAvometerModeChange={(newMode) => {
                   onUpdateComponentProperty?.(comp.id, 'mode', newMode);
                 }}

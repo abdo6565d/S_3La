@@ -114,6 +114,7 @@ export interface SimulationState {
     burnoutReason?: string;
     operatingRatio: number;
   }>;
+  avometerReadouts?: Record<string, NonNullable<SimulationState['avometerReadout']>>;
   avometerReadout?: {
     mode: 'voltmeter' | 'ammeter' | 'ohmmeter';
     range: string;

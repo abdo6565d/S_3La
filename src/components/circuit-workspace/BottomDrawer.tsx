@@ -139,11 +139,11 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
             <span title="Current Canvas Zoom">
               Zoom: <span className="text-slate-200">{Math.round(zoom * 100)}%</span>
             </span>
-            {simulationState.avometerReadout && (
-              <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 font-bold" title="Active DMM Readout">
-                DMM ({simulationState.avometerReadout.mode}): <span className="font-mono text-white">{simulationState.avometerReadout.displayString}</span>
+            {Object.entries(simulationState.avometerReadouts || {}).map(([id, r]: [string, any], i) => (
+              <span key={id} className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 font-bold" title="DMM Readout">
+                DMM{i + 1} ({r.mode}): <span className="font-mono text-white">{r.displayString}</span>
               </span>
-            )}
+            ))}
           </div>
 
           {/* Quick Actions */}
