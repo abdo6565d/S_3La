@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { 
   Beaker, Settings, LayoutDashboard, HelpCircle, Menu, X, FolderOpen, Zap,
   Download, Upload, Check, FileDown, Sparkles, AlertCircle, QrCode, Share2,
-  GraduationCap, Cpu, Shield
+  GraduationCap, Cpu, Shield, Box
 } from 'lucide-react';
 import CircuitWorkspace from './components/circuit-workspace/CircuitWorkspace';
+import LineFollower3D from './components/LineFollower3D';
 import WiringBridge from './components/WiringBridge';
 import ContextEngine from './components/ContextEngine';
 import ActivityGenerator from './components/ActivityGenerator';
@@ -28,8 +29,20 @@ const Logo = ({ className }: { className?: string }) => (
   </svg>
 );
 
+
+const ModeSwitch = ({ mode, onMode }: { mode: '2d' | '3d'; onMode: (m: '2d' | '3d') => void }) => (
+  <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[9999] flex bg-slate-900/95 border border-slate-700 rounded-full p-1 shadow-2xl" role="tablist" aria-label="2D 3D switch">
+    {(['2d', '3d'] as const).map((m) => (
+      <button key={m} role="tab" aria-selected={mode === m} onClick={() => onMode(m)}
+        className={`px-5 py-1.5 rounded-full text-sm font-black tracking-wide transition-colors ${mode === m ? 'bg-orange-500 text-white' : 'text-slate-300 hover:text-white'}`}>
+        {m.toUpperCase()}
+      </button>
+    ))}
+  </div>
+);
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'circuit-workspace' | 'admin-accounts' | 'wiring' | 'context' | 'activity' | 'saved'>('circuit-workspace');
+  const [activeTab, setActiveTab] = useState<'circuit-workspace' | '3d-lab' | 'admin-accounts' | 'wiring' | 'context' | 'activity' | 'saved'>('circuit-workspace');
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(loadCurrentUser);
   const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -245,7 +258,8 @@ export default function App() {
   };
 
   const tabs = [
-    { id: 'circuit-workspace', label: 'Circuit Workspace', icon: Cpu },
+    { id: 'circuit-workspace', label: 'Circuit Workspace (2D)', icon: Cpu },
+    { id: '3d-lab', label: '3D Lab', icon: Box },
     { id: 'wiring', label: 'Guided Wiring', icon: LayoutDashboard },
     { id: 'saved', label: 'Saved Projects', icon: FolderOpen },
     { id: 'context', label: 'Context Engine', icon: Beaker },
@@ -256,6 +270,7 @@ export default function App() {
   if (activeTab === 'circuit-workspace') {
     return (
       <TimerProvider>
+        <ModeSwitch mode="2d" onMode={(m) => m === '3d' && setActiveTab('3d-lab')} />
         <CircuitWorkspace
           onSaveToPlatformProjects={saveProject}
           onSwitchToGuidedWiring={() => setActiveTab('wiring')}
@@ -271,6 +286,16 @@ export default function App() {
           onClose={() => setIsSignInModalOpen(false)}
           onSuccessfulLogin={(usr) => setCurrentUser(usr)}
         />
+      </TimerProvider>
+    );
+  }
+
+  if (activeTab === '3d-lab') {
+    return (
+      <TimerProvider>
+        <ModeSwitch mode="3d" onMode={(m) => m === '2d' && setActiveTab('circuit-workspace')} />
+        <LineFollower3D />
+        <FloatingTimer />
       </TimerProvider>
     );
   }
