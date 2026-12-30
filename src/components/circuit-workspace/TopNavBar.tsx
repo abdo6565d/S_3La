@@ -121,7 +121,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <img
               src={STEAMIVORA_LOGO_DATA_URI}
               alt="Steamivora"
-              className="h-[56px] w-[113px] min-w-[113px] object-cover shrink-0 block [mask-image:radial-gradient(ellipse_94%_92%_at_center,black_80%,transparent_100%)]"
+              className="h-[56px] w-[113px] min-w-[113px] object-contain shrink-0 block"
               draggable={false}
             />
           </button>

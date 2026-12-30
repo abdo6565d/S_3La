@@ -325,7 +325,7 @@ export default function App() {
         {/* Mobile Header */}
         <header className="md:hidden bg-[#050f2d] border-b border-lab-border p-4 flex items-center justify-between sticky top-0 z-50">
           <div className="flex items-center gap-2">
-            <img src={STEAMIVORA_LOGO_DATA_URI} alt="Steamivora" className="h-12 w-[97px] min-w-[97px] object-cover [mask-image:radial-gradient(ellipse_94%_92%_at_center,black_80%,transparent_100%)]" draggable={false} />
+            <img src={STEAMIVORA_LOGO_DATA_URI} alt="Steamivora" className="h-12 w-[97px] min-w-[97px] object-contain" draggable={false} />
           </div>
           <button type="button" aria-label={isSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={isSidebarOpen} aria-controls="app-sidebar" onClick={() => setIsSidebarOpen(!isSidebarOpen)}>
             {isSidebarOpen ? <X /> : <Menu />}
@@ -339,7 +339,7 @@ export default function App() {
         )}>
           <div className="p-6 flex flex-col h-full">
             <div className="hidden md:flex items-center gap-3 mb-10">
-              <img src={STEAMIVORA_LOGO_DATA_URI} alt="Steamivora" className="w-full max-w-[210px] object-cover [mask-image:radial-gradient(ellipse_96%_94%_at_center,black_82%,transparent_100%)]" draggable={false} />
+              <img src={STEAMIVORA_LOGO_DATA_URI} alt="Steamivora" className="w-full max-w-[210px] object-contain" draggable={false} />
             </div>
 
             <nav aria-label="STEAM Lab sections" className="space-y-1 flex-1">
