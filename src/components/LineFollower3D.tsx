@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Box, Home, Radio, Eraser, Move3d } from 'lucide-react';
+import { Play, Pause, RotateCcw, Box, Home, Radio, Eraser, Move3d, Maximize, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import {
   buildTrack, readSensors, arduinoLogic, stepPose, startPose,
   signedDistanceToTrack, sensorPositions, LINE_HALF_WIDTH, Pose, stepPhysics,
@@ -21,13 +21,22 @@ export default function LineFollower3D() {
   const [power, setPower] = useState(1);
   const [mass, setMass] = useState(1);
   const [tool, setTool] = useState<Tool>('orbit');
+  const [panelOpen, setPanelOpen] = useState(true);
+  const panelOpenRef = useRef(true); panelOpenRef.current = panelOpen;
   const [objects, setObjects] = useState<Placed[]>([
     { id: 1, kind: 'house', attached: false, x: 0, y: 0, color: '#38bdf8' },
     { id: 2, kind: 'block', attached: true, x: -0.05, y: 0, color: '#e879f9' },
   ]);
   const objectsRef = useRef(objects); objectsRef.current = objects;
   const [hud, setHud] = useState({ sensors: [0, 0, 1, 0, 0], left: 0, right: 0, error: 0, off: false, laps: 0, crash: false });
-  const state = useRef({ pose: startPose(track), yaw: -0.6, pitch: 0.9, zoom: 95, drag: null as null | { x: number; y: number }, angleAcc: 0, lastTheta: 0, vel: { v: 0, omega: 0 } });
+  const HOME_CAM = { yaw: -0.6, pitch: 0.92, zoomF: 1, panX: 0, panY: 0 };
+  const state = useRef({
+    pose: startPose(track), angleAcc: 0, vel: { v: 0, omega: 0 },
+    cam: { ...HOME_CAM }, camTarget: { ...HOME_CAM },
+    drag: null as null | { x: number; y: number; mode: 'orbit' | 'pan' },
+    pointers: new Map<number, { x: number; y: number }>(), pinchD: 0,
+  });
+  const resetView = () => { state.current.camTarget = { ...HOME_CAM }; };
   const params = useRef({ basePwm, gain, invert, running, gravity, friction, power, mass });
   params.current = { basePwm, gain, invert, running, gravity, friction, power, mass };
 
@@ -53,19 +62,33 @@ export default function LineFollower3D() {
         hudAt = now;
         setHud({ sensors, left: crash ? 0 : cmd.leftPwm, right: crash ? 0 : cmd.rightPwm, error: cmd.error, off: !cmd.onLine, crash, laps: Math.max(0, Math.floor(Math.abs(s.angleAcc) / (2 * Math.PI))) });
       }
+      // Smooth camera: ease current toward target every frame
+      const k = 1 - Math.pow(0.0015, dt);
+      (Object.keys(s.cam) as (keyof typeof s.cam)[]).forEach((key) => { s.cam[key] += (s.camTarget[key] - s.cam[key]) * k; });
       draw(s.pose, sensors);
     };
     const draw = (pose: Pose, sensors: number[]) => {
       const cv = canvasRef.current; if (!cv) return;
       const ctx = cv.getContext('2d'); if (!ctx) return;
-      const W = cv.width = cv.clientWidth * devicePixelRatio;
-      const H = cv.height = cv.clientHeight * devicePixelRatio;
+      const cw = cv.clientWidth, ch = cv.clientHeight;
+      if (!cw || !ch) return;
+      const W = Math.round(cw * devicePixelRatio), H = Math.round(ch * devicePixelRatio);
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
       const s = state.current;
+      // Fit the whole track to the canvas, then apply user zoom factor
+      const panelW = panelOpenRef.current && cw > 700 ? 344 : 0;
+      const fitZoom = Math.min((cw - panelW) / 7.4, ch / 4.4);
+      const zoom = fitZoom * s.cam.zoomF;
+      (s as any).effZoom = zoom;
       const project = (x: number, y: number, z = 0) => {
-        const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw);
+        const cy = Math.cos(s.cam.yaw), sy = Math.sin(s.cam.yaw);
         const rx = x * cy - y * sy, ry = x * sy + y * cy;
-        const scale = s.zoom * devicePixelRatio;
-        return { x: W / 2 + rx * scale, y: H / 2 + ry * Math.cos(s.pitch) * scale - z * scale, depth: ry };
+        const scale = zoom * devicePixelRatio;
+        return {
+          x: W / 2 + (rx * zoom + s.cam.panX - panelW / 2) * devicePixelRatio,
+          y: H / 2 + (ry * Math.cos(s.cam.pitch) * zoom + s.cam.panY - z * zoom) * devicePixelRatio,
+          depth: ry,
+        };
       };
       const grad = ctx.createLinearGradient(0, 0, 0, H);
       grad.addColorStop(0, '#0b1226'); grad.addColorStop(1, '#111c3a');
@@ -78,7 +101,7 @@ export default function LineFollower3D() {
       }
       // Track: white border then black line
       const strokeTrack = (widthM: number, color: string) => {
-        ctx.strokeStyle = color; ctx.lineWidth = widthM * s.zoom * devicePixelRatio; ctx.lineJoin = 'round';
+        ctx.strokeStyle = color; ctx.lineWidth = widthM * zoom * devicePixelRatio; ctx.lineJoin = 'round';
         ctx.beginPath();
         track.forEach((pt, i) => { const q = project(pt.x, pt.y); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
         ctx.closePath(); ctx.stroke();
@@ -132,8 +155,8 @@ export default function LineFollower3D() {
       // Wheels
       [[0, Wd + 0.015], [0, -Wd - 0.015]].forEach(([f, l]) => {
         const c = corner(f, l, 0.035);
-        ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.arc(c.x, c.y, 0.035 * s.zoom * devicePixelRatio, 0, 7); ctx.fill();
-        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(c.x, c.y, 0.014 * s.zoom * devicePixelRatio, 0, 7); ctx.fill();
+        ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.arc(c.x, c.y, 0.035 * zoom * devicePixelRatio, 0, 7); ctx.fill();
+        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(c.x, c.y, 0.014 * zoom * devicePixelRatio, 0, 7); ctx.fill();
       });
       // IR array bar + sensor lights
       const sp = sensorPositions(pose);
@@ -149,49 +172,114 @@ export default function LineFollower3D() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  const clampCam = () => {
+    const t = state.current.camTarget;
+    t.pitch = Math.max(0.18, Math.min(1.42, t.pitch));
+    t.zoomF = Math.max(0.45, Math.min(3.5, t.zoomF));
+    const maxPan = 420 * t.zoomF;
+    t.panX = Math.max(-maxPan, Math.min(maxPan, t.panX));
+    t.panY = Math.max(-maxPan, Math.min(maxPan, t.panY));
+  };
+
   return (
-    <div className="min-h-screen bg-[#0b1226] text-white flex flex-col">
-      <header className="flex flex-wrap items-center gap-3 px-4 py-3 bg-slate-900 border-b border-slate-800 pt-16 md:pt-3">
-        <Box className="w-5 h-5 text-orange-400" />
-        <div className="font-bold">3D Lab — Line Follower</div>
-        <span className="text-xs text-slate-400">IR array → Arduino logic → L298N → DC motors · drag to orbit, scroll to zoom</span>
-        <div className="ml-auto flex gap-2">
-          <button onClick={() => setRunning(!running)} className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-sm font-bold flex items-center gap-1">
-            {running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}{running ? 'Pause' : 'Run'}
-          </button>
-          <button onClick={reset} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-bold flex items-center gap-1">
-            <RotateCcw className="w-4 h-4" />Reset
-          </button>
-        </div>
-      </header>
-      <div className="flex-1 grid lg:grid-cols-[1fr_320px]">
-        <canvas ref={canvasRef} className="w-full h-[62vh] lg:h-auto touch-none cursor-grab active:cursor-grabbing"
-          onPointerDown={(e) => {
-            if (tool !== 'orbit') {
-              const rect = (e.target as HTMLElement).getBoundingClientRect();
-              const s = state.current;
-              const rx = ((e.clientX - rect.left) - rect.width / 2) / s.zoom;
-              const ry = ((e.clientY - rect.top) - rect.height / 2) / (s.zoom * Math.cos(s.pitch));
-              const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw);
-              const wx = rx * cy + ry * sy, wy = -rx * sy + ry * cy;
-              const id = Date.now();
-              if (tool === 'house') setObjects((o) => [...o, { id, kind: 'house', attached: false, x: wx, y: wy, color: COLORS[o.length % COLORS.length] }]);
-              else {
-                const dx = wx - s.pose.x, dy = wy - s.pose.y;
-                const fx = Math.cos(s.pose.theta), fy = Math.sin(s.pose.theta);
-                const f = Math.max(-0.12, Math.min(0.16, dx * fx + dy * fy));
-                const l = Math.max(-0.09, Math.min(0.09, -dx * fy + dy * fx));
-                setObjects((o) => [...o, { id, kind: tool as 'block' | 'sensor', attached: true, x: f, y: l, color: COLORS[o.length % COLORS.length] }]);
-              }
-              return;
+    <div className="fixed inset-0 bg-[#0b1226] text-white overflow-hidden">
+      {/* Fullscreen 3D scene — fills the whole page, top to bottom */}
+      <canvas ref={canvasRef} data-testid="line-follower-3d-canvas"
+        className="absolute inset-0 block h-full w-full touch-none cursor-grab active:cursor-grabbing"
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          const s = state.current;
+          (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (s.pointers.size === 2) {
+            const [a, b] = [...s.pointers.values()];
+            s.pinchD = Math.hypot(a.x - b.x, a.y - b.y); s.drag = null; return;
+          }
+          if (tool !== 'orbit' && e.button === 0) {
+            const rect = (e.target as HTMLElement).getBoundingClientRect();
+            const zoom = (s as any).effZoom || 95;
+            const panelW = panelOpenRef.current && rect.width > 700 ? 344 : 0;
+            const rx = ((e.clientX - rect.left) - rect.width / 2 - s.cam.panX + panelW / 2) / zoom;
+            const ry = ((e.clientY - rect.top) - rect.height / 2 - s.cam.panY) / (zoom * Math.cos(s.cam.pitch));
+            const cy = Math.cos(s.cam.yaw), sy = Math.sin(s.cam.yaw);
+            const wx = rx * cy + ry * sy, wy = -rx * sy + ry * cy;
+            const id = Date.now();
+            if (tool === 'house') setObjects((o) => [...o, { id, kind: 'house', attached: false, x: wx, y: wy, color: COLORS[o.length % COLORS.length] }]);
+            else {
+              const dx = wx - s.pose.x, dy = wy - s.pose.y;
+              const fx = Math.cos(s.pose.theta), fy = Math.sin(s.pose.theta);
+              const f = Math.max(-0.12, Math.min(0.16, dx * fx + dy * fy));
+              const l = Math.max(-0.09, Math.min(0.09, -dx * fy + dy * fx));
+              setObjects((o) => [...o, { id, kind: tool as 'block' | 'sensor', attached: true, x: f, y: l, color: COLORS[o.length % COLORS.length] }]);
             }
-            state.current.drag = { x: e.clientX, y: e.clientY }; (e.target as HTMLElement).setPointerCapture(e.pointerId);
-          }}
-          onPointerMove={(e) => { const d = state.current.drag; if (!d) return; state.current.yaw += (e.clientX - d.x) * 0.008; state.current.pitch = Math.max(0.25, Math.min(1.35, state.current.pitch + (e.clientY - d.y) * 0.005)); state.current.drag = { x: e.clientX, y: e.clientY }; }}
-          onPointerUp={() => { state.current.drag = null; }}
-          onWheel={(e) => { state.current.zoom = Math.max(45, Math.min(220, state.current.zoom - e.deltaY * 0.08)); }}
-        />
-        <aside className="p-4 space-y-4 bg-slate-900/80 border-l border-slate-800 text-sm">
+            return;
+          }
+          // Left drag = orbit, right/middle drag = pan
+          s.drag = { x: e.clientX, y: e.clientY, mode: e.button === 0 ? 'orbit' : 'pan' };
+        }}
+        onPointerMove={(e) => {
+          const s = state.current;
+          if (s.pointers.has(e.pointerId)) s.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (s.pointers.size === 2) {
+            const [a, b] = [...s.pointers.values()];
+            const d = Math.hypot(a.x - b.x, a.y - b.y);
+            if (s.pinchD > 0) { s.camTarget.zoomF *= d / s.pinchD; clampCam(); }
+            s.pinchD = d; return;
+          }
+          const dr = s.drag; if (!dr) return;
+          const dx = e.clientX - dr.x, dy = e.clientY - dr.y;
+          if (dr.mode === 'orbit') {
+            s.camTarget.yaw += dx * 0.007;
+            s.camTarget.pitch += dy * 0.005;
+          } else {
+            s.camTarget.panX += dx; s.camTarget.panY += dy;
+          }
+          clampCam();
+          s.drag = { x: e.clientX, y: e.clientY, mode: dr.mode };
+        }}
+        onPointerUp={(e) => { state.current.pointers.delete(e.pointerId); state.current.drag = null; state.current.pinchD = 0; }}
+        onPointerCancel={(e) => { state.current.pointers.delete(e.pointerId); state.current.drag = null; state.current.pinchD = 0; }}
+        onWheel={(e) => {
+          const s = state.current;
+          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const mx = e.clientX - rect.left - rect.width / 2, my = e.clientY - rect.top - rect.height / 2;
+          const before = s.camTarget.zoomF;
+          s.camTarget.zoomF *= Math.exp(-e.deltaY * 0.0012);
+          clampCam();
+          const ratio = s.camTarget.zoomF / before;
+          // Zoom toward the cursor: keep the world point under it fixed
+          s.camTarget.panX = mx - (mx - s.camTarget.panX) * ratio;
+          s.camTarget.panY = my - (my - s.camTarget.panY) * ratio;
+          clampCam();
+        }}
+        onDoubleClick={resetView}
+      />
+
+      {/* Title + run controls, floating over the scene */}
+      <header className="absolute left-3 top-16 z-10 flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-2 rounded-2xl border border-slate-700/80 bg-slate-900/85 px-3 py-2 shadow-2xl backdrop-blur-md">
+        <Box className="h-5 w-5 text-orange-400" />
+        <div className="font-bold">3D Lab — Line Follower</div>
+        <span className="hidden text-xs text-slate-400 xl:inline">IR array → Arduino logic → L298N → DC motors · drag = orbit · right-drag = pan · wheel = zoom · double-click = reset view</span>
+        <button onClick={() => setRunning(!running)} className="flex items-center gap-1 rounded-lg bg-orange-500 px-3 py-1.5 text-sm font-bold hover:bg-orange-400">
+          {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}{running ? 'Pause' : 'Run'}
+        </button>
+        <button onClick={reset} className="flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-sm font-bold hover:bg-slate-700">
+          <RotateCcw className="h-4 w-4" />Reset car
+        </button>
+        <button onClick={resetView} className="flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-sm font-bold hover:bg-slate-700">
+          <Maximize className="h-4 w-4" />Reset view
+        </button>
+      </header>
+
+      {/* Panel toggle */}
+      <button onClick={() => setPanelOpen(!panelOpen)} aria-label={panelOpen ? 'Hide controls panel' : 'Show controls panel'}
+        className="absolute right-3 top-16 z-20 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-2 text-xs font-bold shadow-xl backdrop-blur-md hover:bg-slate-800 md:top-3">
+        {panelOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+        {panelOpen ? 'Hide' : 'Controls'}
+      </button>
+
+        {panelOpen && (
+        <aside className="absolute bottom-3 right-3 top-[7.5rem] z-10 w-[min(320px,calc(100vw-24px))] space-y-4 overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 p-4 text-sm shadow-2xl backdrop-blur-md md:top-16">
           <div>
             <div className="text-xs font-bold uppercase text-slate-400 mb-2">3D Builder — pick a tool, click scene</div>
             <div className="grid grid-cols-2 gap-2">
@@ -242,7 +330,7 @@ analogWrite(ENA, base + Kp*error);
 analogWrite(ENB, base - Kp*error);`}</pre>
           <p className="text-xs text-slate-400">Try: raise speed with low Kp — it overshoots curves. Correct Kp keeps all turns on the black line.</p>
         </aside>
-      </div>
+      )}
     </div>
   );
 }
