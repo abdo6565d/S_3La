@@ -658,9 +658,9 @@ while True:
                       ))}
                     </div>
                     <p className="text-[10px] text-slate-400 leading-relaxed">
-                      Two modules talk when channel + pipe address match. These are defaults:
-                      <span className="font-mono text-sky-300"> radio.setChannel()</span> and
-                      <span className="font-mono text-sky-300"> openWritingPipe()</span> in code override them.
+                      Two modules talk only when channel + pipe address match. Changing them here
+                      applies live while simulating: a mismatch breaks the link (SEARCHING, no data)
+                      until both modules match again.
                       Wire CE/CSN to the pins in <span className="font-mono">RF24 radio(CE, CSN)</span>, SCK→D13, MOSI→D11, MISO→D12.
                       The LED on the module shows LINKED / SEARCHING while simulating.
                     </p>

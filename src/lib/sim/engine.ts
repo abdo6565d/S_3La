@@ -262,6 +262,8 @@ interface RadioState {
   channel: number | null; // setChannel() value; null = module property
   writingAddress: string | null; // openWritingPipe(); null = property
   readingAddresses: Map<number, string>; // openReadingPipe(pipe, addr)
+  propChannelSeen: number | null; // last panel channel seen (live-edit detect)
+  propAddressSeen: string | null; // last panel pipe address seen
   rxQueue: RadioPacket[];
   paLevel: number;
   dataRate: number;
@@ -569,7 +571,8 @@ export class CircuitPhysicsEngine {
         radio = {
           cePin, csnPin, moduleId: null, begun: false, listening: false,
           poweredDown: false, channel: null, writingAddress: null,
-          readingAddresses: new Map(), rxQueue: [], paLevel: 1, dataRate: 0,
+          readingAddresses: new Map(), propChannelSeen: null, propAddressSeen: null,
+          rxQueue: [], paLevel: 1, dataRate: 0,
           autoAck: true, txCount: 0, rxCount: 0, lastTxMs: -1, lastRxMs: -1,
           warned: false,
         };
@@ -1592,6 +1595,11 @@ function rfidSelectedCard(p: Record<string, any>): RfidCard | null {
  * nRF24: module properties (channel, pipe address) are the module's
  * configured defaults; radio.setChannel()/openWritingPipe()/
  * openReadingPipe() in code override them, exactly like the real chip.
+ * BUT editing the channel/pipe in the panel while simulating is a live
+ * reconfiguration of the module: it drops the code-set value at once, so
+ * a mismatch really breaks the link (no ACK, no data, SEARCHING) until
+ * both modules match again. Without this the panel looked broken: the
+ * setup() calls had already overridden it forever.
  * Two modules talk when both are powered at 3.3V (5V = overvoltage, no
  * work), wired over SPI + CE/CSN, on the same channel, and the sender's
  * writing-pipe address equals a receiver reading-pipe address.
@@ -1730,14 +1738,41 @@ function nrfWiringProblem(
   void env;
   return null;
 }
-/** Effective channel/address of a radio: code overrides module properties. */
+/**
+ * Live panel edit detection: if the module's channel/pipe property
+ * changed since we last saw it, the user reconfigured the module in the
+ * panel mid-run — drop the code-set value so the panel value rules now.
+ * First sight just records the baseline (code in setup() still wins over
+ * the untouched defaults, like the real chip).
+ */
+function syncRadioPanel(radio: RadioState | undefined, comp: Comp): void {
+  if (!radio) return;
+  const ch = nrfChannelProp(comp.properties || {});
+  if (radio.propChannelSeen === null) radio.propChannelSeen = ch;
+  else if (radio.propChannelSeen !== ch) {
+    radio.propChannelSeen = ch;
+    radio.channel = null;
+  }
+  const addr = nrfAddressProp(comp.properties || {});
+  if (radio.propAddressSeen === null) radio.propAddressSeen = addr;
+  else if (radio.propAddressSeen !== addr) {
+    radio.propAddressSeen = addr;
+    radio.writingAddress = null;
+    radio.readingAddresses.clear();
+  }
+}
+/** Effective channel/address of a radio: code overrides module properties,
+ *  until the panel value is edited live (see syncRadioPanel). */
 function radioChannel(radio: RadioState | undefined, comp: Comp): number {
+  syncRadioPanel(radio, comp);
   return radio?.channel ?? nrfChannelProp(comp.properties || {});
 }
 function radioWritingAddress(radio: RadioState | undefined, comp: Comp): string {
+  syncRadioPanel(radio, comp);
   return radio?.writingAddress ?? nrfAddressProp(comp.properties || {});
 }
 function radioReadingAddresses(radio: RadioState | undefined, comp: Comp): string[] {
+  syncRadioPanel(radio, comp);
   if (radio && radio.readingAddresses.size > 0) return [...radio.readingAddresses.values()];
   return [nrfAddressProp(comp.properties || {})];
 }

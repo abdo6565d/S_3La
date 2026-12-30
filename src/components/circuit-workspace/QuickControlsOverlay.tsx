@@ -232,8 +232,8 @@ export const QuickControlsOverlay: React.FC<Props> = ({ comp, elementState, onUp
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">
           VCC→<b className="text-red-300">3.3V only</b>, GND→GND, CE/CSN→pins in <span className="font-mono text-sky-300">RF24 radio(CE, CSN)</span>,
-          SCK→D13, MOSI→D11, MISO→D12. Channel/address here are defaults — <span className="font-mono">setChannel()</span> /
-          <span className="font-mono"> openWritingPipe()</span> in code override them. Role is for Auto-Code; in code,
+          SCK→D13, MOSI→D11, MISO→D12. Changing channel/address here applies live: a mismatch
+          breaks the link until both modules match again. Role is for Auto-Code; in code,
           <span className="font-mono"> startListening()</span> = receiver.
           {metrics.txCount !== undefined && <> Sent {metrics.txCount} · Received {metrics.rxCount} packets.</>}
         </p>

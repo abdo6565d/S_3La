@@ -216,6 +216,70 @@ console.log('nRF24: different channel = silence');
     JSON.stringify(propRun.logsByMcu['uno-b']));
 }
 
+console.log('nRF24: live panel channel/pipe edit breaks and restores the link');
+{
+  // Template-style sketches: setup() sets channel 76 + pipe "00001" in
+  // code. Editing the module panel mid-run must still take effect.
+  const { components, wires } = nrfPair();
+  const sketches = {
+    'uno-a': nrfTxCode('radio.setChannel(76);'),
+    'uno-b': nrfRxCode('radio.setChannel(76);'),
+  };
+  const rxModule = components.find((c) => c.id === 'nrf-b');
+  resetSimulationSession();
+  let tick = 0;
+  const phase = (steps) => {
+    const logs = { 'uno-a': [], 'uno-b': [] };
+    let result = null;
+    for (let i = 0; i < steps; i++, tick++) {
+      result = CircuitPhysicsEngine.solve({
+        components, wires, sketches, sensorKnobs: knobs, simulationTick: tick, stepMs: 150,
+      });
+      for (const [mcuId, entries] of Object.entries(result.serialLogsByMcu || {})) {
+        logs[mcuId].push(...entries.map((l) => l.message));
+      }
+    }
+    return { result, logs };
+  };
+  const got = (logs) => logs['uno-b'].some((m) => m.startsWith('RX got'));
+
+  const linked = phase(14);
+  check('live-edit scenario starts LINKED with data flowing',
+    got(linked.logs) && linked.result.elementStates['nrf-b'].customMetrics.status === 'linked',
+    JSON.stringify(linked.logs));
+
+  rxModule.properties.channel = 40; // panel slider, mid-run
+  phase(2); // drain anything already queued
+  const chBroken = phase(12);
+  check('panel channel 76->40 mid-run: link breaks, no data, no ACK',
+    !got(chBroken.logs) && chBroken.logs['uno-a'].includes('write no ACK') &&
+    !chBroken.logs['uno-a'].includes('write ACK') &&
+    chBroken.result.elementStates['nrf-a'].customMetrics.status === 'searching' &&
+    chBroken.result.elementStates['nrf-b'].customMetrics.status === 'searching',
+    JSON.stringify(chBroken.logs));
+
+  rxModule.properties.channel = 76; // back to matching
+  const chFixed = phase(14);
+  check('panel channel back to 76: link and data return',
+    got(chFixed.logs) && chFixed.result.elementStates['nrf-b'].customMetrics.status === 'linked',
+    JSON.stringify(chFixed.logs));
+
+  rxModule.properties.pipeAddress = '00002'; // panel pipe address, mid-run
+  phase(2);
+  const pipeBroken = phase(12);
+  check('panel pipe 00001->00002 mid-run: link breaks, no data, no ACK',
+    !got(pipeBroken.logs) && pipeBroken.logs['uno-a'].includes('write no ACK') &&
+    !pipeBroken.logs['uno-a'].includes('write ACK') &&
+    pipeBroken.result.elementStates['nrf-b'].customMetrics.status === 'searching',
+    JSON.stringify(pipeBroken.logs));
+
+  rxModule.properties.pipeAddress = '00001';
+  const pipeFixed = phase(14);
+  check('panel pipe back to 00001: link and data return',
+    got(pipeFixed.logs) && pipeFixed.result.elementStates['nrf-b'].customMetrics.status === 'linked',
+    JSON.stringify(pipeFixed.logs));
+}
+
 console.log('nRF24: VCC on 5V = warning + dead module');
 {
   const { components, wires } = nrfPair({}, {}, '5v');
