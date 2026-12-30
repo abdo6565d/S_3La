@@ -1113,7 +1113,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 10000);
           R(`${comp.id}:trig-in`, comp.id, 'trig', comp.id, 'gnd', 100000);
           // Echo idles LOW (pull-down); pulseIn timing is handled by the host.
-          R(`${comp.id}:echo`, comp.id, 'echo', comp.id, 'gnd', 10000);
+          thevenin(`${comp.id}:echo`, comp.id, 'echo', comp.id, 'gnd', 0, 1);
           break;
         }
         case 'dht11-sensor':
@@ -1126,10 +1126,12 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         case 'pir-sensor': {
           R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 20000);
           const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
+          // Strong push-pull output: HIGH = full 5V, LOW = 0V, even
+          // driving an LED/load (a weak 1k source collapsed to ~2V).
           if (pirOutputHigh(comp.id, p, poweredPrev, stampIteration > 0, s)) {
-            thevenin(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 3.3, 1000);
+            thevenin(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 5, 1);
           } else {
-            R(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 10000);
+            thevenin(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 0, 1);
           }
           break;
         }
@@ -1202,9 +1204,8 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           const level = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 40, 0, 100);
           const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
           if (poweredPrev || stampIteration === 0) {
-            thevenin(`${comp.id}:sig`, comp.id, 'sig', comp.id, 'gnd', 5 * level / 100, 1000);
-            if (level >= 50) thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 5, 1000);
-            else R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
+            thevenin(`${comp.id}:sig`, comp.id, 'sig', comp.id, 'gnd', 5 * level / 100, 100);
+            thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', level >= 50 ? 5 : 0, 1);
           } else {
             R(`${comp.id}:sig`, comp.id, 'sig', comp.id, 'gnd', 10000);
             R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
@@ -1301,10 +1302,9 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           const dist = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 18, 0, 200);
           const range = clamp(Number.isFinite(Number(p.detectRangeCm)) ? Number(p.detectRangeCm) : 30, 1, 200);
           const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
-          if ((poweredPrev || stampIteration === 0) && dist <= range) {
-            R(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 100); // LOW = obstacle
-          } else if (poweredPrev || stampIteration === 0) {
-            thevenin(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 5, 1000); // HIGH = clear
+          if (poweredPrev || stampIteration === 0) {
+            // Push-pull: LOW (0V) = obstacle, HIGH (full 5V) = clear.
+            thevenin(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', dist <= range ? 0 : 5, 1);
           } else {
             R(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 10000);
           }
@@ -1317,9 +1317,8 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
           if (poweredPrev || stampIteration === 0) {
             const intensity = dist <= range ? clamp(1 - dist / range, 0, 1) : 0;
-            thevenin(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 0.2 + intensity * 4.3, 1000);
-            if (dist <= range) R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 100);
-            else thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 5, 1000);
+            thevenin(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', intensity * 5, 100);
+            thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', dist <= range ? 0 : 5, 1);
           } else {
             R(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 10000);
             R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
@@ -1337,9 +1336,8 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           const threshold = clamp(Number.isFinite(Number(p.soundThreshold)) ? Number(p.soundThreshold) : 60, 0, 100);
           const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
           if (poweredPrev || stampIteration === 0) {
-            thevenin(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 5 * level / 100, 1000);
-            if (level >= threshold) thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 5, 1000);
-            else R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
+            thevenin(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 5 * level / 100, 100);
+            thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', level >= threshold ? 5 : 0, 1);
           } else {
             R(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 10000);
             R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
