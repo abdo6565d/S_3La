@@ -248,7 +248,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
             <span className="text-[10px] font-bold text-sky-300 truncate uppercase tracking-wider">
               {label || 'Sensor Digital Out'}
             </span>
-            <button
+            <button aria-label={overlayCollapsed ? 'Expand panel' : 'Collapse panel'}
               type="button"
               title={overlayCollapsed ? 'Expand panel' : 'Collapse panel'}
               onPointerDown={(e) => e.stopPropagation()}
@@ -259,7 +259,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
 
           {/* Mode Switcher: Physical vs Digital ADC */}
           {!hideAdc && (<div className="flex items-center bg-slate-900 rounded-md p-0.5 border border-slate-800 text-[9px] shrink-0 font-mono">
-            <button
+            <button aria-label="Control physical measurement (cm, lux, °C)"
               type="button"
               onClick={() => setSliderMode('physical')}
               className={cn(
@@ -270,7 +270,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
             >
               Phys
             </button>
-            <button
+            <button aria-label="Control direct digital integer (ADC 0-1023) into Arduino"
               type="button"
               onClick={() => setSliderMode('digital')}
               className={cn(
@@ -297,7 +297,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
             </div>
 
             {sliderConfig && (
-              <input
+              <input aria-label={sliderConfig.label}
                 type="range"
                 min={sliderConfig.minValue}
                 max={sliderConfig.maxValue}
@@ -327,7 +327,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
               </span>
             </div>
 
-            <input
+            <input aria-label="Digital MCU number, ADC value"
               type="range"
               min="0"
               max={adcMax}
@@ -485,7 +485,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
               {currentValue ?? sliderConfig.defaultValue} {sliderConfig.unit}
             </span>
           </div>
-          <input
+          <input aria-label={sliderConfig.label}
             type="range"
             min={sliderConfig.minValue}
             max={sliderConfig.maxValue}
@@ -547,7 +547,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
           </span>
         </div>
 
-        <input
+        <input aria-label="Digital MCU number, ADC value"
           type="range"
           min="0"
           max={adcMax}

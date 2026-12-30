@@ -112,7 +112,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+    <div role="dialog" aria-modal="true" aria-label="Saved projects" className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}>
       <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg max-h-[88vh] flex flex-col shadow-2xl"
         onClick={(e) => e.stopPropagation()}>
@@ -146,7 +146,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
               {currentProjectId ? 'Save / Update' : 'Save'}
             </button>
             {currentProjectId && (
-              <button onClick={() => handleSave(true)} disabled={saving}
+              <button aria-label="Save as a new separate project" onClick={() => handleSave(true)} disabled={saving}
                 title="Save as a new separate project"
                 className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-bold">
                 <CopyPlus className="w-3.5 h-3.5" /> Save as copy

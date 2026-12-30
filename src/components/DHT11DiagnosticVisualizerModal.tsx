@@ -89,7 +89,7 @@ export const DHT11DiagnosticVisualizerModal: React.FC<DHT11DiagnosticVisualizerM
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
+    <div role="dialog" aria-modal="true" aria-label="DHT11 diagnostic visualizer" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
       <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-4xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
         
         {/* Header */}
@@ -152,7 +152,7 @@ export const DHT11DiagnosticVisualizerModal: React.FC<DHT11DiagnosticVisualizerM
                   </span>
                   <span className="text-rose-300 font-bold font-mono">{simTemp.toFixed(1)} °C</span>
                 </div>
-                <input
+                <input aria-label="Simulated temperature Celsius"
                   type="range"
                   min="-10"
                   max="60"
@@ -171,7 +171,7 @@ export const DHT11DiagnosticVisualizerModal: React.FC<DHT11DiagnosticVisualizerM
                   </span>
                   <span className="text-sky-300 font-bold font-mono">{simHumidity.toFixed(1)}%</span>
                 </div>
-                <input
+                <input aria-label="Simulated humidity percent"
                   type="range"
                   min="0"
                   max="100"

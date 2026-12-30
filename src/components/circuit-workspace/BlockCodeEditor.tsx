@@ -680,13 +680,13 @@ export const BlockCodeEditor: React.FC<BlockCodeEditorProps> = ({ userCode, onUp
               <div className="flex flex-wrap items-center gap-1 mt-1">{renderParams(block)}</div>
             </div>
             <div className="flex shrink-0 gap-0.5 text-slate-300">
-              <button title="Move up" className="p-0.5 rounded hover:bg-white/10" onClick={() => listAction(listTarget, index, 'up')}><ChevronUp className="w-3.5 h-3.5" /></button>
-              <button title="Move down" className="p-0.5 rounded hover:bg-white/10" onClick={() => listAction(listTarget, index, 'down')}><ChevronDown className="w-3.5 h-3.5" /></button>
+              <button aria-label="Move up" title="Move up" className="p-0.5 rounded hover:bg-white/10" onClick={() => listAction(listTarget, index, 'up')}><ChevronUp className="w-3.5 h-3.5" /></button>
+              <button aria-label="Move down" title="Move down" className="p-0.5 rounded hover:bg-white/10" onClick={() => listAction(listTarget, index, 'down')}><ChevronDown className="w-3.5 h-3.5" /></button>
               {'root' in listTarget && (
-                <button title={listTarget.root === 'setup' ? 'Move to loop' : 'Move to setup'} className="p-0.5 rounded hover:bg-white/10" onClick={() => listAction(listTarget, index, 'swapRoot')}><ArrowLeftRight className="w-3.5 h-3.5" /></button>
+                <button aria-label={listTarget.root === 'setup' ? 'Move to loop' : 'Move to setup'} title={listTarget.root === 'setup' ? 'Move to loop' : 'Move to setup'} className="p-0.5 rounded hover:bg-white/10" onClick={() => listAction(listTarget, index, 'swapRoot')}><ArrowLeftRight className="w-3.5 h-3.5" /></button>
               )}
-              <button title="Duplicate" className="p-0.5 rounded hover:bg-white/10" onClick={() => listAction(listTarget, index, 'duplicate')}><Copy className="w-3.5 h-3.5" /></button>
-              <button title="Delete" className="p-0.5 rounded hover:bg-white/10 hover:text-rose-300" onClick={() => listAction(listTarget, index, 'delete')}><Trash2 className="w-3.5 h-3.5" /></button>
+              <button aria-label="Duplicate" title="Duplicate" className="p-0.5 rounded hover:bg-white/10" onClick={() => listAction(listTarget, index, 'duplicate')}><Copy className="w-3.5 h-3.5" /></button>
+              <button aria-label="Delete" title="Delete" className="p-0.5 rounded hover:bg-white/10 hover:text-rose-300" onClick={() => listAction(listTarget, index, 'delete')}><Trash2 className="w-3.5 h-3.5" /></button>
             </div>
           </div>
 
@@ -811,7 +811,7 @@ export const BlockCodeEditor: React.FC<BlockCodeEditorProps> = ({ userCode, onUp
 };
 
 const TargetHeader: React.FC<{ label: string; active: boolean; onSelect: () => void }> = ({ label, active, onSelect }) => (
-  <button
+  <button aria-label="New palette blocks will be added here"
     onClick={onSelect}
     title="New palette blocks will be added here"
     className={cn(

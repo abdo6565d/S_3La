@@ -39,7 +39,7 @@ export default function ProjectLibrary() {
       <div className="flex flex-col md:flex-row gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-lab-muted w-4 h-4" />
-          <input
+          <input aria-label="Search projects..."
             type="text"
             placeholder="Search projects..."
             value={searchQuery}
@@ -119,7 +119,7 @@ export default function ProjectLibrary() {
       </div>
 
       {isAddingProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-label="Project library" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -127,15 +127,15 @@ export default function ProjectLibrary() {
           >
             <h3 className="text-xl font-bold">Add New Project</h3>
             <div className="space-y-3">
-              <input placeholder="Project Name" className="w-full bg-black/30 border border-lab-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-lab-accent" />
-              <textarea placeholder="Description" className="w-full bg-black/30 border border-lab-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-lab-accent h-24" />
+              <input aria-label="Project Name" placeholder="Project Name" className="w-full bg-black/30 border border-lab-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-lab-accent" />
+              <textarea aria-label="Description" placeholder="Description" className="w-full bg-black/30 border border-lab-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-lab-accent h-24" />
               <div className="grid grid-cols-2 gap-3">
                 <select className="bg-black/30 border border-lab-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-lab-accent">
                   <option>Beginner</option>
                   <option>Intermediate</option>
                   <option>Advanced</option>
                 </select>
-                <input placeholder="Subject" className="w-full bg-black/30 border border-lab-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-lab-accent" />
+                <input aria-label="Subject" placeholder="Subject" className="w-full bg-black/30 border border-lab-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-lab-accent" />
               </div>
             </div>
             <div className="flex justify-end gap-3 pt-4">

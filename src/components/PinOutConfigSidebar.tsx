@@ -307,7 +307,7 @@ export default function PinOutConfigSidebar({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
+              <button aria-label="Reset all pins to standard collision-free defaults"
                 onClick={onResetToDefaults}
                 title="Reset all pins to standard collision-free defaults"
                 className="px-2.5 py-1.5 text-xs text-lab-muted hover:text-white bg-white/5 hover:bg-white/10 rounded-lg border border-white/10 flex items-center gap-1.5 transition-colors"
@@ -387,7 +387,7 @@ export default function PinOutConfigSidebar({
                     const isSelected = selectedPinFilter === cleanId;
 
                     return (
-                      <button
+                      <button aria-label={`${pin.label}: ${pin.notes} ${isOccupied ? `(Connected to: ${users.map(u => u.label).join(', ')})` : '(Available)'}`}
                         key={pin.id}
                         onClick={() => setSelectedPinFilter(isSelected ? null : cleanId)}
                         onMouseEnter={() => setHoveredPinId(cleanId)}
@@ -461,7 +461,7 @@ export default function PinOutConfigSidebar({
                       const isSelected = selectedPinFilter === pin.id;
 
                       return (
-                        <button
+                        <button aria-label={`${pin.label}: ${pin.notes} ${isOccupied ? `(Connected to: ${users.map(u => u.label).join(', ')})` : '(Available)'}`}
                           key={pin.id}
                           onClick={() => setSelectedPinFilter(isSelected ? null : pin.id)}
                           className={`p-1 rounded border text-center transition-all flex flex-col items-center justify-center min-h-[36px] ${

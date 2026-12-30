@@ -707,6 +707,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   return (
     <div
       ref={containerRef}
+      role="region"
+      aria-label={`Circuit canvas, ${components.length} components, ${wires.length} wires. Tab to a component to select it, arrow keys move it, R rotates, Delete removes it. Tab to a pin and press Enter to start or finish a wire.`}
       onMouseDown={handleCanvasMouseDown}
       onMouseMove={handleCanvasMouseMove}
       onMouseUp={handleCanvasMouseUp}
@@ -774,7 +776,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       )}>
         {/* Canvas Theme Selector: White Workbench vs Dark Blueprint */}
         {onToggleCanvasTheme && (
-          <button
+          <button aria-label="Toggle Canvas Theme: White Lab Canvas (Default) / Dark Blueprint [Press T]" aria-pressed={!isWhite}
             onClick={onToggleCanvasTheme}
             className={cn(
               "flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border",
@@ -801,8 +803,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         <div className={cn("w-px h-4", isWhite ? "bg-slate-200" : "bg-slate-800")} />
 
         {/* Snap Toggle Button */}
-        <button
-          onClick={onToggleSnap}
+        <button aria-label={`Toggle Grid Snapping (${snapToGrid ? 'Active' : 'Disabled'})`}
+          onClick={onToggleSnap} aria-pressed={snapToGrid}
           className={cn(
             "flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
             snapToGrid 
@@ -822,9 +824,9 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
             isWhite ? "bg-slate-100/90 border-slate-200" : "bg-slate-950/80 border-slate-800"
           )}>
             {[10, 20, 40].map(size => (
-              <button
+              <button aria-label={`Snap resolution: ${size}px`}
                 key={size}
-                onClick={() => onChangeGridSize(size)}
+                onClick={() => onChangeGridSize(size)} aria-pressed={gridSize === size}
                 className={cn(
                   "px-2 py-0.5 rounded font-mono font-medium transition-colors",
                   gridSize === size 
@@ -847,8 +849,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
             "flex items-center rounded-lg p-0.5 border text-[11px]",
             isWhite ? "bg-slate-100/90 border-slate-200" : "bg-slate-950/80 border-slate-800"
           )}>
-            <button
-              onClick={() => onChangeRoutingMode('orthogonal')}
+            <button aria-label="Orthogonal 90° Manhattan wire routing (PCB / Breadboard style)"
+              onClick={() => onChangeRoutingMode('orthogonal')} aria-pressed={wireRoutingMode === 'orthogonal'}
               className={cn(
                 "flex items-center gap-1 px-2 py-0.5 rounded font-medium transition-colors",
                 wireRoutingMode === 'orthogonal' 
@@ -860,8 +862,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
               <CornerDownRight className="w-3 h-3" />
               <span>90° Grid</span>
             </button>
-            <button
-              onClick={() => onChangeRoutingMode('curved')}
+            <button aria-label="Curved jumper wire with natural gravity sag"
+              onClick={() => onChangeRoutingMode('curved')} aria-pressed={wireRoutingMode === 'curved'}
               className={cn(
                 "flex items-center gap-1 px-2 py-0.5 rounded font-medium transition-colors",
                 wireRoutingMode === 'curved' 
@@ -878,7 +880,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
         {/* Align All Components to Grid */}
         {onSnapAllToGrid && (
-          <button
+          <button aria-label="Snap all existing components on canvas to the nearest grid coordinate"
             onClick={onSnapAllToGrid}
             className={cn(
               "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-colors",
@@ -903,8 +905,9 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
           {WIRE_COLOR_PRESETS.map((c) => {
             const active = selectedWire ? selectedWire.color === c.hex : nextWireColor === c.hex;
             return (
-              <button
+              <button aria-label={`${c.name} — ${c.label}${selectedWire ? ' (selected wire)' : ' (next wire)'}`}
                 key={c.name}
+                aria-pressed={active}
                 onClick={() => {
                   if (selectedWire) onUpdateWireColor(selectedWire.id, c.hex);
                   else setNextWireColor(nextWireColor === c.hex ? null : c.hex);
@@ -925,7 +928,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
         {/* Quick Sidebar Toggles inside Canvas HUD */}
         {onToggleLeftSidebar && (
-          <button
+          <button aria-label={isLeftSidebarOpen ? "Hide Component Library (Left Bar) [Press []" : "Show Component Library (Left Bar) [Press []"}
             onClick={onToggleLeftSidebar}
             className={cn(
               "p-1.5 rounded-lg text-xs font-semibold transition-all border",
@@ -940,7 +943,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         )}
 
         {onToggleRightSidebar && (
-          <button
+          <button aria-label={isRightSidebarOpen ? "Hide Inspector & Code (Right Bar) [Press ]]" : "Show Inspector & Code (Right Bar) [Press ]]" }
             onClick={onToggleRightSidebar}
             className={cn(
               "p-1.5 rounded-lg text-xs font-semibold transition-all border",
@@ -956,7 +959,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
         {/* Maximize Canvas / Zen Mode Button */}
         {onToggleMaximizeCanvas && (
-          <button
+          <button aria-label={!isLeftSidebarOpen && !isRightSidebarOpen ? "Restore Sidebars [Press \\]" : "Maximize Canvas / Zen Mode (Hide Both Bars) [Press \\]"}
             onClick={onToggleMaximizeCanvas}
             className={cn(
               "p-1.5 rounded-lg text-xs font-semibold transition-all border",
@@ -1043,6 +1046,22 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
           return (
             <div
               key={comp.id}
+              tabIndex={0}
+              role="group"
+              aria-label={`${comp.name} component${isSelected ? ', selected' : ''}. Arrow keys move, R rotates, H and V mirror, Delete removes.${comp.defId === 'push-button' ? ' Hold Space to press.' : ''}`}
+              onFocus={() => { onSelectComponent(comp.id); onSelectWire(null); }}
+              onKeyDown={(e) => {
+                if (comp.defId === 'push-button' && (e.key === ' ' || e.key === 'Enter')) {
+                  e.preventDefault(); e.stopPropagation();
+                  if (!e.repeat) { onUpdateComponentProperty?.(comp.id, 'isPressed', true); onUpdateComponentProperty?.(comp.id, 'sensorValue', 100); }
+                } else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); onSelectComponent(comp.id); }
+              }}
+              onKeyUp={(e) => {
+                if (comp.defId === 'push-button' && (e.key === ' ' || e.key === 'Enter')) {
+                  e.preventDefault(); e.stopPropagation();
+                  onUpdateComponentProperty?.(comp.id, 'isPressed', false); onUpdateComponentProperty?.(comp.id, 'sensorValue', 0);
+                }
+              }}
               onMouseDown={(e) => handleComponentMouseDown(e, comp)}
               onContextMenu={(e) => handleContextMenu(e, 'component', comp.id)}
               className={cn(
@@ -1079,7 +1098,20 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   turn the wiper (click still selects the component). */}
               {comp.defId === 'potentiometer' && (
                 <div
+                  tabIndex={0}
                   role="slider" aria-label="Potentiometer knob on canvas"
+                  aria-valuemin={0} aria-valuemax={1023}
+                  aria-valuenow={Number(comp.properties?.sensorValue ?? comp.properties?.currentValue ?? 512)}
+                  onKeyDown={(e) => {
+                    const cur = Number(comp.properties?.sensorValue ?? comp.properties?.currentValue ?? 512);
+                    const step = e.shiftKey ? 50 : 10;
+                    let next: number | null = null;
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = Math.min(1023, cur + step);
+                    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = Math.max(0, cur - step);
+                    else if (e.key === 'Home') next = 0;
+                    else if (e.key === 'End') next = 1023;
+                    if (next !== null) { e.preventDefault(); e.stopPropagation(); onSelectComponent(comp.id); onUpdateComponentProperty?.(comp.id, 'sensorValue', next); onUpdateComponentProperty?.(comp.id, 'currentValue', next); }
+                  }}
                   title="Drag in a circle to turn the knob"
                   className="absolute rounded-full cursor-grab active:cursor-grabbing touch-none z-30"
                   style={{ left: 45 - 24, top: 42 - 24, width: 48, height: 48 }}
@@ -1418,13 +1450,22 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                         isHovered || isOrigin ? "border-sky-500 bg-sky-400/30 scale-125" : "hover:border-sky-400"
                       )}
                       style={{ left: comp.x + transformLocalPoint(pin.x, pin.y, def.width, def.height, comp).x, top: comp.y + transformLocalPoint(pin.x, pin.y, def.width, def.height, comp).y }}
-                      title={`${pin.name} — click to wire`}
+                      title={`${pin.name} — click to wire`} aria-label={`${comp.name} hole ${pin.name}`} role="button"
                     />
                   );
                 }
                 return (
                   <div
                     key={`${comp.id}:${pin.id}`}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${comp.name} pin ${pin.label || pin.name}, ${pin.type}. Press Enter to ${activeWiringOrigin ? 'connect wire here' : 'start a wire'}.`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault(); e.stopPropagation();
+                        handlePinMouseDown({ stopPropagation: () => {} } as React.MouseEvent, comp.id, pin);
+                      }
+                    }}
                     onMouseDown={(e) => handlePinMouseDown(e, comp.id, pin)}
                     onMouseUp={(e) => handlePinMouseUp(e, comp.id, pin)}
                     onMouseEnter={() => setHoveredPin({ compId: comp.id, pinId: pin.id })}
@@ -1478,7 +1519,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   <span className={cn("text-[9px] font-mono", isWhite ? "text-slate-400" : "text-slate-500")}>
                     ({Math.round(comp.x)}, {Math.round(comp.y)})
                   </span>
-                  <button
+                  <button aria-label="Rotate 90 degrees (Press R)"
                     onClick={() => onRotateComponent(comp.id)}
                     className={cn(
                       "p-1 rounded transition-colors",
@@ -1488,7 +1529,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   >
                     <RotateCw className="w-3 h-3" />
                   </button>
-                  <button
+                  <button aria-label="Mirror horizontally (Press H)"
                     onClick={() => onMirrorComponent?.(comp.id, 'x')}
                     className={cn(
                       "p-1 rounded transition-colors",
@@ -1498,7 +1539,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   >
                     <FlipHorizontal2 className="w-3 h-3" />
                   </button>
-                  <button
+                  <button aria-label="Mirror vertically (Press V)"
                     onClick={() => onMirrorComponent?.(comp.id, 'y')}
                     className={cn(
                       "p-1 rounded transition-colors",
@@ -1508,7 +1549,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   >
                     <FlipVertical2 className="w-3 h-3" />
                   </button>
-                  <button
+                  <button aria-label="Delete Component (Press Del or Backspace)"
                     onClick={() => onDeleteComponent(comp.id)}
                     className="p-1 hover:bg-rose-500/20 rounded text-rose-400"
                     title="Delete Component (Press Del or Backspace)"
@@ -1590,8 +1631,9 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
           {/* Color Palettes */}
           {WIRE_COLOR_PRESETS.map((colorOption, idx) => (
-            <button
+            <button aria-label={`${colorOption.label} - ${colorOption.recommendedFor} (Press ${idx + 1})`}
               key={colorOption.name}
+              aria-pressed={selectedWire.color === colorOption.hex}
               onClick={() => onUpdateWireColor(selectedWire.id, colorOption.hex)}
               className={cn(
                 "w-5 h-5 rounded-full border border-slate-700 hover:scale-125 transition-transform flex items-center justify-center shadow-sm",
@@ -1607,7 +1649,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
           {/* Routing Style Switcher for this specific wire */}
           {onUpdateWireRouting && (
             <div className="flex items-center bg-slate-950 rounded-lg p-0.5 border border-slate-800 text-[10px]">
-              <button
+              <button aria-label="90° Orthogonal Manhattan Grid Route (Press M to toggle)"
                 onClick={() => onUpdateWireRouting(selectedWire.id, 'orthogonal')}
                 className={cn(
                   "px-1.5 py-0.5 rounded font-medium",
@@ -1619,7 +1661,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
               >
                 90°
               </button>
-              <button
+              <button aria-label="Curved Flexible Jumper (Press M to toggle)"
                 onClick={() => onUpdateWireRouting(selectedWire.id, 'curved')}
                 className={cn(
                   "px-1.5 py-0.5 rounded font-medium",
@@ -1636,7 +1678,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
           {/* Wire Bending Actions */}
           {onUpdateWireWaypoints && (
-            <button
+            <button aria-label="Add a bend point in the middle of this wire (or double-click wire / drag '+' handle)"
               onClick={() => {
                 const start = getPinAbsoluteCoords(selectedWire.fromComponentId, selectedWire.fromPinId);
                 const end = getPinAbsoluteCoords(selectedWire.toComponentId, selectedWire.toPinId);
@@ -1656,7 +1698,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
           )}
 
           {selectedWire.waypoints && selectedWire.waypoints.length > 0 && onUpdateWireWaypoints && (
-            <button
+            <button aria-label="Straighten wire and remove all custom bend points"
               onClick={() => onUpdateWireWaypoints(selectedWire.id, [])}
               className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-800 hover:bg-slate-700 text-amber-400 hover:text-amber-300 border border-slate-700 transition-colors"
               title="Straighten wire and remove all custom bend points"
@@ -1665,7 +1707,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
             </button>
           )}
 
-          <button
+          <button aria-label="Delete Wire (Press Del or Backspace)"
             onClick={() => {
               onDeleteWire(selectedWire.id);
               onSelectWire(null);
@@ -1787,7 +1829,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                     <div className="px-3 py-1 text-[10px] font-bold text-slate-500 uppercase">Change Color</div>
                     <div className="grid grid-cols-4 gap-1 px-2 py-1">
                       {WIRE_COLOR_PRESETS.slice(0, 4).map(c => (
-                        <button
+                        <button aria-label={c.label}
                           key={c.name}
                           onClick={() => {
                             onUpdateWireColor(contextMenu.targetId, c.hex);

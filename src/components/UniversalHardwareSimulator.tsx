@@ -859,7 +859,7 @@ export default function UniversalHardwareSimulator({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* Simulation Mode Toggle */}
           <div className="flex items-center bg-black/60 border border-white/10 rounded-xl p-1 text-xs">
-            <button
+            <button aria-label="Full flexibility: Pick and simulate ANY components from the catalog on your bench"
               type="button"
               onClick={() => setSimulationMode('flexible')}
               className={cn(
@@ -872,7 +872,7 @@ export default function UniversalHardwareSimulator({
             >
               <span>🌐 Flexible (All Chosen)</span>
             </button>
-            <button
+            <button aria-label="Filter bench to only components declared in your Arduino C++ sketch"
               type="button"
               onClick={() => setSimulationMode('code-only')}
               className={cn(
@@ -888,7 +888,7 @@ export default function UniversalHardwareSimulator({
           </div>
 
           {/* Toggle Toolbox Button */}
-          <button
+          <button aria-label="Open or collapse component toolbox tray"
             type="button"
             onClick={() => setIsToolboxOpen(!isToolboxOpen)}
             className={cn(
@@ -904,7 +904,7 @@ export default function UniversalHardwareSimulator({
           </button>
 
           {(activeComponentIds.has('buzzer') || activeComponentIds.has('speaker')) && (
-            <button
+            <button aria-label={soundEnabled ? "Audio sound enabled" : "Muted"}
               type="button"
               onClick={() => setSoundEnabled(!soundEnabled)}
               className={cn(
@@ -920,7 +920,7 @@ export default function UniversalHardwareSimulator({
           )}
 
           {/* Customize Pins Modal Button */}
-          <button
+          <button aria-label="Customize hardware pins for any component"
             type="button"
             onClick={() => setIsPinCustomizerOpen(true)}
             className="px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition-all shadow-sm"
@@ -938,7 +938,7 @@ export default function UniversalHardwareSimulator({
               {lastBurnedTime ? `Burned ${lastBurnedTime}` : isCodePresent ? 'Studio Code Active' : 'Sandbox Ready'}
             </span>
             {onReburnCode && (
-              <button
+              <button aria-label="Re-Burn latest sketch code into simulation microcontroller"
                 type="button"
                 onClick={onReburnCode}
                 className="ml-1 px-2 py-0.5 rounded bg-orange-500/30 hover:bg-orange-500/50 text-orange-200 text-[10px] font-sans font-bold transition-colors"
@@ -950,7 +950,7 @@ export default function UniversalHardwareSimulator({
           </div>
 
           {/* Auto-Sweep Cycle */}
-          <button
+          <button aria-label="Automatically sweep active sensor conditions to test triggers"
             type="button"
             onClick={() => setIsAutoSweep(!isAutoSweep)}
             className={cn(
@@ -966,7 +966,7 @@ export default function UniversalHardwareSimulator({
           </button>
 
           {/* Reset Sensor Inputs */}
-          <button
+          <button aria-label="Reset Sensors and Overrides to Baseline"
             type="button"
             onClick={() => {
               setIsAutoSweep(false);
@@ -1042,7 +1042,7 @@ export default function UniversalHardwareSimulator({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
+                      <button aria-label="Auto-load components specified in project or C++ code"
                         type="button"
                         onClick={handleAutoLoadProjectComponents}
                         className="text-[11px] px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-300 hover:bg-blue-600 hover:text-white font-semibold transition-all flex items-center gap-1"
@@ -1052,7 +1052,7 @@ export default function UniversalHardwareSimulator({
                         <span>Load Sketch Hardware</span>
                       </button>
 
-                      <button
+                      <button aria-label="Add all 29 components to the workbench"
                         type="button"
                         onClick={handleSelectAllComponents}
                         className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600 hover:text-white font-semibold transition-all flex items-center gap-1"
@@ -1062,7 +1062,7 @@ export default function UniversalHardwareSimulator({
                         <span>Select All Hardware</span>
                       </button>
 
-                      <button
+                      <button aria-label="Clear workbench to start picking from blank slate"
                         type="button"
                         onClick={handleClearWorkbench}
                         className="text-[11px] px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:text-red-400 hover:border-red-500/30 transition-all flex items-center gap-1"
@@ -1129,7 +1129,7 @@ export default function UniversalHardwareSimulator({
                     {/* Search Input */}
                     <div className="relative min-w-[200px]">
                       <Search className="w-3.5 h-3.5 text-lab-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
+                      <input aria-label="Search components..."
                         type="text"
                         placeholder="Search components..."
                         value={toolboxSearch}
@@ -1382,7 +1382,7 @@ export default function UniversalHardwareSimulator({
                               <span className="text-base font-bold text-white">{tempC.toFixed(1)}°C</span>
                               <span className="text-xs text-lab-muted ml-1.5">{((tempC * 9/5) + 32).toFixed(1)}°F</span>
                             </div>
-                            <button
+                            <button aria-label="Remove DS18B20 from workbench"
                               type="button"
                               onClick={() => handleRemoveFromWorkbench('ds18b20')}
                               className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -1393,7 +1393,7 @@ export default function UniversalHardwareSimulator({
                           </div>
                         </div>
 
-                        <input
+                        <input aria-label="Temperature Celsius"
                           type="range"
                           min="10"
                           max="60"
@@ -1455,7 +1455,7 @@ export default function UniversalHardwareSimulator({
                             <span className="font-mono text-xs text-cyan-300">
                               {tempC.toFixed(1)}°C | {humidity}% RH
                             </span>
-                            <button
+                            <button aria-label="Remove DHT11 from workbench"
                               type="button"
                               onClick={() => handleRemoveFromWorkbench('dht11')}
                               className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -1471,7 +1471,7 @@ export default function UniversalHardwareSimulator({
                             <span>Temperature</span>
                             <span>{tempC.toFixed(1)}°C</span>
                           </div>
-                          <input
+                          <input aria-label="Temperature Celsius"
                             type="range"
                             min="0"
                             max="50"
@@ -1486,7 +1486,7 @@ export default function UniversalHardwareSimulator({
                             <span>Relative Humidity</span>
                             <span>{humidity}%</span>
                           </div>
-                          <input
+                          <input aria-label="Humidity percent"
                             type="range"
                             min="20"
                             max="90"
@@ -1522,7 +1522,7 @@ export default function UniversalHardwareSimulator({
                             <div className="font-mono text-base font-bold text-cyan-300">
                               {distanceCm} cm
                             </div>
-                            <button
+                            <button aria-label="Remove Ultrasonic from workbench"
                               type="button"
                               onClick={() => handleRemoveFromWorkbench('ultrasonic')}
                               className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -1533,7 +1533,7 @@ export default function UniversalHardwareSimulator({
                           </div>
                         </div>
 
-                        <input
+                        <input aria-label="Distance centimetres"
                           type="range"
                           min="2"
                           max="120"
@@ -1571,7 +1571,7 @@ export default function UniversalHardwareSimulator({
                             <div className="font-mono text-base font-bold text-amber-300">
                               {lightLevel} ADC
                             </div>
-                            <button
+                            <button aria-label="Remove LDR from workbench"
                               type="button"
                               onClick={() => handleRemoveFromWorkbench('ldr')}
                               className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -1582,7 +1582,7 @@ export default function UniversalHardwareSimulator({
                           </div>
                         </div>
 
-                        <input
+                        <input aria-label="Light level"
                           type="range"
                           min="0"
                           max="1023"
@@ -1617,7 +1617,7 @@ export default function UniversalHardwareSimulator({
                           </div>
                           <div className="flex items-center gap-2">
                             <span className="text-[10px] font-mono text-lab-muted">Active LOW</span>
-                            <button
+                            <button aria-label="Remove button from workbench"
                               type="button"
                               onClick={() => handleRemoveFromWorkbench('push-button')}
                               className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -1645,7 +1645,7 @@ export default function UniversalHardwareSimulator({
                             {isButtonPressed || isButtonLatched ? 'PRESSED (LOW)' : 'PRESS & HOLD'}
                           </button>
 
-                          <button
+                          <button aria-label="Toggle Latching"
                             type="button"
                             onClick={() => setIsButtonLatched(!isButtonLatched)}
                             className="px-3 py-3 rounded-xl text-xs bg-white/5 border border-white/10 text-lab-muted hover:text-white"
@@ -1675,7 +1675,7 @@ export default function UniversalHardwareSimulator({
                             <span className="text-[10px] font-mono text-purple-400">
                               {isMotionDetected ? `ACTIVE (${motionTimer}s)` : 'STANDBY'}
                             </span>
-                            <button
+                            <button aria-label="Remove PIR sensor"
                               type="button"
                               onClick={() => handleRemoveFromWorkbench('pir-sensor')}
                               className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -1726,7 +1726,7 @@ export default function UniversalHardwareSimulator({
                             )}>
                               {soilMoisture}% ({soilMoisture < 35 ? 'DRY' : 'WET'})
                             </span>
-                            <button
+                            <button aria-label="Remove soil moisture sensor"
                               type="button"
                               onClick={() => handleRemoveFromWorkbench('soil-moisture')}
                               className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -1737,7 +1737,7 @@ export default function UniversalHardwareSimulator({
                           </div>
                         </div>
 
-                        <input
+                        <input aria-label="Soil moisture percent"
                           type="range"
                           min="0"
                           max="100"
@@ -1776,7 +1776,7 @@ export default function UniversalHardwareSimulator({
                             )}>
                               {gasPpm} PPM
                             </span>
-                            <button
+                            <button aria-label="Remove gas sensor"
                               type="button"
                               onClick={() => handleRemoveFromWorkbench('gas-sensor')}
                               className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -1787,7 +1787,7 @@ export default function UniversalHardwareSimulator({
                           </div>
                         </div>
 
-                        <input
+                        <input aria-label="Gas concentration ppm"
                           type="range"
                           min="50"
                           max="800"
@@ -1830,7 +1830,7 @@ export default function UniversalHardwareSimulator({
                             </button>
                           </div>
                         </div>
-                        <input
+                        <input aria-label="Water level percent"
                           type="range"
                           min="0"
                           max="100"
@@ -1867,7 +1867,7 @@ export default function UniversalHardwareSimulator({
                             </button>
                           </div>
                         </div>
-                        <input
+                        <input aria-label="Potentiometer value"
                           type="range"
                           min="0"
                           max="1023"
@@ -1919,7 +1919,7 @@ export default function UniversalHardwareSimulator({
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <span className="text-[10px] text-slate-400 font-mono">X Axis ({customPins['joystick-x'] || 'A1'}): {joyX}</span>
-                            <input
+                            <input aria-label="Joystick X"
                               type="range"
                               min="0"
                               max="1023"
@@ -1930,7 +1930,7 @@ export default function UniversalHardwareSimulator({
                           </div>
                           <div>
                             <span className="text-[10px] text-slate-400 font-mono">Y Axis ({customPins['joystick-y'] || 'A2'}): {joyY}</span>
-                            <input
+                            <input aria-label="Joystick Y"
                               type="range"
                               min="0"
                               max="1023"
@@ -2025,7 +2025,7 @@ export default function UniversalHardwareSimulator({
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <span className="text-[10px] text-slate-400 font-mono">Pitch: {accelPitch}°</span>
-                            <input
+                            <input aria-label="Accelerometer pitch degrees"
                               type="range"
                               min="-90"
                               max="90"
@@ -2036,7 +2036,7 @@ export default function UniversalHardwareSimulator({
                           </div>
                           <div>
                             <span className="text-[10px] text-slate-400 font-mono">Roll: {accelRoll}°</span>
-                            <input
+                            <input aria-label="Accelerometer roll degrees"
                               type="range"
                               min="-90"
                               max="90"
@@ -2143,7 +2143,7 @@ export default function UniversalHardwareSimulator({
                           >
                             - Step (CCW)
                           </button>
-                          <input
+                          <input aria-label="Encoder value"
                             type="range"
                             min="0"
                             max="100"
@@ -2243,7 +2243,7 @@ export default function UniversalHardwareSimulator({
                         </div>
 
                         <div className="flex items-center gap-1.5">
-                          <input
+                          <input aria-label="Send command..."
                             type="text"
                             placeholder="Send command..."
                             value={bluetoothInput}
@@ -2323,7 +2323,7 @@ export default function UniversalHardwareSimulator({
                               {codeMentionedIds.has('led') ? '⚡ Code-Driven' : '🎮 Sandbox Control'}
                             </span>
                           </div>
-                          <button
+                          <button aria-label="Remove LEDs from workbench"
                             type="button"
                             onClick={() => handleRemoveFromWorkbench('led')}
                             className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -2459,7 +2459,7 @@ export default function UniversalHardwareSimulator({
 
                           {!codeMentionedIds.has('servo-motor') && (
                             <div className="mt-2.5 space-y-1.5 max-w-xs">
-                              <input
+                              <input aria-label="Servo angle degrees"
                                 type="range"
                                 min="0"
                                 max="180"
@@ -2496,7 +2496,7 @@ export default function UniversalHardwareSimulator({
                               />
                             </div>
                           </div>
-                          <button
+                          <button aria-label="Remove servo from workbench"
                             type="button"
                             onClick={() => handleRemoveFromWorkbench('servo-motor')}
                             className="text-slate-500 hover:text-red-400 p-1 rounded hover:bg-white/10"
@@ -2541,7 +2541,7 @@ export default function UniversalHardwareSimulator({
 
                           {!codeMentionedIds.has('dc-motor') && (
                             <div className="mt-2.5 space-y-1.5 max-w-xs">
-                              <input
+                              <input aria-label="Motor speed"
                                 type="range"
                                 min="0"
                                 max="255"

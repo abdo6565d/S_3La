@@ -998,7 +998,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Assist Mode Toggle (AI Assistant vs Self-Processing) */}
           <div className="flex items-center bg-black/60 p-1 rounded-xl border border-lab-border shadow-sm">
-            <button
+            <button aria-label="Use Gemini AI for intelligent natural language circuit synthesis and custom code"
               type="button"
               onClick={() => setAssistMode('ai')}
               className={cn(
@@ -1013,7 +1013,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
               <span>AI Assistant</span>
               <span className="text-[9px] bg-purple-500/30 text-purple-300 px-1 py-0.2 rounded font-mono">Gemini</span>
             </button>
-            <button
+            <button aria-label="Use deterministic offline rule engine with instant local execution"
               type="button"
               onClick={() => setAssistMode('self-processing')}
               className={cn(
@@ -1031,7 +1031,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
           </div>
 
           {/* Starter Templates Library Button */}
-          <button
+          <button aria-label="Browse pre-built starter templates library (Blink LED, Distance Sensor Alarm, etc.)"
             type="button"
             onClick={() => setIsTemplatesModalOpen(true)}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all bg-lab-card hover:bg-white/10 text-white border border-lab-border hover:border-lab-accent/50 shadow-sm"
@@ -1068,7 +1068,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
               </>
             )}
 
-            <button
+            <button aria-label="Toggle Auto-save protection"
               type="button"
               onClick={() => setAutoSaveEnabled(prev => !prev)}
               className={cn(
@@ -1084,7 +1084,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
           </div>
 
           {/* Universal Hardware Simulator Toggle Button */}
-          <button
+          <button aria-label="Interactive Universal Hardware Simulator for all circuit components"
             type="button"
             onClick={() => {
               if (aiResult) {
@@ -1109,7 +1109,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
           </button>
 
           {/* DHT11 Wiring Diagnostic Toggle Button */}
-          <button
+          <button aria-label="Compare DHT11 pinout against verified reference configuration to detect swapped VCC/DATA pins, reverse polarity, or missing pull-up"
             type="button"
             onClick={() => setShowDht11Diagnostic(prev => !prev)}
             className={cn(
@@ -1132,7 +1132,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
           {/* Project Name and Manual Save */}
           {aiResult && (
             <div className="flex items-center gap-2">
-              <input
+              <input aria-label="Project Name..."
                 type="text"
                 value={projectName}
                 onChange={(e) => {
@@ -1142,7 +1142,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                 placeholder="Project Name..."
                 className="bg-black/30 border border-lab-border rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-lab-accent w-36 sm:w-52 transition-all"
               />
-              <button
+              <button aria-label="Force instant save to localStorage"
                 onClick={handleManualSave}
                 disabled={!projectName.trim() && !intent.trim()}
                 className={cn(
@@ -1160,7 +1160,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
           )}
 
           {/* Share & QR Code Button for Student & Instructor Sharing */}
-          <button
+          <button aria-label="Generate shareable URL and QR code for student project submission"
             type="button"
             onClick={() => setIsShareModalOpen(true)}
             disabled={selectedPopularIds.length === 0 && !intent.trim()}
@@ -1202,7 +1202,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
         </div>
         <div className="flex flex-wrap items-center gap-2 flex-1">
           {STARTER_TEMPLATES.slice(0, 5).map(tpl => (
-            <button
+            <button aria-label={`Load "${tpl.name}" (${tpl.difficulty} • ${tpl.estimatedTime})`}
               key={tpl.id}
               type="button"
               onClick={() => handleLoadStarterTemplate(tpl)}
@@ -1284,7 +1284,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                     </div>
 
                     {isSelected ? (
-                      <button
+                      <button aria-label={`Remove ${comp.name}`}
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1351,7 +1351,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                     >
                       {/* Mini Stepper */}
                       <div className="flex items-center bg-black/60 border border-lab-border rounded-lg p-0.5">
-                        <button
+                        <button aria-label="Decrease count"
                           type="button"
                           onClick={() => {
                             if (isResistor) {
@@ -1369,7 +1369,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                         <span className="w-5 text-center text-xs font-mono font-bold text-lab-accent">
                           {count}
                         </span>
-                        <button
+                        <button aria-label="Increase count"
                           type="button"
                           onClick={() => {
                             if (isResistor) {
@@ -1387,7 +1387,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                       </div>
 
                       {/* Small Screen / Adjust Button */}
-                      <button
+                      <button aria-label="Adjust count, colors & values"
                         type="button"
                         onClick={() => setConfiguringComponentId(comp.id)}
                         className="px-2 py-1 bg-lab-accent/15 hover:bg-lab-accent/25 text-lab-accent border border-lab-accent/30 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all"
@@ -1552,7 +1552,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                     <p className="text-[11px] text-lab-muted">
                       Specify whether each component connects <strong>directly to Arduino headers</strong> or <strong>mounts via breadboard</strong>. Connections are strictly single-routed to prevent circuit diagram and code conflicts.
                     </p>
-                    <button
+                    <button aria-label="Open full interactive Arduino Uno pinout and pin assignment configuration"
                       type="button"
                       onClick={() => setIsPinSidebarOpen(true)}
                       className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-bold transition-all shadow-sm"
@@ -1640,7 +1640,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
 
                         {/* Segmented Mode Selector */}
                         <div className="flex bg-black/70 border border-lab-border rounded-lg p-0.5 shrink-0">
-                          <button
+                          <button aria-label="Connect directly from component to Arduino headers (bypassing breadboard)"
                             type="button"
                             onClick={() => setComponentMode(compId, 'direct')}
                             className={cn(
@@ -1654,7 +1654,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                             <Plug className="w-3 h-3" />
                             Direct
                           </button>
-                          <button
+                          <button aria-label="Mount into breadboard first, then run jumpers to Arduino"
                             type="button"
                             onClick={() => setComponentMode(compId, 'breadboard')}
                             className={cn(

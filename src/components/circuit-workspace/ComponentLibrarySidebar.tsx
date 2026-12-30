@@ -123,16 +123,14 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
   };
 
   return (
-    <aside className="w-80 bg-slate-900/95 border-r border-slate-800 flex flex-col h-full select-none shrink-0 z-20">
+    <aside aria-label="Component library" className="w-80 bg-slate-900/95 border-r border-slate-800 flex flex-col h-full select-none shrink-0 z-20">
       {/* Search & Filter Header */}
       <div className="p-3.5 border-b border-slate-800 space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Component Library
-          </span>
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">Component Library</h2>
           <div className="flex items-center gap-1.5">
             {onCollapse && (
-              <button
+              <button aria-label="Hide Component Library (Press [)"
                 onClick={onCollapse}
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800 transition-colors"
                 title="Hide Component Library (Press [)"
@@ -147,7 +145,7 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
         <div className="space-y-2">
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
+            <input aria-label="Search Arduino, LED, Sensor, pin..."
               ref={searchInputRef}
               type="text"
               value={searchQuery}
@@ -156,7 +154,7 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
               className="w-full bg-slate-950/80 border border-slate-800 rounded-lg pl-8 pr-14 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-sky-500/80 focus:ring-2 focus:ring-sky-500/20 transition-all shadow-inner"
             />
             {searchQuery ? (
-              <button
+              <button aria-label="Clear search query (Esc)"
                 onClick={() => setSearchQuery('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 p-0.5 rounded transition-colors"
                 title="Clear search query (Esc)"
@@ -176,9 +174,9 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
             {QUICK_SEARCH_PILLS.map(pill => {
               const isPillActive = searchQuery.toLowerCase().trim() === pill.query.toLowerCase().trim();
               return (
-                <button
+                <button aria-label={`Filter by ${pill.label}`}
                   key={pill.label}
-                  type="button"
+                  type="button" aria-pressed={isPillActive}
                   onClick={() => {
                     if (isPillActive) {
                       setSearchQuery('');
@@ -204,7 +202,7 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
           {/* Category Quick Filter Chips */}
           <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none text-[11px] pt-0.5">
             <button
-              onClick={() => setSelectedCategory('all')}
+              onClick={() => setSelectedCategory('all')} aria-pressed={selectedCategory === 'all'}
               className={cn(
                 "px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-colors",
                 selectedCategory === 'all'
@@ -219,7 +217,7 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
               return (
                 <button
                   key={cat.id}
-                  onClick={() => setSelectedCategory(cat.id)}
+                  onClick={() => setSelectedCategory(cat.id)} aria-pressed={selectedCategory === cat.id}
                   className={cn(
                     "px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-colors",
                     selectedCategory === cat.id
@@ -270,7 +268,7 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
             <div key={category.id} className="space-y-2">
               {/* Category Accordion Header */}
               <button
-                onClick={() => toggleCategory(category.id)}
+                onClick={() => toggleCategory(category.id)} aria-expanded={!isCollapsed}
                 className="w-full flex items-center justify-between py-1 text-left group"
               >
                 <div className="flex items-center gap-2">
@@ -302,12 +300,12 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
                         e.dataTransfer.effectAllowed = 'copy';
                       }}
                       onClick={() => onAddComponent(comp, comp.previewImage)}
-                      title={comp.name}
+                      title={comp.name} aria-label={`Add ${comp.name} to canvas`}
                       className="group flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-800/90 bg-slate-950/70 p-2 text-center shadow-sm transition-all hover:border-sky-500/50 hover:bg-slate-800/80 cursor-grab active:cursor-grabbing"
                     >
                       <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
                         {comp.previewImage ? (
-                          <img src={comp.previewImage} alt={comp.name} className="max-h-full max-w-full object-contain" />
+                          <img src={comp.previewImage} alt="" aria-hidden="true" className="max-h-full max-w-full object-contain" />
                         ) : (
                           <div className="scale-50 origin-center pointer-events-none">
                             <ComponentSvgRenderer

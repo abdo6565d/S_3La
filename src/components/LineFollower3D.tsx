@@ -625,8 +625,8 @@ export default function LineFollower3D() {
     : p.surface === 'table' ? 'Table top' : 'Ground';
 
   return (
-    <div className="fixed inset-0 bg-[#0b1226] text-white overflow-hidden">
-      <canvas ref={canvasRef} data-testid="line-follower-3d-canvas"
+    <main aria-label="3D lab: build and drive" className="fixed inset-0 bg-[#0b1226] text-white overflow-hidden">
+      <canvas ref={canvasRef} data-testid="line-follower-3d-canvas" role="application" aria-label="3D scene. Drag to orbit, scroll to zoom, right-drag to pan. Press R to rotate the selected part, Delete to remove it, Escape to cancel placing."
         className={`absolute inset-0 block h-full w-full touch-none ${placing ? 'cursor-copy' : 'cursor-grab active:cursor-grabbing'}`}
         onContextMenu={(e) => { e.preventDefault(); setPlacing(null); setGhost(null); }}
         onPointerDown={(e) => {
@@ -717,7 +717,7 @@ export default function LineFollower3D() {
 
       <header className="absolute left-3 top-16 z-10 flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-2 rounded-2xl border border-slate-700/80 bg-slate-900/85 px-3 py-2 shadow-2xl backdrop-blur-md">
         <Box className="h-5 w-5 text-orange-400" />
-        <div className="font-bold">3D Lab — Build &amp; Drive</div>
+        <h2 className="font-bold">3D Lab — Build &amp; Drive</h2>
         <span className="hidden text-xs text-slate-400 xl:inline">Pick a component, click ground / table / house wall / car slot to place it · drag parts to move · R = rotate · drag = orbit</span>
         <button onClick={() => setRunning(!running)} className="flex items-center gap-1 rounded-lg bg-orange-500 px-3 py-1.5 text-sm font-bold hover:bg-orange-400">
           {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}{running ? 'Pause' : 'Run'}
@@ -746,17 +746,17 @@ export default function LineFollower3D() {
       </button>
 
       {panelOpen && (
-        <aside className="absolute bottom-3 right-3 top-[7.5rem] z-10 w-[min(320px,calc(100vw-24px))] space-y-4 overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 p-4 text-sm shadow-2xl backdrop-blur-md md:top-16">
+        <aside aria-label="3D components and physics controls" className="absolute bottom-3 right-3 top-[7.5rem] z-10 w-[min(320px,calc(100vw-24px))] space-y-4 overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 p-4 text-sm shadow-2xl backdrop-blur-md md:top-16">
           <div>
-            <div className="mb-2 text-xs font-bold uppercase text-slate-400">Components — same parts as 2D, now 3D solids</div>
+            <h3 className="mb-2 text-xs font-bold uppercase text-slate-400">Components — same parts as 2D, now 3D solids</h3>
             <div className="relative mb-2">
               <Search className="absolute left-2 top-2 h-4 w-4 text-slate-500" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search components…"
+              <input aria-label="Search components…" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search components…"
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 py-1.5 pl-8 pr-2 text-sm outline-none focus:border-orange-500" />
             </div>
             <div className="mb-2 flex flex-wrap gap-1">
               {[{ id: 'all', name: 'All' }, ...COMPONENT_CATEGORIES].map((c) => (
-                <button key={c.id} onClick={() => setCategory(c.id)}
+                <button key={c.id} onClick={() => setCategory(c.id)} aria-pressed={category === c.id}
                   className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${category === c.id ? 'bg-orange-500' : 'bg-slate-800 hover:bg-slate-700'}`}>{c.name}</button>
               ))}
             </div>
@@ -764,7 +764,7 @@ export default function LineFollower3D() {
               {palette.map((c) => {
                 const spec = specFor(c.id);
                 return (
-                  <button key={c.id} onClick={() => { setPlacing(c.id); setGhostYaw(0); }} title={c.name}
+                  <button key={c.id} onClick={() => { setPlacing(c.id); setGhostYaw(0); }} title={c.name} aria-label={`Place ${c.name} in 3D scene`} aria-pressed={placing === c.id}
                     className={`flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl p-2 text-center text-[11px] font-bold ${placing === c.id ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700'}`}>
                     <span className="h-8 w-8 shrink-0 rounded-md border border-black/40" style={{ background: spec.body }} />
                     <span className="leading-tight">{c.name}</span>
@@ -845,19 +845,19 @@ export default function LineFollower3D() {
             <div className="rounded-lg bg-slate-800 p-2"><div className="text-[10px] uppercase text-slate-400">Left motor PWM</div><div className="font-mono text-lg font-bold">{hud.left}</div></div>
             <div className="rounded-lg bg-slate-800 p-2"><div className="text-[10px] uppercase text-slate-400">Right motor PWM</div><div className="font-mono text-lg font-bold">{hud.right}</div></div>
           </div>
-          <label className="block">Base speed (PWM {basePwm})<input type="range" min={60} max={255} value={basePwm} onChange={(e) => setBasePwm(+e.target.value)} className="w-full accent-orange-500" /></label>
-          <label className="block">Steering gain Kp ({gain})<input type="range" min={0} max={140} value={gain} onChange={(e) => setGain(+e.target.value)} className="w-full accent-orange-500" /></label>
+          <label className="block">Base speed (PWM {basePwm})<input aria-label="Base speed PWM" type="range" min={60} max={255} value={basePwm} onChange={(e) => setBasePwm(+e.target.value)} className="w-full accent-orange-500" /></label>
+          <label className="block">Steering gain Kp ({gain})<input aria-label="Steering gain Kp" type="range" min={0} max={140} value={gain} onChange={(e) => setGain(+e.target.value)} className="w-full accent-orange-500" /></label>
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-2">
-            <input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} className="accent-red-500" />
+            <input aria-label="Invert steering" type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} className="accent-red-500" />
             <span><b>Wrong logic:</b> invert steering (watch it leave the line)</span>
           </label>
           <details>
             <summary className="cursor-pointer text-xs font-bold uppercase text-slate-400">World physics</summary>
             <div className="mt-2 space-y-2">
-              <label className="block">Gravity ({gravity.toFixed(1)} m/s²)<input type="range" min={1} max={20} step={0.1} value={gravity} onChange={(e) => setGravity(+e.target.value)} className="w-full accent-sky-400" /></label>
-              <label className="block">Floor friction μ ({friction.toFixed(2)})<input type="range" min={0.05} max={1.5} step={0.05} value={friction} onChange={(e) => setFriction(+e.target.value)} className="w-full accent-sky-400" /></label>
-              <label className="block">Motor power ({Math.round(power * 100)}%)<input type="range" min={0.2} max={2} step={0.05} value={power} onChange={(e) => setPower(+e.target.value)} className="w-full accent-sky-400" /></label>
-              <label className="block">Car mass ({mass.toFixed(1)} kg)<input type="range" min={0.3} max={4} step={0.1} value={mass} onChange={(e) => setMass(+e.target.value)} className="w-full accent-sky-400" /></label>
+              <label className="block">Gravity ({gravity.toFixed(1)} m/s²)<input aria-label="Gravity metres per second squared" type="range" min={1} max={20} step={0.1} value={gravity} onChange={(e) => setGravity(+e.target.value)} className="w-full accent-sky-400" /></label>
+              <label className="block">Floor friction μ ({friction.toFixed(2)})<input aria-label="Floor friction" type="range" min={0.05} max={1.5} step={0.05} value={friction} onChange={(e) => setFriction(+e.target.value)} className="w-full accent-sky-400" /></label>
+              <label className="block">Motor power ({Math.round(power * 100)}%)<input aria-label="Motor power" type="range" min={0.2} max={2} step={0.05} value={power} onChange={(e) => setPower(+e.target.value)} className="w-full accent-sky-400" /></label>
+              <label className="block">Car mass ({mass.toFixed(1)} kg)<input aria-label="Car mass kilograms" type="range" min={0.3} max={4} step={0.1} value={mass} onChange={(e) => setMass(+e.target.value)} className="w-full accent-sky-400" /></label>
               <div className="flex gap-2">
                 <button onClick={() => { setGravity(9.8); setFriction(0.8); setPower(1); setMass(1); }} className="flex-1 rounded-lg bg-slate-800 py-1.5 text-xs font-bold hover:bg-slate-700">🌍 Earth</button>
                 <button onClick={() => { setGravity(1.6); setFriction(0.4); }} className="flex-1 rounded-lg bg-slate-800 py-1.5 text-xs font-bold hover:bg-slate-700">🌙 Moon</button>
@@ -869,6 +869,6 @@ export default function LineFollower3D() {
             className="w-full rounded-lg bg-slate-800 py-2 text-xs font-bold hover:bg-slate-700">Reset whole 3D world</button>
         </aside>
       )}
-    </div>
+    </main>
   );
 }

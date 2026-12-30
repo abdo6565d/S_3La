@@ -112,8 +112,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
       <div className="flex items-center gap-3">
         {/* STEAM Platform Branding */}
         <div className="relative">
-          <button 
-            onClick={() => setIsPlatformMenuOpen(!isPlatformMenuOpen)}
+          <button aria-label="Click to switch STEAM platform tools" 
+            onClick={() => setIsPlatformMenuOpen(!isPlatformMenuOpen)} aria-haspopup="menu" aria-expanded={isPlatformMenuOpen}
             className="flex items-center gap-2 pr-3 border-r border-slate-200 hover:opacity-90 transition-opacity text-left"
             title="Click to switch STEAM platform tools"
           >
@@ -128,7 +128,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
           {/* Platform Nav Menu Dropdown */}
           {isPlatformMenuOpen && onNavigateTab && (
-            <div 
+            <div role="menu" aria-label="STEAM platform tools"
               className="absolute top-12 left-0 w-52 bg-white border border-slate-300 rounded-xl p-1.5 shadow-2xl z-50 animate-in fade-in zoom-in-95"
               onClick={() => setIsPlatformMenuOpen(false)}
             >
@@ -177,7 +177,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         {/* Project Title (Editable) */}
         <div className="flex items-center gap-2">
           {isEditingTitle ? (
-            <input
+            <input aria-label="Project title"
               type="text"
               value={tempTitle}
               onChange={(e) => setTempTitle(e.target.value)}
@@ -187,7 +187,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               className="bg-white text-[#16324a] font-semibold text-sm px-2.5 py-1 rounded border border-[#ff5a00] focus:outline-none w-64 shadow-inner"
             />
           ) : (
-            <div 
+            <button type="button" aria-label={`Rename project: ${projectTitle || 'Custom STEAM Builder'}`}
               onClick={() => {
                 setTempTitle(projectTitle);
                 setIsEditingTitle(true);
@@ -201,7 +201,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               <span className="text-[10px] text-slate-500 group-hover:text-slate-500 font-mono">
                 (Edit)
               </span>
-            </div>
+            </button>
           )}
         </div>
 
@@ -236,7 +236,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
       {/* Center: Canvas Controls (Zoom, Grid, Reset) */}
       <div className="hidden md:flex items-center gap-1 bg-white/70 border border-slate-200/80 rounded-lg p-1">
-        <button
+        <button aria-label="Undo last canvas action (Ctrl+Z)"
           onClick={onUndo}
           disabled={!canUndo}
           className={cn(
@@ -247,7 +247,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         >
           <Undo2 className="w-3.5 h-3.5" />
         </button>
-        <button
+        <button aria-label="Redo canvas action (Ctrl+Y / Ctrl+Shift+Z)"
           onClick={onRedo}
           disabled={!canRedo}
           className={cn(
@@ -261,7 +261,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         <div className="w-px h-4 bg-slate-100 mx-1" />
 
-        <button
+        <button aria-label="Zoom Out"
           onClick={onZoomOut}
           className="p-1.5 rounded text-slate-500 hover:text-[#16324a] hover:bg-slate-100 transition-colors"
           title="Zoom Out"
@@ -275,7 +275,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         >
           {Math.round(zoom * 100)}%
         </span>
-        <button
+        <button aria-label="Zoom In"
           onClick={onZoomIn}
           className="p-1.5 rounded text-slate-500 hover:text-[#16324a] hover:bg-slate-100 transition-colors"
           title="Zoom In"
@@ -285,7 +285,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         <div className="w-px h-4 bg-slate-100 mx-1" />
 
-        <button
+        <button aria-pressed={snapToGrid} aria-label={`Toggle Snap to Grid (${gridSize}px)`}
           onClick={onToggleSnap}
           className={cn(
             "p-1.5 rounded transition-colors text-xs flex items-center gap-1",
@@ -299,7 +299,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           <span className="text-[10px] hidden xl:inline">Snap ({gridSize}px)</span>
         </button>
 
-        <button
+        <button aria-label="Clear / Reset Workspace"
           onClick={onResetCanvas}
           className="p-1.5 rounded text-slate-500 hover:text-red-400 hover:bg-slate-100 transition-colors"
           title="Clear / Reset Workspace"
@@ -311,7 +311,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* Canvas Theme Toggle (White Workbench vs Dark Blueprint) */}
         {onToggleCanvasTheme && (
-          <button
+          <button aria-pressed={canvasTheme === 'dark'} aria-label="Toggle Canvas Theme (White Canvas / Dark Blueprint) [Press T]"
             onClick={onToggleCanvasTheme}
             className={cn(
               "px-2 py-1 rounded text-xs flex items-center gap-1.5 transition-all font-semibold",
@@ -339,7 +339,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* Left Sidebar (Component Library) Toggle */}
         {onToggleLeftSidebar && (
-          <button
+          <button aria-expanded={isLeftSidebarOpen} aria-label={isLeftSidebarOpen ? "Hide Component Library (Left Bar) [Press []" : "Show Component Library (Left Bar) [Press []"}
             onClick={onToggleLeftSidebar}
             className={cn(
               "p-1.5 rounded text-xs flex items-center gap-1 transition-all",
@@ -356,7 +356,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* Right Sidebar (Inspector & Code) Toggle */}
         {onToggleRightSidebar && (
-          <button
+          <button aria-expanded={isRightSidebarOpen} aria-label={isRightSidebarOpen ? "Hide Inspector & Code (Right Bar) [Press ]]" : "Show Inspector & Code (Right Bar) [Press ]]" }
             onClick={onToggleRightSidebar}
             className={cn(
               "p-1.5 rounded text-xs flex items-center gap-1 transition-all",
@@ -373,7 +373,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* Full Canvas Zen Maximize Toggle */}
         {onToggleMaximizeCanvas && (
-          <button
+          <button aria-pressed={!isLeftSidebarOpen && !isRightSidebarOpen} aria-label={(!isLeftSidebarOpen && !isRightSidebarOpen) ? "Restore Sidebars [\\ or Shift+F]" : "Maximize Canvas (Hide Both Sidebars) [\\ or Shift+F]"}
             onClick={onToggleMaximizeCanvas}
             className={cn(
               "p-1.5 rounded transition-all",
@@ -396,7 +396,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
       <div className="flex items-center gap-2.5">
         {/* Saved projects library (save / search / open / delete) */}
         {onOpenProjects && (
-          <button
+          <button aria-label="My saved projects: save this circuit, search, open or delete projects"
             onClick={onOpenProjects}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16324a] hover:bg-[#1e4565] border border-[#16324a] text-white text-xs font-bold transition-all shadow-sm"
             title="My saved projects: save this circuit, search, open or delete projects"
@@ -407,7 +407,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         )}
 
         {/* Save Button */}
-        <button
+        <button aria-label="Save project state to local database"
           onClick={onSave}
           disabled={isSaving}
           className={cn(
@@ -432,7 +432,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         </button>
 
         {/* Prominent Compile Circuit / Run Simulation Button */}
-        <button
+        <button aria-label={isSimulating ? "Stop Simulation" : "Compile Circuit & Run Simulation"}
           onClick={onToggleSimulation}
           disabled={isCompiling}
           className={cn(
@@ -463,7 +463,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* Arduino Library Manager Launcher */}
         {onOpenLibraries && (
-          <button
+          <button aria-label="Arduino Library Manager (OneWire, Servo, DHT, LiquidCrystal_I2C, NewPing...)"
             onClick={onOpenLibraries}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[#16324a] hover:text-[#16324a] text-xs font-semibold transition-all shadow-xs cursor-pointer"
             title="Arduino Library Manager (OneWire, Servo, DHT, LiquidCrystal_I2C, NewPing...)"
@@ -478,7 +478,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* DHT11 Diagnostic Visualizer Launcher */}
         {onOpenDhtDiagnostics && (
-          <button
+          <button aria-label="Open DHT11 Diagnostic Visualizer & Dual-Stream Decoder"
             onClick={onOpenDhtDiagnostics}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[#16324a] hover:text-[#16324a] text-xs font-semibold transition-all shadow-xs cursor-pointer"
             title="Open DHT11 Diagnostic Visualizer & Dual-Stream Decoder"
@@ -507,7 +507,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             </div>
 
             {currentUser.role === 'admin' && onOpenAdminAccounts && (
-              <button
+              <button aria-label="Configure User Accounts"
                 onClick={onOpenAdminAccounts}
                 className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[#16324a] hover:text-[#16324a] text-xs font-semibold transition-all flex items-center gap-1"
                 title="Configure User Accounts"
@@ -518,7 +518,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             )}
 
             {onSignOut && (
-              <button
+              <button aria-label={`Sign Out (${currentUser.username})`}
                 onClick={onSignOut}
                 className="p-2 rounded-lg bg-slate-100 hover:bg-rose-500/20 text-slate-500 hover:text-rose-600 border border-slate-300 transition-colors"
                 title={`Sign Out (${currentUser.username})`}
@@ -529,7 +529,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           </div>
         ) : (
           onOpenSignIn && (
-            <button
+            <button aria-label="Sign In to account"
               onClick={onOpenSignIn}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#ff5a00] to-[#e64a00] hover:from-[#ff6d1f] hover:to-[#f05200] text-white text-xs font-bold shadow-md shadow-[#ff5a00]/25 transition-all"
               title="Sign In to account"
@@ -542,7 +542,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         {/* Keyboard Shortcuts Button */}
         {onOpenShortcuts && (
-          <button
+          <button aria-label="Keyboard Shortcuts (? or Shift+/)"
             onClick={onOpenShortcuts}
             className="p-2 rounded-lg text-slate-500 hover:text-[#e64a00] hover:bg-slate-100 border border-slate-200 transition-colors flex items-center gap-1.5"
             title="Keyboard Shortcuts (? or Shift+/)"
@@ -553,7 +553,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         )}
 
         {/* Settings Icon */}
-        <button
+        <button aria-label="Workspace Settings & Preferences"
           onClick={onOpenSettings}
           className="p-2 rounded-lg text-slate-500 hover:text-[#16324a] hover:bg-slate-100 border border-slate-200 transition-colors"
           title="Workspace Settings & Preferences"

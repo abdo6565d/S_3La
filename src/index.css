@@ -10,7 +10,7 @@
   --color-lab-accent: #f97316;
   --color-lab-border: #2d2d35;
   --color-lab-text: #e4e4e7;
-  --color-lab-muted: #a1a1aa;
+  --color-lab-muted: #c4c4ce;
 }
 
 @layer base {
@@ -123,3 +123,34 @@
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
+
+/* ---- Accessibility baseline (web + future Electron shell) ---- */
+:root { color-scheme: dark; }
+html { scroll-behavior: smooth; }
+:focus-visible {
+  outline: 3px solid #ff8a3d !important;
+  outline-offset: 2px;
+}
+input[type="range"] { accent-color: #ff5a00; min-height: 24px; }
+button, [role="button"], input, select, textarea { touch-action: manipulation; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .mindivora-spin, .mindivora-buzz, .mindivora-sound-ring,
+  .mindivora-smoke, .mindivora-heartbeat, .mindivora-ppg { animation: none !important; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight !important; }
+}
+
+/* Contrast: white text on the brand orange was ~3:1; use a darker shade
+   for filled orange surfaces only (borders/accents keep the brand colour). */
+.bg-\[\#ff5a00\], .bg-orange-500, .bg-orange-600 { background-color: #c2410c !important; }
+.hover\:bg-orange-400:hover, .hover\:bg-orange-500:hover { background-color: #9a3412 !important; }
+/* slate-500 on dark panels was ~3.8:1; lift it only inside dark surfaces. */
+[class*="bg-slate-9"] .text-slate-500, [class*="bg-slate-8"] .text-slate-500,
+[class*="bg-black"] .text-slate-500 { color: #a8b6c6; }

@@ -311,14 +311,13 @@ const Gy87FullscreenOverlay: React.FC<Props> = ({ comp, elementState, onUpdateCo
   }, [closed]);
   if (closed || !onUpdateComponentProperty) return null;
   return createPortal(
-    <div
+    <div role="dialog" aria-modal="true" aria-label="GY-87 IMU control panel"
       className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/80 p-2 backdrop-blur-sm sm:p-3"
       onClick={(e) => { e.stopPropagation(); setClosed(true); }}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
-        role="dialog" aria-label="GY-87 IMU control panel"
         className="relative flex h-[96vh] w-[98vw] max-w-[1800px] flex-col rounded-2xl border-2 border-orange-500/70 bg-slate-950/95 p-4 shadow-2xl sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >

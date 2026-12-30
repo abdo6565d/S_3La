@@ -87,7 +87,7 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 md:p-6 animate-in fade-in duration-200">
+    <div role="dialog" aria-modal="true" aria-label="Arduino library manager" className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 md:p-6 animate-in fade-in duration-200">
       <div 
         className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-5xl h-[88vh] max-h-[820px] flex flex-col shadow-2xl overflow-hidden select-none"
         onClick={(e) => e.stopPropagation()}
@@ -112,7 +112,7 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
+            <button aria-label="Download all libraries in a structured zip for Arduino IDE"
               onClick={handleDownloadAllBundle}
               disabled={isDownloadingAll}
               className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md shadow-emerald-500/20 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
@@ -122,7 +122,7 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
               <span>{isDownloadingAll ? "Packing ZIP..." : "Download All Libraries (.zip)"}</span>
             </button>
 
-            <button
+            <button aria-label="Close Modal"
               onClick={onClose}
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               title="Close Modal"
@@ -155,7 +155,7 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
           {/* Search Box */}
           <div className="relative min-w-[240px] max-w-xs flex-1">
             <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
+            <input aria-label="Search library, chip, or sensor..."
               type="text"
               placeholder="Search library, chip, or sensor..."
               value={searchQuery}
@@ -206,7 +206,7 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
 
                     <div className="flex items-center justify-between pt-1 border-t border-slate-800/60 text-[10px]">
                       <span className="text-purple-400 font-semibold">{lib.category}</span>
-                      <button
+                      <button aria-label={`Download ${lib.name}.zip`}
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -245,7 +245,7 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
+                  <button aria-label="Copy #include directive"
                     onClick={handleCopyInclude}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-all cursor-pointer"
                     title="Copy #include directive"
@@ -255,7 +255,7 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
                   </button>
 
                   {onInsertInclude && (
-                    <button
+                    <button aria-label="Insert into code editor sketch"
                       onClick={() => onInsertInclude(selectedLibrary.includeDirective)}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 text-xs font-semibold transition-all cursor-pointer"
                       title="Insert into code editor sketch"
@@ -296,7 +296,7 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
                   ))}
                 </div>
 
-                <button
+                <button aria-label="Copy current file contents"
                   onClick={handleCopyFileContent}
                   className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-1 rounded hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                   title="Copy current file contents"

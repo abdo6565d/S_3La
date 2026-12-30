@@ -22,7 +22,7 @@ import FloatingTimer from './components/FloatingTimer';
 import { fetchServerShare, deserializeProjectState } from './lib/shareProject';
 
 const Logo = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M12 3L21 12L12 21L3 12L12 3Z" />
     <path d="M12 8L16 12L12 16L8 12L12 8Z" />
     <path d="M10 12h4" />
@@ -31,9 +31,9 @@ const Logo = ({ className }: { className?: string }) => (
 
 
 const ModeSwitch = ({ mode, onMode }: { mode: '2d' | '3d'; onMode: (m: '2d' | '3d') => void }) => (
-  <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[9999] flex bg-slate-900/95 border border-slate-700 rounded-full p-1 shadow-2xl" role="tablist" aria-label="2D 3D switch">
+  <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[9999] flex bg-slate-900/95 border border-slate-700 rounded-full p-1 shadow-2xl" role="group" aria-label="2D or 3D lab">
     {(['2d', '3d'] as const).map((m) => (
-      <button key={m} role="tab" aria-selected={mode === m} onClick={() => onMode(m)}
+      <button key={m} type="button" aria-pressed={mode === m} aria-label={m === '2d' ? '2D circuit workspace' : '3D lab'} onClick={() => onMode(m)}
         className={`px-5 py-1.5 rounded-full text-sm font-black tracking-wide transition-colors ${mode === m ? 'bg-orange-500 text-white' : 'text-slate-300 hover:text-white'}`}>
         {m.toUpperCase()}
       </button>
@@ -270,6 +270,7 @@ export default function App() {
   if (activeTab === 'circuit-workspace') {
     return (
       <TimerProvider>
+        <h1 className="sr-only">STEAM Lab — 2D Circuit Workspace</h1>
         <ModeSwitch mode="2d" onMode={(m) => m === '3d' && setActiveTab('3d-lab')} />
         <CircuitWorkspace
           onSaveToPlatformProjects={saveProject}
@@ -293,6 +294,7 @@ export default function App() {
   if (activeTab === '3d-lab') {
     return (
       <TimerProvider>
+        <h1 className="sr-only">STEAM Lab — 3D Lab</h1>
         <ModeSwitch mode="3d" onMode={(m) => m === '2d' && setActiveTab('circuit-workspace')} />
         <LineFollower3D />
         <FloatingTimer />
@@ -312,7 +314,7 @@ export default function App() {
             >
               ← Back to Circuit Workspace
             </button>
-            <div className="text-sm font-bold text-indigo-400">Admin Account Management</div>
+            <h1 className="text-sm font-bold text-indigo-400">Admin Account Management</h1>
           </div>
           <div className="flex-1 overflow-y-auto">
             <AdminAccountManager />
@@ -334,13 +336,13 @@ export default function App() {
             </div>
             <h1 className="font-bold text-sm tracking-tight">STEAM LAB</h1>
           </div>
-          <button onClick={() => setIsSidebarOpen(!isSidebarOpen)}>
+          <button type="button" aria-label={isSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={isSidebarOpen} aria-controls="app-sidebar" onClick={() => setIsSidebarOpen(!isSidebarOpen)}>
             {isSidebarOpen ? <X /> : <Menu />}
           </button>
         </header>
 
         {/* Sidebar */}
-        <aside className={cn(
+        <aside id="app-sidebar" aria-label="STEAM Lab navigation" className={cn(
           "fixed inset-y-0 left-0 z-40 w-64 bg-lab-card border-r border-lab-border transform transition-transform duration-300 ease-in-out md:relative md:translate-x-0",
           isSidebarOpen ? "translate-x-0" : "-translate-x-full"
         )}>
@@ -355,10 +357,11 @@ export default function App() {
               </div>
             </div>
 
-            <nav className="space-y-1 flex-1">
+            <nav aria-label="STEAM Lab sections" className="space-y-1 flex-1">
               {tabs.map((tab) => (
                 <button
                   key={tab.id}
+                  aria-current={activeTab === tab.id ? 'page' : undefined}
                   onClick={() => {
                     setActiveTab(tab.id as any);
                     setIsSidebarOpen(false);
@@ -390,7 +393,7 @@ export default function App() {
                     Switch
                   </button>
                 </div>
-                <div 
+                <button type="button" aria-pressed={assistMode === 'self-processing'} aria-label={`Engine mode: ${assistMode === 'ai' ? 'AI Assistant' : 'Self-Processing'}. Activate to switch.`}
                   onClick={toggleAssistMode}
                   className="flex items-center justify-between p-2 rounded-lg bg-black/40 border border-lab-border cursor-pointer hover:border-lab-accent/40 transition-colors"
                   title="Click to toggle between AI Assistant and Self-Processing engine"
@@ -407,14 +410,14 @@ export default function App() {
                   <span className="text-[10px] text-lab-muted font-mono uppercase">
                     {assistMode === 'ai' ? 'AI' : 'Local'}
                   </span>
-                </div>
+                </button>
               </div>
             </div>
           </div>
         </aside>
 
         {/* Main Content */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 lg:p-12">
+        <main id="main-content" className="flex-1 overflow-y-auto p-4 md:p-8 lg:p-12">
           <div className="max-w-6xl mx-auto space-y-6">
             {/* Instructor Review Mode / Shared Project Banner */}
             {sharedBanner && (
@@ -454,7 +457,7 @@ export default function App() {
                   >
                     Keep in My Library
                   </button>
-                  <button
+                  <button aria-label="Dismiss banner"
                     onClick={() => setSharedBanner(null)}
                     className="p-1.5 text-slate-400 hover:text-white rounded-lg transition-colors"
                     title="Dismiss banner"
@@ -494,7 +497,7 @@ export default function App() {
                       <div className="flex flex-wrap items-center gap-2.5">
                         {/* Share Active Project via QR button */}
                         {currentProject && (
-                          <button
+                          <button aria-label="Share active project via URL and QR code"
                             onClick={() => setSharingProject(currentProject)}
                             className="flex items-center gap-2 px-3.5 py-2 bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-300 rounded-xl text-xs font-bold transition-all shadow-md shadow-purple-900/10"
                             title="Share active project via URL and QR code"
@@ -506,7 +509,7 @@ export default function App() {
 
                         {/* Export Current Project configuration button if active project exists */}
                         {currentProject && (
-                          <button
+                          <button aria-label="Export currently active project configuration as JSON"
                             onClick={() => exportProjectAsJSON(currentProject)}
                             className="flex items-center gap-2 px-3.5 py-2 bg-lab-accent text-white rounded-xl text-xs font-bold hover:bg-orange-600 transition-all shadow-md shadow-lab-accent/20"
                             title="Export currently active project configuration as JSON"
@@ -638,7 +641,7 @@ export default function App() {
                               </button>
                               
                               {/* QR & Share button */}
-                              <button
+                              <button aria-label="Generate shareable URL and QR code for this project"
                                 onClick={() => setSharingProject(project)}
                                 className="flex items-center gap-1.5 px-3 py-2 border rounded-xl text-xs font-bold transition-all bg-purple-600/15 hover:bg-purple-600/25 border-purple-500/30 text-purple-300"
                                 title="Generate shareable URL and QR code for this project"
@@ -648,7 +651,7 @@ export default function App() {
                               </button>
 
                               {/* Export JSON button */}
-                              <button
+                              <button aria-label="Download project configuration as JSON"
                                 onClick={() => exportProjectAsJSON(project)}
                                 className={cn(
                                   "flex items-center gap-1.5 px-3 py-2 border rounded-xl text-xs font-bold transition-all",
@@ -662,7 +665,7 @@ export default function App() {
                                 <span>{isExported ? 'Exported' : 'Export JSON'}</span>
                               </button>
 
-                              <button 
+                              <button aria-label="Delete project" 
                                 onClick={() => deleteProject(project.id)}
                                 className="p-2 bg-red-500/10 text-red-400 rounded-xl hover:bg-red-500/20 transition-colors"
                                 title="Delete project"

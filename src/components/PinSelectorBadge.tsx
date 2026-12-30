@@ -58,7 +58,7 @@ export default function PinSelectorBadge({
 
   return (
     <div className={cn("relative inline-block text-left", className)} ref={containerRef}>
-      <button
+      <button aria-label={title || `Customize ${label} (currently ${formattedPin})`}
         type="button"
         onClick={(e) => {
           e.stopPropagation();

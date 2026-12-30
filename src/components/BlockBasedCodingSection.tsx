@@ -1279,7 +1279,7 @@ export default function BlockBasedCodingSection({
           </div>
 
           {/* 🔥 Burn Code to Hardware Simulator Button */}
-          <button
+          <button aria-label="Compile and Burn/Flash code logic directly into simulated Arduino ATmega328P Flash memory"
             type="button"
             onClick={handleBurnToSimulator}
             disabled={isBurning}
@@ -1306,7 +1306,7 @@ export default function BlockBasedCodingSection({
             )}
           </button>
 
-          <button
+          <button aria-label="Reset blocks to match active circuit components"
             type="button"
             onClick={handleResetToCircuit}
             className="p-2 text-slate-400 hover:text-white bg-black/40 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-medium transition-colors"
@@ -1461,7 +1461,7 @@ export default function BlockBasedCodingSection({
                             </div>
                           </div>
 
-                          <button
+                          <button aria-label="Add to loop"
                             type="button"
                             onClick={() => handleQuickIntegrate(item.template)}
                             className="px-2 py-1 bg-white/10 hover:bg-white/20 text-white rounded text-[10px] font-bold transition-colors flex items-center gap-1 shrink-0"
@@ -1525,7 +1525,7 @@ export default function BlockBasedCodingSection({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
+                  <button aria-label="Burn code to simulated Arduino MCU"
                     type="button"
                     onClick={handleBurnToSimulator}
                     disabled={isBurning}
@@ -1537,7 +1537,7 @@ export default function BlockBasedCodingSection({
                   </button>
 
                   {isTextDirty && (
-                    <button
+                    <button aria-label="Discard text edits and re-sync from visual block canvas"
                       type="button"
                       onClick={handleResyncFromBlocks}
                       className="px-2 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 rounded-lg text-xs font-semibold text-amber-200 flex items-center gap-1 transition-all"
@@ -1557,7 +1557,7 @@ export default function BlockBasedCodingSection({
                     <span>{copied ? 'Copied!' : 'Copy'}</span>
                   </button>
 
-                  <button
+                  <button aria-label="Download .ino for Arduino IDE"
                     type="button"
                     onClick={handleDownloadIno}
                     className="px-2.5 py-1 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 rounded-lg text-xs font-semibold text-cyan-300 flex items-center gap-1.5 transition-all"

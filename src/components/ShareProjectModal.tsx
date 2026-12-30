@@ -166,7 +166,7 @@ ${studentNotes ? `📝 **Notes:** ${studentNotes}\n` : ''}🔗 **Live Project & 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label="Share project" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -227,7 +227,7 @@ ${studentNotes ? `📝 **Notes:** ${studentNotes}\n` : ''}🔗 **Live Project & 
                 <User className="w-3.5 h-3.5 text-lab-accent" />
                 Student / Team Name
               </label>
-              <input
+              <input aria-label="e.g. Maya Chen / Group 3"
                 type="text"
                 placeholder="e.g. Maya Chen / Group 3"
                 value={studentName}
@@ -241,7 +241,7 @@ ${studentNotes ? `📝 **Notes:** ${studentNotes}\n` : ''}🔗 **Live Project & 
                 <MessageSquare className="w-3.5 h-3.5 text-cyan-400" />
                 Submission Note for Instructor
               </label>
-              <input
+              <input aria-label="e.g. Set buzzer threshold to 20cm as requested"
                 type="text"
                 placeholder="e.g. Set buzzer threshold to 20cm as requested"
                 value={studentNotes}

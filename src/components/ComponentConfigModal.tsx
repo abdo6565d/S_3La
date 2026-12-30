@@ -163,7 +163,7 @@ export const ComponentConfigModal: React.FC<ComponentConfigModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+      <div role="dialog" aria-modal="true" aria-label="Component configuration" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -396,7 +396,7 @@ export const ComponentConfigModal: React.FC<ComponentConfigModalProps> = ({
                       {/* Number Stepper for this specific custom value */}
                       <div className="flex items-center gap-2 shrink-0">
                         <div className="flex items-center bg-black/60 border border-lab-border rounded-lg p-0.5">
-                          <button
+                          <button aria-label="Decrease count for this value"
                             type="button"
                             onClick={() => handleUpdateResistorValCount(resistorItem.value, resistorItem.count - 1)}
                             disabled={resistorItem.count <= 0}
@@ -408,7 +408,7 @@ export const ComponentConfigModal: React.FC<ComponentConfigModalProps> = ({
                           <span className="w-8 text-center text-xs font-mono font-bold text-white">
                             {resistorItem.count}
                           </span>
-                          <button
+                          <button aria-label="Increase count for this value"
                             type="button"
                             onClick={() => handleUpdateResistorValCount(resistorItem.value, resistorItem.count + 1)}
                             disabled={resistorItem.count >= 8}
@@ -420,7 +420,7 @@ export const ComponentConfigModal: React.FC<ComponentConfigModalProps> = ({
                         </div>
 
                         {/* Remove value button */}
-                        <button
+                        <button aria-label="Remove this value from list"
                           type="button"
                           onClick={() => handleRemoveResistorValueRow(resistorItem.value)}
                           className="p-1 text-lab-muted hover:text-red-400 transition-colors"
@@ -461,7 +461,7 @@ export const ComponentConfigModal: React.FC<ComponentConfigModalProps> = ({
                     Or Enter Any Custom Resistance Value:
                   </span>
                   <form onSubmit={handleAddCustomResistor} className="flex items-center gap-2">
-                    <input
+                    <input aria-label="e.g. 560Ω, 470Ω, 100kΩ"
                       type="text"
                       value={customResistorInput}
                       onChange={(e) => setCustomResistorInput(e.target.value)}

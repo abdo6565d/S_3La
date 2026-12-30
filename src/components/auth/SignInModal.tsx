@@ -47,7 +47,7 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose, onSuc
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
+    <div role="dialog" aria-modal="true" aria-label="Sign in" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
       <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl relative">
         
         {/* Header */}
@@ -89,7 +89,7 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose, onSuc
                 <User className="w-3.5 h-3.5 text-indigo-400" />
                 Username or Email
               </label>
-              <input 
+              <input aria-label="e.g. admin or student" 
                 type="text" 
                 value={usernameInput}
                 onChange={(e) => setUsernameInput(e.target.value)}
@@ -104,7 +104,7 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose, onSuc
                 <Lock className="w-3.5 h-3.5 text-sky-400" />
                 Password
               </label>
-              <input 
+              <input aria-label="••••••••" 
                 type="password" 
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}

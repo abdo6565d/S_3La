@@ -1015,6 +1015,11 @@ void loop() {
         activeEl.getAttribute('role') === 'textbox'
       );
 
+      // Never steal keys from a focused control: Space/Enter must activate
+      // buttons, arrows must move sliders/selects (accessibility).
+      const isControl = activeEl && ['BUTTON', 'SELECT', 'A'].includes(activeEl.tagName);
+      if (isControl && [' ', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      if (activeEl?.tagName === 'SELECT') return;
       // If user is currently typing in an input or code editor, don't intercept workspace shortcuts
       if (isTyping) {
         if (e.key === 'Escape') {
@@ -1273,6 +1278,7 @@ void loop() {
 
   return (
     <div className="flex flex-col h-screen w-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
+      <p className="sr-only" role="status" aria-live="polite">{simulationState.isRunning ? 'Simulation running' : 'Simulation stopped'}{selectedComponent ? `. Selected: ${selectedComponent.name}` : ''}</p>
       {/* 1. Top Navigation Bar */}
       <TopNavBar
         projectTitle={projectTitle}
@@ -1318,7 +1324,7 @@ void loop() {
       />
 
       {/* Middle Row: Left Library + Center Canvas + Right Properties & Code */}
-      <div className="flex-1 flex overflow-hidden relative">
+      <main aria-label="Circuit workspace" className="flex-1 flex overflow-hidden relative">
         {/* Buzzer sound control */}
         <div className="absolute bottom-3 z-40 flex items-center gap-2 bg-slate-900/95 border border-slate-700 rounded-xl px-2.5 py-1.5 shadow-xl" style={{ left: isLeftSidebarOpen ? 332 : 12 }} title="Buzzer sound">
           <button
@@ -1352,7 +1358,9 @@ void loop() {
           )}
         </div>
         {/* 2. Left Sidebar (Component Library & Filters) with smooth collapse */}
-        <div 
+        <div
+          aria-hidden={!isLeftSidebarOpen}
+          {...(!isLeftSidebarOpen ? { inert: true } as any : {})}
           className={`transition-all duration-300 ease-in-out flex-shrink-0 relative z-20 ${
             isLeftSidebarOpen ? 'w-80' : 'w-0 overflow-hidden opacity-0 pointer-events-none'
           }`}
@@ -1367,7 +1375,7 @@ void loop() {
 
         {/* Left Floating Edge Tab (visible when left bar is collapsed) */}
         {!isLeftSidebarOpen && (
-          <button
+          <button aria-label="Open Component Library (Shortcut: [)"
             onClick={() => setIsLeftSidebarOpen(true)}
             title="Open Component Library (Shortcut: [)"
             className="absolute left-0 top-14 z-30 flex items-center gap-1 px-1.5 py-3 bg-slate-900/95 hover:bg-sky-600 text-slate-300 hover:text-white border-y border-r border-slate-700 hover:border-sky-500 rounded-r-lg shadow-xl backdrop-blur-md transition-all group"
@@ -1451,7 +1459,7 @@ void loop() {
 
         {/* Right Floating Edge Tab (visible when right bar is collapsed) */}
         {!isRightSidebarOpen && (
-          <button
+          <button aria-label="Open Inspector & Code Editor (Shortcut: ])"
             onClick={() => setIsRightSidebarOpen(true)}
             title="Open Inspector & Code Editor (Shortcut: ])"
             className="absolute right-0 top-14 z-30 flex items-center gap-1 px-1.5 py-3 bg-slate-900/95 hover:bg-sky-600 text-slate-300 hover:text-white border-y border-l border-slate-700 hover:border-sky-500 rounded-l-lg shadow-xl backdrop-blur-md transition-all group"
@@ -1465,7 +1473,9 @@ void loop() {
         )}
 
         {/* 4. Right Sidebar (Properties Pane & Code Editor) with smooth collapse */}
-        <div 
+        <div
+          aria-hidden={!isRightSidebarOpen}
+          {...(!isRightSidebarOpen ? { inert: true } as any : {})}
           className={`transition-all duration-300 ease-in-out flex-shrink-0 relative z-20 ${
             isRightSidebarOpen ? 'w-84 xl:w-96' : 'w-0 overflow-hidden opacity-0 pointer-events-none'
           }`}
@@ -1500,19 +1510,19 @@ void loop() {
             />
           </div>
         </div>
-      </div>
+      </main>
 
 
       {/* Settings Modal */}
       {isSettingsOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
-            <h3 className="text-base font-bold text-white">Circuit Workspace Settings</h3>
+          <div role="dialog" aria-modal="true" aria-label="Circuit Workspace Settings" className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+            <h2 className="text-base font-bold text-white">Circuit Workspace Settings</h2>
             
             <div className="space-y-3 text-xs text-slate-300">
               <div className="flex items-center justify-between p-2.5 bg-slate-950 rounded-xl border border-slate-800">
                 <span>Snap to 20px Grid</span>
-                <input
+                <input aria-label="Snap to 20px grid"
                   type="checkbox"
                   checked={snapToGrid}
                   onChange={(e) => setSnapToGrid(e.target.checked)}
@@ -1563,7 +1573,7 @@ void loop() {
 
       {/* Keyboard Shortcut Live Feedback Toast */}
       {shortcutFeedback && (
-        <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-in fade-in slide-in-from-bottom-2 duration-150">
+        <div role="status" aria-live="polite" className="fixed bottom-14 left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-in fade-in slide-in-from-bottom-2 duration-150">
           <div className="flex items-center gap-2 bg-slate-900/95 border border-sky-500/50 shadow-2xl shadow-sky-500/10 px-3.5 py-1.5 rounded-full text-xs text-white backdrop-blur-md">
             <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-ping" />
             <span className="font-medium text-slate-200">{shortcutFeedback.message}</span>

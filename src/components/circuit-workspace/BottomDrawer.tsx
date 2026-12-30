@@ -52,7 +52,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
 
   if (!isOpen) {
     return (
-      <button
+      <button aria-label="Open Simulation Console (Logs / Serial Monitor / Logic Analyzer)"
         onClick={onToggleOpen}
         title="Open Simulation Console (Logs / Serial Monitor / Logic Analyzer)"
         className="absolute right-0 top-40 z-30 flex items-center gap-1 px-1.5 py-3 bg-slate-900/95 hover:bg-sky-600 text-slate-300 hover:text-white border-y border-l border-slate-700 hover:border-sky-500 rounded-l-lg shadow-xl backdrop-blur-md transition-all group"
@@ -152,7 +152,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
           {/* Quick Actions */}
           {activeTab === 'console' && (
             <div className="flex items-center gap-1.5">
-              <button
+              <button aria-label="Toggle log auto-scrolling"
                 onClick={() => setAutoScroll(!autoScroll)}
                 className={cn(
                   "px-2 py-0.5 rounded text-[10px] font-mono border",
@@ -162,7 +162,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
               >
                 Auto-scroll
               </button>
-              <button
+              <button aria-label="Clear console output"
                 onClick={onClearLogs}
                 className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
                 title="Clear console output"
@@ -172,7 +172,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
             </div>
           )}
 
-          {!embedded && (<button
+          {!embedded && (<button aria-label="Hide console panel"
             onClick={onToggleOpen}
             title="Hide console panel"
             className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"

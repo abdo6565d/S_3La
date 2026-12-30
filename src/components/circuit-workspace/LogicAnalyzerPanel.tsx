@@ -93,7 +93,7 @@ export const LogicAnalyzerPanel: React.FC<LogicAnalyzerPanelProps> = ({
             <span>{isCapturing ? 'Pause Capture' : 'Resume'}</span>
           </button>
 
-          <button
+          <button aria-label="Clear Waveform History"
             onClick={clearWaveforms}
             className="p-1.5 rounded bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors"
             title="Clear Waveform History"

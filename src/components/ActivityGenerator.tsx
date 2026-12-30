@@ -118,7 +118,11 @@ export default function ActivityGenerator({ currentProject }: ActivityGeneratorP
       {/* Focus & Generator Trigger Bar */}
       <div className="bg-lab-card border border-lab-border rounded-2xl p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-sm">
         <div className="flex-1">
-          <input
+          <input aria-label={
+              assistMode === 'ai'
+                ? "Optional custom challenge theme (e.g. 'Focus on edge detection algorithms', 'Battery saving modes', 'Autonomous navigation')..."
+                : "Standard curriculum mode (generates 3 structured challenge tiers)"
+            }
             type="text"
             value={customFocus}
             onChange={(e) => setCustomFocus(e.target.value)}
@@ -208,7 +212,7 @@ export default function ActivityGenerator({ currentProject }: ActivityGeneratorP
                 </div>
               </div>
 
-              <button
+              <button aria-label="Copy markdown lesson plan to clipboard"
                 type="button"
                 onClick={copyToClipboard}
                 className="self-end sm:self-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-lab-border text-xs text-lab-text hover:bg-white/10 transition-colors"

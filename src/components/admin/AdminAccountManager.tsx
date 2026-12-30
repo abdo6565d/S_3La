@@ -170,7 +170,7 @@ export const AdminAccountManager: React.FC = () => {
       <div className="flex items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-xl p-4">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-          <input
+          <input aria-label="Search users by name, username, or email..."
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -237,14 +237,14 @@ export const AdminAccountManager: React.FC = () => {
                   </td>
                   <td className="py-3 px-4 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      <button
+                      <button aria-label="Edit Account"
                         onClick={() => openEditModal(u)}
                         className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
                         title="Edit Account"
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
-                      <button
+                      <button aria-label="Delete Account"
                         onClick={() => handleDeleteUser(u.id, u.username)}
                         disabled={u.username === 'admin'}
                         className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 disabled:opacity-30 disabled:pointer-events-none transition-colors"
@@ -270,7 +270,7 @@ export const AdminAccountManager: React.FC = () => {
 
       {/* Create / Edit Modal */}
       {(isCreatingNew || isEditingUser) && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-label="Admin account management" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
             <div className="bg-gradient-to-r from-indigo-950 to-slate-900 p-5 border-b border-slate-800 flex items-center justify-between">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -296,7 +296,7 @@ export const AdminAccountManager: React.FC = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Username</label>
-                  <input
+                  <input aria-label="e.g. jdoe"
                     type="text"
                     value={formUsername}
                     onChange={(e) => setFormUsername(e.target.value)}
@@ -307,7 +307,7 @@ export const AdminAccountManager: React.FC = () => {
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Full Name</label>
-                  <input
+                  <input aria-label="e.g. John Doe"
                     type="text"
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
@@ -320,7 +320,7 @@ export const AdminAccountManager: React.FC = () => {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Email Address</label>
-                <input
+                <input aria-label="e.g. john@steamlab.edu"
                   type="email"
                   value={formEmail}
                   onChange={(e) => setFormEmail(e.target.value)}
@@ -347,7 +347,7 @@ export const AdminAccountManager: React.FC = () => {
                   <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
                     {isCreatingNew ? 'Password' : 'New Password (optional)'}
                   </label>
-                  <input
+                  <input aria-label={isCreatingNew ? 'password123' : 'Leave blank to keep current'}
                     type="text"
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}

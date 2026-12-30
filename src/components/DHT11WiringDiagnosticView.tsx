@@ -404,7 +404,7 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
 
         {/* Actions: Auto-Fix Button & Package Switcher */}
         <div className="flex items-center gap-2 flex-wrap self-end md:self-center">
-          <button
+          <button aria-label="Automatically rewire connections to match verified reference pinout"
             type="button"
             onClick={handleExecuteFix}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
@@ -414,7 +414,7 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
             <span>Auto-Fix to Reference</span>
           </button>
 
-          <button
+          <button aria-label="Toggle between bare 4-pin sensor and 3-pin breakout PCB"
             type="button"
             onClick={() => setSelectedPackageType(prev => prev === '4pin' ? '3pin' : '4pin')}
             className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors"
@@ -454,7 +454,7 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
+          <button aria-label="Read wiring directly from your active canvas components and wires"
             type="button"
             onClick={() => setActiveFaultPreset('live')}
             className={cn(
@@ -479,7 +479,7 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
           >
             ✓ Reference (Working)
           </button>
-          <button
+          <button aria-label="Pin 1 to Digital Pin, Pin 2 to 5V (Causes NaN timeout)"
             type="button"
             onClick={() => setActiveFaultPreset('swapped_vcc_data')}
             className={cn(
@@ -492,7 +492,7 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
           >
             Swapped VCC & DATA
           </button>
-          <button
+          <button aria-label="Floating data bus without 10kΩ pull-up resistor"
             type="button"
             onClick={() => setActiveFaultPreset('missing_pullup')}
             className={cn(
@@ -505,7 +505,7 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
           >
             Missing 10kΩ Pull-Up
           </button>
-          <button
+          <button aria-label="Reverse polarity: VCC to GND, GND to 5V"
             type="button"
             onClick={() => setActiveFaultPreset('swapped_vcc_gnd')}
             className={cn(
@@ -518,7 +518,7 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
           >
             Reverse Polarity
           </button>
-          <button
+          <button aria-label="Dummy Pin 3 wired instead of Pin 4 GND"
             type="button"
             onClick={() => setActiveFaultPreset('nc_connected')}
             className={cn(

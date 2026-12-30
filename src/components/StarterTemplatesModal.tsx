@@ -187,7 +187,7 @@ ${template.circuitOverview.logicSummary}
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md animate-fade-in overflow-hidden">
+      <div role="dialog" aria-modal="true" aria-label="Starter templates" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md animate-fade-in overflow-hidden">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -215,7 +215,7 @@ ${template.circuitOverview.logicSummary}
             </div>
 
             <div className="flex items-center gap-2 self-end sm:self-center">
-              <button
+              <button aria-label="Close modal (Esc)"
                 type="button"
                 onClick={onClose}
                 className="text-lab-muted hover:text-white p-2 rounded-xl hover:bg-white/10 transition-colors"
@@ -232,7 +232,7 @@ ${template.circuitOverview.logicSummary}
               {/* Search Input */}
               <div className="relative w-full sm:flex-1">
                 <Search className="w-4 h-4 text-lab-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
+                <input aria-label="Search templates by name, component (e.g. 'ultrasonic', 'LED'), or keyword..."
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}

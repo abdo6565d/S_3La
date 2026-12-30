@@ -339,7 +339,7 @@ export default function HardwarePinCustomizerModal({
   }, [activeComponentIds, customPins]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+    <div role="dialog" aria-modal="true" aria-label="Hardware pin customizer" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div 
         className="bg-[#0f1218] border border-cyan-500/30 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
@@ -365,7 +365,7 @@ export default function HardwarePinCustomizerModal({
 
           <div className="flex items-center gap-2">
             {conflicts.length > 0 && (
-              <button
+              <button aria-label="Automatically shift overlapping components to available free pins"
                 type="button"
                 onClick={handleAutoResolveConflicts}
                 className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5"
@@ -442,7 +442,7 @@ export default function HardwarePinCustomizerModal({
               </button>
             </div>
 
-            <input
+            <input aria-label="Search component or pin..."
               type="text"
               placeholder="Search component or pin..."
               value={searchQuery}

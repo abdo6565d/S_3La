@@ -197,7 +197,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
 
           {/* Baud Rate Mismatch Warning Badge */}
           {isBaudMismatch && (
-            <button
+            <button aria-label={`Sketch code specified Serial.begin(${detectedSketchBaudRate}); click to auto-match.`}
               onClick={() => handleBaudChange(detectedSketchBaudRate as BaudRate)}
               className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-[10px] font-mono hover:bg-amber-500/30 transition-all"
               title={`Sketch code specified Serial.begin(${detectedSketchBaudRate}); click to auto-match.`}
@@ -212,7 +212,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
         {mcuOptions && mcuOptions.length > 1 && (
           <div className="flex items-center gap-1" role="tablist" aria-label="Arduino Serial Monitor">
             {mcuOptions.map(opt => (
-              <button
+              <button aria-label={`Serial Monitor of ${opt.label}`}
                 key={opt.id}
                 role="tab"
                 aria-selected={opt.id === activeMcuId}
@@ -261,7 +261,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
 
           {/* Line Ending Selector */}
           <div className="flex items-center gap-1">
-            <select
+            <select aria-label="Line ending delimiter appended to sent data"
               value={lineEnding}
               onChange={(e) => handleLineEndingChange(e.target.value as LineEnding)}
               className="bg-slate-950 border border-slate-700 hover:border-slate-600 rounded px-2 py-0.5 text-[11px] font-mono text-slate-200 focus:outline-hidden focus:border-sky-500 transition-colors"
@@ -277,7 +277,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
 
           {/* Baud Rate Dropdown */}
           <div className="flex items-center gap-1">
-            <select
+            <select aria-label="UART Serial Baud Rate (Bits per second)"
               value={baudRate}
               onChange={(e) => handleBaudChange(parseInt(e.target.value, 10) as BaudRate)}
               className={cn(
@@ -299,7 +299,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
           <div className="w-px h-3.5 bg-slate-800" />
 
           {/* Copy Output Button */}
-          <button
+          <button aria-label="Copy all serial log messages"
             onClick={handleCopyOutput}
             className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
             title="Copy all serial log messages"
@@ -308,7 +308,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
           </button>
 
           {/* Clear Output Button */}
-          <button
+          <button aria-label="Clear output text (Ctrl+L)"
             onClick={handleClear}
             className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
             title="Clear output text (Ctrl+L)"
@@ -318,7 +318,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
 
           {/* Dock / Undock Pop-out Toggle */}
           {onToggleDock && (
-            <button
+            <button aria-label={variant === 'docked' ? "Pop out to floating window" : "Dock into bottom drawer"}
               onClick={onToggleDock}
               className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
               title={variant === 'docked' ? "Pop out to floating window" : "Dock into bottom drawer"}
@@ -329,7 +329,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
 
           {/* Close if floating */}
           {variant === 'floating' && onCloseFloating && (
-            <button
+            <button aria-label="Close floating monitor"
               onClick={onCloseFloating}
               className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors"
               title="Close floating monitor"
@@ -441,7 +441,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
           { label: '90° (Servo)', cmd: '90', tip: 'Sends angle 90 for Serial.parseInt()' },
           { label: 'RESET', cmd: 'RESET', tip: 'Simulate soft-reset cycle' },
         ].map(item => (
-          <button
+          <button aria-label={item.tip}
             key={item.label}
             type="button"
             onClick={() => handleQuickCommand(item.cmd)}
@@ -456,7 +456,11 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
       {/* 4. BOTTOM INPUT BAR (Command Send Bar to Microcontroller) */}
       <div className="bg-slate-900 border-t border-slate-800 p-2.5 flex items-center gap-2 shrink-0">
         <div className="relative flex-1">
-          <input
+          <input aria-label={
+              isSimulating 
+                ? "Type message or command to send to Arduino (Serial.read())... [Enter to Send]" 
+                : "Simulation is idle. Start simulation to transmit data to microcontroller."
+            }
             ref={inputRef}
             type="text"
             value={inputText}
@@ -483,7 +487,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
         </div>
 
         {/* Send Button */}
-        <button
+        <button aria-label="Send command over UART TX line (Enter)"
           type="button"
           onClick={handleSend}
           disabled={!isSimulating || (!inputText.trim() && lineEnding === 'none')}

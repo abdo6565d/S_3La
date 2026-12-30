@@ -77,7 +77,7 @@ export const DfPlayerSoundsPanel: React.FC<{
             <span className="truncate flex-1">{sound.name}</span>
             <span className="text-slate-500">{sound.source === 'default' ? 'site' : 'yours'}</span>
             {sound.source === 'uploaded' && (
-              <button title="Delete" className="text-red-300 px-1"
+              <button aria-label="Delete" title="Delete" className="text-red-300 px-1"
                 onClick={async () => { await deleteUploadedSound(sound.track); refresh(); }}>✕</button>
             )}
           </div>
@@ -324,11 +324,11 @@ while True:
   }
 
   return (
-    <aside className="w-84 xl:w-96 bg-slate-900/95 border-l border-slate-800 flex flex-col h-full select-none shrink-0 z-20">
+    <aside aria-label="Inspector, code editor and simulation console" className="w-84 xl:w-96 bg-slate-900/95 border-l border-slate-800 flex flex-col h-full select-none shrink-0 z-20">
       {/* Tab Switcher Header (Properties Pane vs Code Editor Panel) */}
       <div className="flex items-center border-b border-slate-800 bg-slate-950/60 p-1.5 gap-1 shrink-0">
         <button
-          onClick={() => setActiveTab('properties')}
+          onClick={() => setActiveTab('properties')} aria-pressed={activeTab === 'properties'}
           className={cn(
             "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all",
             activeTab === 'properties'
@@ -340,7 +340,7 @@ while True:
           <span>Properties</span>
         </button>
         <button
-          onClick={() => setActiveTab('code')}
+          onClick={() => setActiveTab('code')} aria-pressed={activeTab === 'code'}
           className={cn(
             "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all",
             activeTab === 'code'
@@ -351,8 +351,8 @@ while True:
           <Code className="w-3.5 h-3.5" />
           <span>Code Editor</span>
         </button>
-        <button
-          onClick={() => setActiveTab(activeTab === 'console' ? 'properties' : 'console')}
+        <button aria-label="Simulation Console: Logs / Serial Monitor / Logic Analyzer"
+          onClick={() => setActiveTab(activeTab === 'console' ? 'properties' : 'console')} aria-pressed={activeTab === 'console'}
           className={cn(
             "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all",
             activeTab === 'console'
@@ -365,7 +365,7 @@ while True:
           <span>Console</span>
         </button>
         {onCollapse && (
-          <button
+          <button aria-label="Hide Inspector & Code Panel (Press ])"
             onClick={onCollapse}
             className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800 transition-colors shrink-0"
             title="Hide Inspector & Code Panel (Press ])"
@@ -389,7 +389,7 @@ while True:
                       {componentDef.category}
                     </span>
                   </div>
-                  <button
+                  <button aria-label="Delete Component"
                     onClick={() => onDeleteComponent(selectedComponent.id)}
                     className="text-slate-500 hover:text-rose-400 p-1 rounded hover:bg-slate-800"
                     title="Delete Component"
@@ -402,7 +402,7 @@ while True:
                   <label className="block text-[11px] font-semibold text-slate-400 mb-1">
                     Component Display Name
                   </label>
-                  <input
+                  <input aria-label="Component display name"
                     type="text"
                     value={selectedComponent.name}
                     onChange={(e) => onUpdateComponentName(selectedComponent.id, e.target.value)}
@@ -420,10 +420,10 @@ while True:
 
               {/* Adjustable Parameters (Dynamic by Component Type) */}
               <div className="space-y-4">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                   <Settings className="w-3.5 h-3.5 text-sky-400" />
                   Adjustable Properties
-                </h4>
+                </h2>
 
                 {/* HC-SR04 Properties */}
                 {selectedComponent.defId === 'hc-sr04' && (
@@ -435,7 +435,7 @@ while True:
                           {selectedComponent.properties.thresholdCm || 20} cm
                         </span>
                       </div>
-                      <input
+                      <input aria-label="Distance alert threshold in centimetres"
                         type="range"
                         min="2"
                         max="100"
@@ -460,7 +460,7 @@ while True:
                       {['Red', 'Green', 'Blue', 'Yellow', 'White', 'Orange'].map(col => (
                         <button
                           key={col}
-                          onClick={() => onUpdateComponentProperty(selectedComponent.id, 'color', col)}
+                          onClick={() => onUpdateComponentProperty(selectedComponent.id, 'color', col)} aria-pressed={(selectedComponent.properties.color || 'Red') === col}
                           className={cn(
                             "py-1.5 rounded-lg text-xs font-semibold border transition-all",
                             (selectedComponent.properties.color || 'Red') === col
@@ -485,7 +485,7 @@ while True:
                           {selectedComponent.properties.blinkRateMs || 500} ms
                         </span>
                       </div>
-                      <input
+                      <input aria-label="LED blink interval in milliseconds"
                         type="range"
                         min="100"
                         max="2000"
@@ -540,7 +540,7 @@ while True:
                     <label className="block text-xs font-semibold text-slate-300">Target Colour</label>
                     <div className="flex flex-wrap gap-1.5">
                       {([['Red', 220, 40, 40], ['Green', 40, 200, 60], ['Blue', 40, 80, 230], ['Yellow', 230, 210, 40], ['White', 240, 240, 240], ['Black', 15, 15, 15], ['Orange', 240, 130, 30], ['Purple', 150, 60, 200]] as Array<[string, number, number, number]>).map(([name, r, g, b]) => (
-                        <button key={name} title={name}
+                        <button aria-label={name} key={name} title={name}
                           onClick={() => {
                             onUpdateComponentProperty(selectedComponent.id, 'sensorValue', r);
                             onUpdateComponentProperty(selectedComponent.id, 'colorG', g);
@@ -580,11 +580,11 @@ while True:
                               <option value="card">White card</option>
                               <option value="fob">Blue key fob</option>
                             </select>
-                            <button title="Delete card" disabled={cards.length <= 1}
+                            <button aria-label="Delete card" title="Delete card" disabled={cards.length <= 1}
                               onClick={() => { setCards(cards.filter((_, j) => j !== i)); onUpdateComponentProperty(selectedComponent.id, 'selectedCardIndex', 0); }}
                               className="ml-auto px-2 py-1 rounded bg-slate-800 text-red-300 text-[11px] disabled:opacity-40">✕</button>
                           </div>
-                          <input value={card.uid || ''} placeholder="UID hex e.g. DE AD BE EF"
+                          <input aria-label="UID hex e.g. DE AD BE EF" value={card.uid || ''} placeholder="UID hex e.g. DE AD BE EF"
                             onChange={(e) => setCards(cards.map((c, j) => j === i ? { ...c, uid: e.target.value.toUpperCase() } : c))}
                             className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-white" />
                           <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
@@ -636,7 +636,7 @@ while True:
                         <span>Channel (0-125)</span>
                         <span className="text-sky-400 font-mono">{selectedComponent.properties.channel ?? 76}</span>
                       </div>
-                      <input type="range" min="0" max="125" step="1"
+                      <input aria-label="nRF24 channel" type="range" min="0" max="125" step="1"
                         value={selectedComponent.properties.channel ?? 76}
                         onChange={(e) => onUpdateComponentProperty(selectedComponent.id, 'channel', parseInt(e.target.value))}
                         className="w-full accent-sky-500 cursor-pointer" />
@@ -773,7 +773,7 @@ while True:
                         {selectedComponent.properties.angle ?? 90}°
                       </span>
                     </div>
-                    <input
+                    <input aria-label="Servo target angle in degrees"
                       type="range"
                       min="0"
                       max="180"
@@ -798,7 +798,7 @@ while True:
                         {selectedComponent.properties.luxThreshold || 500} ADC
                       </span>
                     </div>
-                    <input
+                    <input aria-label="Lux trigger level"
                       type="range"
                       min="50"
                       max="1023"
@@ -849,7 +849,7 @@ while True:
                       ].map(m => (
                         <button
                           key={m.id}
-                          onClick={() => onUpdateComponentProperty(selectedComponent.id, 'mode', m.id)}
+                          onClick={() => onUpdateComponentProperty(selectedComponent.id, 'mode', m.id)} aria-pressed={(selectedComponent.properties.mode || 'voltmeter') === m.id}
                           className={cn(
                             "py-2 px-1 rounded-lg text-[11px] font-bold border transition-all flex flex-col items-center gap-0.5",
                             (selectedComponent.properties.mode || 'voltmeter') === m.id
@@ -976,7 +976,7 @@ while True:
             {mcuComponents.length > 1 && (
               <div className="flex items-center gap-1 flex-wrap" role="tablist" aria-label="Arduino sketches">
                 {mcuComponents.map((mcu, i) => (
-                  <button
+                  <button aria-label={`Sketch running on ${mcuLabel(i)}`}
                     key={mcu.id}
                     role="tab"
                     aria-selected={i === activeMcuIndex}
@@ -1045,7 +1045,7 @@ while True:
 
             {/* Template Selector Dropdown & Generate Button */}
             <div className="flex items-center gap-2">
-              <select
+              <select aria-label="Starter code template"
                 value={selectedTemplateId}
                 onChange={(e) => handleSelectTemplate(e.target.value)}
                 className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-500 truncate"
@@ -1055,7 +1055,7 @@ while True:
                 ))}
               </select>
 
-              <button
+              <button aria-label="Synthesize sketch from canvas components"
                 onClick={handleGenerateCodeFromCanvas}
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 whitespace-nowrap cursor-pointer"
                 title="Synthesize sketch from canvas components"
@@ -1065,7 +1065,7 @@ while True:
               </button>
 
               {onOpenLibraries && (
-                <button
+                <button aria-label="Browse and download Arduino libraries (OneWire, Servo, DHT, LiquidCrystal_I2C, NewPing...)"
                   onClick={onOpenLibraries}
                   className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 whitespace-nowrap cursor-pointer"
                   title="Browse and download Arduino libraries (OneWire, Servo, DHT, LiquidCrystal_I2C, NewPing...)"
@@ -1105,7 +1105,7 @@ while True:
           {/* Code Footer: Copy, Download & Compile Actions */}
           <div className="p-2.5 border-t border-slate-800 bg-slate-900/80 flex items-center justify-between text-xs">
             <div className="flex items-center gap-1.5">
-              <button
+              <button aria-label="Copy code to clipboard"
                 onClick={handleCopyCode}
                 className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
                 title="Copy code to clipboard"
@@ -1113,7 +1113,7 @@ while True:
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copied ? 'Copied' : 'Copy'}</span>
               </button>
-              <button
+              <button aria-label="Download code file"
                 onClick={handleDownloadCode}
                 className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
                 title="Download code file"

@@ -150,7 +150,11 @@ export default function ContextEngine({ currentProject }: ContextEngineProps) {
       </div>
 
       <form onSubmit={(e) => generateContext(e)} className="relative">
-        <input
+        <input aria-label={
+            assistMode === 'ai'
+              ? "Prompt AI on any STEAM topic, sensor, or real-world application (e.g., How does ultrasonic echolocation work in submarines?)..."
+              : "Enter a STEAM topic (e.g., PID Control, Photosynthesis, Ultrasonic Sensors)..."
+          }
           type="text"
           value={topic}
           onChange={(e) => setTopic(e.target.value)}

@@ -569,7 +569,7 @@ export default function BlockWorkspace({
             <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
               {!isRoot && (
                 <>
-                  <button
+                  <button aria-label="Duplicate block"
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -580,7 +580,7 @@ export default function BlockWorkspace({
                   >
                     <Copy className="w-3 h-3" />
                   </button>
-                  <button
+                  <button aria-label="Delete block"
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -996,7 +996,7 @@ export default function BlockWorkspace({
           <div className="space-y-2 font-mono">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-slate-400">Variable:</span>
-              <input
+              <input aria-label="varName"
                 type="text"
                 value={block.params.varName ?? 'threshold'}
                 onChange={(e) => onUpdateBlockParam(block.id, 'varName', e.target.value)}
@@ -1131,7 +1131,7 @@ export default function BlockWorkspace({
               <span className="text-orange-400 font-bold">IF</span>
 
               {/* NOT Inversion Button */}
-              <button
+              <button aria-label="Toggle NOT (!) boolean inversion"
                 type="button"
                 onClick={() => onUpdateBlockParam(block.id, 'invertCondition', !isInverted)}
                 className={cn(
@@ -1207,7 +1207,7 @@ export default function BlockWorkspace({
               )}
 
               {isVar && (
-                <input
+                <input aria-label="varName"
                   type="text"
                   value={block.params.varName ?? 'sensorVal'}
                   onChange={(e) => onUpdateBlockParam(block.id, 'varName', e.target.value)}
@@ -1257,7 +1257,7 @@ export default function BlockWorkspace({
               )}
 
               {isCustom && (
-                <input
+                <input aria-label="e.g. digitalRead(2) == LOW"
                   type="text"
                   value={block.params.customCondition ?? 'digitalRead(2) == LOW'}
                   onChange={(e) => onUpdateBlockParam(block.id, 'customCondition', e.target.value)}
@@ -1397,7 +1397,7 @@ export default function BlockWorkspace({
                 )}
 
                 {isVar2 && (
-                  <input
+                  <input aria-label="varName"
                     type="text"
                     value={block.params.varName2 ?? 'sensorVal2'}
                     onChange={(e) => onUpdateBlockParam(block.id, 'varName2', e.target.value)}
@@ -1447,7 +1447,7 @@ export default function BlockWorkspace({
                 )}
 
                 {isCustom2 && (
-                  <input
+                  <input aria-label="e.g. analogRead(A0) < 400"
                     type="text"
                     value={block.params.customCondition2 ?? 'analogRead(A0) < 400'}
                     onChange={(e) => onUpdateBlockParam(block.id, 'customCondition2', e.target.value)}
@@ -1456,7 +1456,7 @@ export default function BlockWorkspace({
                   />
                 )}
 
-                <button
+                <button aria-label="Remove compound condition"
                   type="button"
                   onClick={() => onUpdateBlockParam(block.id, 'logicOp', 'none')}
                   className="ml-auto p-1 text-slate-500 hover:text-red-400 rounded transition-colors"
@@ -1550,7 +1550,7 @@ export default function BlockWorkspace({
                 className="w-14 bg-transparent text-center font-bold text-white outline-none"
               />
             </div>
-            <input
+            <input aria-label="Value"
               type="range"
               min="0"
               max="255"
@@ -1971,7 +1971,7 @@ export default function BlockWorkspace({
               onChange={(e) => onUpdateBlockParam(block.id, 'speed', parseInt(e.target.value, 10))}
               className="w-14 bg-slate-900 border border-white/15 rounded text-center text-white font-bold"
             />
-            <input
+            <input aria-label="Motor speed"
               type="range"
               min="0"
               max="255"
@@ -2101,7 +2101,7 @@ export default function BlockWorkspace({
             </select>
 
             {isNot ? (
-              <input
+              <input aria-label="Condition to invert"
                 type="text"
                 value={block.params.cond ?? 'digitalRead(2) == HIGH'}
                 onChange={(e) => onUpdateBlockParam(block.id, 'cond', e.target.value)}
@@ -2110,7 +2110,7 @@ export default function BlockWorkspace({
               />
             ) : (
               <>
-                <input
+                <input aria-label="Condition 1"
                   type="text"
                   value={block.params.leftCond ?? 'distance < 20'}
                   onChange={(e) => onUpdateBlockParam(block.id, 'leftCond', e.target.value)}
@@ -2118,7 +2118,7 @@ export default function BlockWorkspace({
                   className="w-28 bg-slate-900 border border-white/15 rounded px-2 py-0.5 text-xs text-cyan-300 font-bold"
                 />
                 <span className="text-purple-400 font-bold">{block.params.op === '||' ? 'OR' : 'AND'}</span>
-                <input
+                <input aria-label="Condition 2"
                   type="text"
                   value={block.params.rightCond ?? 'analogRead(A0) < 400'}
                   onChange={(e) => onUpdateBlockParam(block.id, 'rightCond', e.target.value)}
@@ -2518,7 +2518,7 @@ export default function BlockWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-2 p-2 bg-[#0c1017] border border-white/10 rounded-xl text-xs">
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1 bg-black/50 border border-white/10 rounded-lg p-0.5">
-            <button
+            <button aria-label="Zoom out"
               type="button"
               onClick={handleZoomOut}
               className="p-1 text-slate-400 hover:text-white rounded hover:bg-white/10 transition-colors"
@@ -2529,7 +2529,7 @@ export default function BlockWorkspace({
             <span className="px-1.5 font-mono text-[11px] text-slate-300">
               {zoomLevel}%
             </span>
-            <button
+            <button aria-label="Zoom in"
               type="button"
               onClick={handleZoomIn}
               className="p-1 text-slate-400 hover:text-white rounded hover:bg-white/10 transition-colors"
@@ -2537,7 +2537,7 @@ export default function BlockWorkspace({
             >
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
-            <button
+            <button aria-label="Reset Zoom to 100%"
               type="button"
               onClick={handleResetZoom}
               className="p-1 text-slate-400 hover:text-white rounded hover:bg-white/10 transition-colors"
@@ -2547,7 +2547,7 @@ export default function BlockWorkspace({
             </button>
           </div>
 
-          <button
+          <button aria-label="Toggle canvas dot grid pattern"
             type="button"
             onClick={() => setShowGrid(!showGrid)}
             className={cn(
@@ -2560,7 +2560,7 @@ export default function BlockWorkspace({
             <span>Grid</span>
           </button>
 
-          <button
+          <button aria-label="Open Onboarding Guide & Block Categories Tour"
             type="button"
             onClick={() => handleOpenGuide(0)}
             className="px-2.5 py-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 hover:text-white text-[11px] font-semibold flex items-center gap-1.5 transition-all shadow-sm"

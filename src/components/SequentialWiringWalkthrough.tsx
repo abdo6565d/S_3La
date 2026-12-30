@@ -163,7 +163,7 @@ export default function SequentialWiringWalkthrough({
 
         {/* Global Action Buttons */}
         <div className="flex items-center flex-wrap gap-2 text-xs">
-          <button
+          <button aria-label="Copy as Markdown document"
             onClick={copyAsMarkdown}
             className="px-3 py-1.5 bg-black/40 hover:bg-black/60 border border-lab-border rounded-lg text-lab-text font-medium flex items-center gap-1.5 transition-colors"
             title="Copy as Markdown document"
@@ -173,7 +173,7 @@ export default function SequentialWiringWalkthrough({
           </button>
 
           {onResetGuides && (
-            <button
+            <button aria-label="Reset steps to standard generated sequence"
               onClick={onResetGuides}
               className="px-3 py-1.5 bg-black/40 hover:bg-black/60 border border-lab-border rounded-lg text-lab-muted hover:text-white font-medium flex items-center gap-1.5 transition-colors"
               title="Reset steps to standard generated sequence"
@@ -346,7 +346,7 @@ export default function SequentialWiringWalkthrough({
                     )}>
                       {compCompletedCount}/{compTotalCount} Steps
                     </span>
-                    <button
+                    <button aria-label="Add a custom physical step"
                       onClick={(e) => {
                         e.stopPropagation();
                         setEditingStep({
@@ -406,7 +406,7 @@ export default function SequentialWiringWalkthrough({
                             <div className="flex items-start justify-between gap-3">
                               {/* Step Checkbox & Number */}
                               <div className="flex items-start gap-3 flex-1">
-                                <button
+                                <button aria-label={step.completed ? "Mark incomplete" : "Mark as connected"}
                                   onClick={() => toggleStepCompleted(guide.componentId, step.id)}
                                   className="mt-0.5 text-lab-muted hover:text-white transition-colors shrink-0"
                                   title={step.completed ? "Mark incomplete" : "Mark as connected"}
@@ -460,7 +460,7 @@ export default function SequentialWiringWalkthrough({
 
                               {/* Action Buttons for Step */}
                               <div className="flex items-center gap-1 shrink-0">
-                                <button
+                                <button aria-label="Edit / Customize this step"
                                   onClick={() => setEditingStep({
                                     compId: guide.componentId,
                                     step: { ...step },
@@ -471,7 +471,7 @@ export default function SequentialWiringWalkthrough({
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
-                                <button
+                                <button aria-label="Delete this step"
                                   onClick={() => handleDeleteStep(guide.componentId, step.id)}
                                   className="p-1 text-lab-muted hover:text-red-400 transition-colors"
                                   title="Delete this step"
@@ -495,7 +495,7 @@ export default function SequentialWiringWalkthrough({
       {/* Edit / Specify Step Modal */}
       <AnimatePresence>
         {editingStep && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" aria-label="Guided wiring walkthrough" className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -520,7 +520,7 @@ export default function SequentialWiringWalkthrough({
               <form onSubmit={handleSaveStep} className="space-y-4 text-xs">
                 <div>
                   <label className="text-lab-muted block mb-1">Instruction Text (Physical Action)</label>
-                  <textarea
+                  <textarea aria-label="e.g. The long leg of the LED connects to leg 1 of the 220Ω resistor at Row E Col 15..."
                     rows={3}
                     required
                     placeholder="e.g. The long leg of the LED connects to leg 1 of the 220Ω resistor at Row E Col 15..."
@@ -536,7 +536,7 @@ export default function SequentialWiringWalkthrough({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-lab-muted block mb-1">Origin Point / Component Leg</label>
-                    <input
+                    <input aria-label="e.g. LED Anode (Long Leg)"
                       type="text"
                       required
                       placeholder="e.g. LED Anode (Long Leg)"
@@ -550,7 +550,7 @@ export default function SequentialWiringWalkthrough({
                   </div>
                   <div>
                     <label className="text-lab-muted block mb-1">Destination Point / Pin</label>
-                    <input
+                    <input aria-label="e.g. Resistor Leg 1 (Row E Col 15)"
                       type="text"
                       required
                       placeholder="e.g. Resistor Leg 1 (Row E Col 15)"
@@ -567,7 +567,7 @@ export default function SequentialWiringWalkthrough({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-lab-muted block mb-1">Wire / Connection Type</label>
-                    <input
+                    <input aria-label="e.g. Series Breadboard Tie-Point"
                       type="text"
                       placeholder="e.g. Series Breadboard Tie-Point"
                       value={editingStep.step.wireType || ''}
@@ -580,7 +580,7 @@ export default function SequentialWiringWalkthrough({
                   </div>
                   <div>
                     <label className="text-lab-muted block mb-1">Physical Note / Builder Tip (Optional)</label>
-                    <input
+                    <input aria-label="e.g. Prevents excessive current"
                       type="text"
                       placeholder="e.g. Prevents excessive current"
                       value={editingStep.step.details || ''}
