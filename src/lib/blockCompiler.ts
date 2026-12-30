@@ -946,6 +946,10 @@ export function compileBlocksToCpp(blocks: CodeBlock[]): string {
   let needsWire = false;
   let needsBluetooth = false;
   let needsDFPlayer = false;
+  let needsRFID = false;
+  let needsKeypad = false;
+  let needsColor = false;
+  let needsMAX30102 = false;
 
   let dhtPin = '2';
   let dsPin = '2';
@@ -1024,6 +1028,19 @@ export function compileBlocksToCpp(blocks: CodeBlock[]): string {
       case 'sensor_mpu6050': needsMPU = true; needsWire = true; break;
       case 'comm_bluetooth_hc05': needsBluetooth = true; break;
       case 'actuator_dfplayer': needsDFPlayer = true; break;
+      case 'sensor_rfid': needsRFID = true; noteAssigned('rfidOk', 'bool'); break;
+      case 'sensor_max30102': needsMAX30102 = true; noteAssigned('bpm'); noteAssigned('spo2'); noteAssigned('irValue', 'long'); break;
+      case 'sensor_keypad': needsKeypad = true; noteAssigned('key'); break;
+      case 'sensor_color_tcs3200':
+        needsColor = true;
+        notePinMode(p.s0Pin ?? '4', 'OUTPUT', '4'); notePinMode(p.s1Pin ?? '5', 'OUTPUT', '5');
+        notePinMode(p.s2Pin ?? '6', 'OUTPUT', '6'); notePinMode(p.s3Pin ?? '7', 'OUTPUT', '7');
+        notePinMode(p.outPin ?? '8', 'INPUT', '8');
+        noteAssigned('redPulse', 'long'); noteAssigned('greenPulse', 'long'); noteAssigned('bluePulse', 'long');
+        break;
+      case 'actuator_rgb_led':
+        notePinMode(p.rPin ?? '9', 'OUTPUT', '9'); notePinMode(p.gPin ?? '10', 'OUTPUT', '10'); notePinMode(p.bPin ?? '11', 'OUTPUT', '11');
+        break;
       case 'io_pin_mode':
         explicitPinModes.add(sanitizePin(p.pin, '13'));
         break;
@@ -1042,9 +1059,9 @@ export function compileBlocksToCpp(blocks: CodeBlock[]): string {
         notePinMode(p.pin, 'OUTPUT', '5');
         break;
       case 'actuator_motor_driver':
-        notePinMode('2', 'OUTPUT', '2');
-        notePinMode('3', 'OUTPUT', '3');
-        notePinMode('9', 'OUTPUT', '9');
+        notePinMode(p.in1Pin ?? '7', 'OUTPUT', '7'); notePinMode(p.in2Pin ?? '8', 'OUTPUT', '8');
+        notePinMode(p.in3Pin ?? '12', 'OUTPUT', '12'); notePinMode(p.in4Pin ?? '13', 'OUTPUT', '13');
+        notePinMode(p.enaPin ?? '5', 'OUTPUT', '5'); notePinMode(p.enbPin ?? '6', 'OUTPUT', '6');
         break;
       case 'actuator_buzzer_tone':
       case 'actuator_buzzer_stop':
@@ -1060,6 +1077,9 @@ export function compileBlocksToCpp(blocks: CodeBlock[]): string {
         break;
       case 'io_analog_read':
       case 'sensor_ldr':
+      case 'sensor_flex':
+      case 'sensor_flame':
+      case 'sensor_sound':
       case 'sensor_water_level':
       case 'sensor_soil_moisture':
       case 'sensor_gas_mq2':
@@ -1068,6 +1088,11 @@ export function compileBlocksToCpp(blocks: CodeBlock[]): string {
         break;
       case 'sensor_joystick':
         noteAssigned('joyX'); noteAssigned('joyY'); noteAssigned('joyBtn');
+        notePinMode(p.swPin ?? '2', 'INPUT_PULLUP', '2');
+        break;
+      case 'sensor_switch':
+        notePinMode(p.pin ?? '2', 'INPUT_PULLUP', '2');
+        noteAssigned(sanitizeIdentifier(p.varName, 'switchOn'));
         break;
       case 'var_declare': {
         const name = sanitizeIdentifier(p.varName, 'value');
@@ -1152,7 +1177,27 @@ export function compileBlocksToCpp(blocks: CodeBlock[]): string {
   }
   if (needsDFPlayer) {
     includes.add('#include <SoftwareSerial.h>');
+    includes.add('#include <DFRobotDFPlayerMini.h>');
     globals.push('SoftwareSerial dfpSerial(10, 11); // RX, TX for DFPlayer Mini');
+    globals.push('DFRobotDFPlayerMini dfPlayer;');
+  }
+  if (needsRFID) {
+    includes.add('#include <SPI.h>');
+    includes.add('#include <MFRC522.h>');
+    globals.push('MFRC522 rfid(10, 9); // SS=D10, RST=D9, SCK=D13, MOSI=D11, MISO=D12, 3.3V');
+  }
+  if (needsMAX30102) {
+    includes.add('#include <Wire.h>');
+    includes.add('#include "MAX30105.h"');
+    includes.add('#include "heartRate.h"');
+    globals.push('MAX30105 particleSensor; // SDA=A4 SCL=A5');
+  }
+  if (needsKeypad) {
+    includes.add('#include <Keypad.h>');
+    globals.push("char keys[4][4] = {{'1','2','3','A'},{'4','5','6','B'},{'7','8','9','C'},{'*','0','#','D'}};");
+    globals.push('byte rowPins[4] = {9, 8, 7, 6};');
+    globals.push('byte colPins[4] = {5, 4, 3, 2};');
+    globals.push('Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4);');
   }
 
   // Declared variables first, then auto-declared assignment targets
@@ -1300,20 +1345,31 @@ long readUltrasonicDistance(int trigPin, int echoPin) {
             ? `constrain(${expressionToCpp(p.expr)}, 0, 255)`
             : String(Math.max(0, Math.min(255, Number(p.speed ?? 200) || 0)));
           const dir = p.direction || 'FORWARD';
+          const in1 = sanitizePin(p.in1Pin ?? '7', '7'); const in2 = sanitizePin(p.in2Pin ?? '8', '8');
+          const in3 = sanitizePin(p.in3Pin ?? '12', '12'); const in4 = sanitizePin(p.in4Pin ?? '13', '13');
+          const ena = sanitizePin(p.enaPin ?? '5', '5'); const enb = sanitizePin(p.enbPin ?? '6', '6');
           if (dir === 'STOP') {
-            lines.push(`${indent}digitalWrite(2, LOW);`);
-            lines.push(`${indent}digitalWrite(3, LOW);`);
-            lines.push(`${indent}analogWrite(9, 0); // Motor ENA`);
+            lines.push(`${indent}analogWrite(${ena}, 0); analogWrite(${enb}, 0); // L298N stop both motors`);
           } else {
-            lines.push(`${indent}digitalWrite(2, ${dir === 'FORWARD' ? 'HIGH' : 'LOW'});`);
-            lines.push(`${indent}digitalWrite(3, ${dir === 'FORWARD' ? 'LOW' : 'HIGH'});`);
-            lines.push(`${indent}analogWrite(9, ${spd}); // Motor ENA`);
+            lines.push(`${indent}digitalWrite(${in1}, ${dir === 'FORWARD' ? 'HIGH' : 'LOW'}); digitalWrite(${in2}, ${dir === 'FORWARD' ? 'LOW' : 'HIGH'}); analogWrite(${ena}, ${spd}); // motor A`);
+            lines.push(`${indent}digitalWrite(${in3}, ${dir === 'FORWARD' ? 'HIGH' : 'LOW'}); digitalWrite(${in4}, ${dir === 'FORWARD' ? 'LOW' : 'HIGH'}); analogWrite(${enb}, ${spd}); // motor B`);
           }
+          break;
+        }
+
+        case 'actuator_rgb_led': {
+          const r = Math.max(0, Math.min(255, Number(p.r ?? 255) || 0));
+          const g = Math.max(0, Math.min(255, Number(p.g ?? 90) || 0));
+          const bch = Math.max(0, Math.min(255, Number(p.b ?? 0) || 0));
+          lines.push(`${indent}analogWrite(${sanitizePin(p.rPin ?? '9', '9')}, ${r}); analogWrite(${sanitizePin(p.gPin ?? '10', '10')}, ${g}); analogWrite(${sanitizePin(p.bPin ?? '11', '11')}, ${bch}); // RGB mix`);
           break;
         }
 
         case 'io_analog_read':
         case 'sensor_ldr':
+        case 'sensor_flex':
+        case 'sensor_flame':
+        case 'sensor_sound':
         case 'sensor_water_level':
         case 'sensor_soil_moisture':
         case 'sensor_gas_mq2':
@@ -1400,14 +1456,34 @@ long readUltrasonicDistance(int trigPin, int echoPin) {
           break;
 
         case 'sensor_joystick':
-          lines.push(`${indent}joyX = analogRead(A0);`);
-          lines.push(`${indent}joyY = analogRead(A1);`);
-          lines.push(`${indent}joyBtn = digitalRead(2);`);
+          lines.push(`${indent}joyX = analogRead(${sanitizePin(p.xPin ?? 'A0', 'A0')}); // centre ~512`);
+          lines.push(`${indent}joyY = analogRead(${sanitizePin(p.yPin ?? 'A1', 'A1')});`);
+          lines.push(`${indent}joyBtn = digitalRead(${sanitizePin(p.swPin ?? '2', '2')}); // LOW = pressed (INPUT_PULLUP)`);
+          break;
+
+        case 'sensor_switch':
+          lines.push(`${indent}${sanitizeIdentifier(p.varName, 'switchOn')} = digitalRead(${sanitizePin(p.pin ?? '2', '2')}) == LOW; // ON/OFF switch to GND`);
+          break;
+
+        case 'sensor_rfid':
+          lines.push(`${indent}rfidOk = false;`);
+          lines.push(`${indent}if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {`);
+          lines.push(`${indent}  Serial.print("Card UID:");`);
+          lines.push(`${indent}  for (byte i = 0; i < rfid.uid.size; i++) { Serial.print(" "); Serial.print(rfid.uid.uidByte[i], HEX); }`);
+          lines.push(`${indent}  Serial.println();`);
+          lines.push(`${indent}  rfidOk = true;`);
+          lines.push(`${indent}  rfid.PICC_HaltA();`);
+          lines.push(`${indent}}`);
+          break;
+
+        case 'sensor_max30102':
+          lines.push(`${indent}irValue = particleSensor.getIR();`);
+          lines.push(`${indent}bpm = particleSensor.getBPM();`);
+          lines.push(`${indent}spo2 = particleSensor.getSpO2();`);
           break;
 
         case 'sensor_keypad':
-          lines.push(`${indent}// Sample 4x4 matrix keypad input`);
-          lines.push(`${indent}char key = '0'; // Read keypad state`);
+          lines.push(`${indent}key = keypad.getKey(); // 0 = no key pressed`);
           break;
 
         case 'actuator_buzzer_tone':
@@ -1448,19 +1524,13 @@ long readUltrasonicDistance(int trigPin, int echoPin) {
 
         case 'actuator_dfplayer': {
           const cmd = p.command || 'play';
-          if (cmd === 'volume') {
-            lines.push(`${indent}// DFPlayer Mini: Set volume`);
-            lines.push(`${indent}dfpSerial.write(0x7E); dfpSerial.write(0xFF); dfpSerial.write(0x06); dfpSerial.write(0x06); dfpSerial.write(0x00); dfpSerial.write(0x00); dfpSerial.write(${sanitizeNumber(p.volume ?? 20, 20)}); dfpSerial.write(0xEF);`);
-          } else if (cmd === 'pause') {
-            lines.push(`${indent}// DFPlayer Mini: Pause audio`);
-            lines.push(`${indent}dfpSerial.write(0x7E); dfpSerial.write(0xFF); dfpSerial.write(0x06); dfpSerial.write(0x0E); dfpSerial.write(0x00); dfpSerial.write(0x00); dfpSerial.write(0x00); dfpSerial.write(0xEF);`);
-          } else if (cmd === 'next') {
-            lines.push(`${indent}// DFPlayer Mini: Next track`);
-            lines.push(`${indent}dfpSerial.write(0x7E); dfpSerial.write(0xFF); dfpSerial.write(0x06); dfpSerial.write(0x01); dfpSerial.write(0x00); dfpSerial.write(0x00); dfpSerial.write(0x00); dfpSerial.write(0xEF);`);
-          } else {
-            lines.push(`${indent}// DFPlayer Mini: Play track #${p.track ?? 1}`);
-            lines.push(`${indent}dfpSerial.write(0x7E); dfpSerial.write(0xFF); dfpSerial.write(0x06); dfpSerial.write(0x03); dfpSerial.write(0x00); dfpSerial.write(0x00); dfpSerial.write(${sanitizeNumber(p.track ?? 1, 1)}); dfpSerial.write(0xEF);`);
-          }
+          if (cmd === 'volume') lines.push(`${indent}dfPlayer.volume(${sanitizeNumber(p.volume ?? 20, 20)}); // 0-30`);
+          else if (cmd === 'pause') lines.push(`${indent}dfPlayer.pause();`);
+          else if (cmd === 'start') lines.push(`${indent}dfPlayer.start();`);
+          else if (cmd === 'stop') lines.push(`${indent}dfPlayer.stop();`);
+          else if (cmd === 'next') lines.push(`${indent}dfPlayer.next();`);
+          else if (cmd === 'previous') lines.push(`${indent}dfPlayer.previous();`);
+          else lines.push(`${indent}dfPlayer.play(${sanitizeNumber(p.track ?? 1, 1)}); // 000${sanitizeNumber(p.track ?? 1, 1)}.mp3`);
           break;
         }
 
@@ -1477,10 +1547,14 @@ long readUltrasonicDistance(int trigPin, int echoPin) {
           break;
         }
 
-        case 'sensor_color_tcs3200':
-          lines.push(`${indent}// Read TCS3200 Color Sensor`);
-          lines.push(`${indent}int colorFreq = pulseIn(${sanitizePin(p.outPin, '4')}, LOW);`);
+        case 'sensor_color_tcs3200': {
+          const s2 = sanitizePin(p.s2Pin ?? '6', '6'); const s3 = sanitizePin(p.s3Pin ?? '7', '7');
+          const out = sanitizePin(p.outPin ?? '8', '8');
+          lines.push(`${indent}digitalWrite(${s2}, LOW); digitalWrite(${s3}, LOW); redPulse = pulseIn(${out}, LOW);`);
+          lines.push(`${indent}digitalWrite(${s2}, HIGH); digitalWrite(${s3}, HIGH); greenPulse = pulseIn(${out}, LOW);`);
+          lines.push(`${indent}digitalWrite(${s2}, LOW); digitalWrite(${s3}, HIGH); bluePulse = pulseIn(${out}, LOW);`);
           break;
+        }
 
         case 'sensor_rotary_encoder':
           lines.push(`${indent}int clkVal = digitalRead(2);`);
@@ -1582,7 +1656,14 @@ long readUltrasonicDistance(int trigPin, int echoPin) {
     setupLines.push('  lcd.backlight();');
   }
   if (needsBluetooth) setupLines.push('  btSerial.begin(9600);');
-  if (needsDFPlayer) setupLines.push('  dfpSerial.begin(9600);');
+  if (needsDFPlayer) {
+    setupLines.push('  dfpSerial.begin(9600);');
+    setupLines.push('  dfPlayer.begin(dfpSerial);');
+    setupLines.push('  dfPlayer.volume(20);');
+  }
+  if (needsRFID) { setupLines.push('  SPI.begin();'); setupLines.push('  rfid.PCD_Init();'); }
+  if (needsMAX30102) { setupLines.push('  particleSensor.begin();'); setupLines.push('  particleSensor.setup();'); }
+  if (needsColor) setupLines.push('  digitalWrite(4, HIGH); digitalWrite(5, LOW); // TCS3200 20% scaling');
 
   if (setupBlock?.children) {
     setupLines.push(...compileBlockList(setupBlock.children, '  '));

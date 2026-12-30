@@ -35,6 +35,7 @@ import { DHT11DiagnosticVisualizerModal } from '../DHT11DiagnosticVisualizerModa
 import { CircuitPhysicsEngine } from '../../lib/circuitPhysicsEngine';
 import { serialBridge } from '../../lib/serialCommunicationBridge';
 import { buzzerAudio } from '../../lib/buzzerAudio';
+import { dfSoundUrl } from '../../lib/dfSounds';
 import { SavedProject } from '../../constants';
 import { UserAccount } from '../../types/auth';
 
@@ -390,6 +391,38 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
       simulationState.actuatorStates.buzzerFrequency, simulationState.actuatorStates.buzzerDuty,
       buzzerMuted, buzzerVolume]);
   useEffect(() => () => buzzerAudio.silence(), []);
+
+  // DFPlayer Mini audio: plays the SD track through the wired speaker only
+  // while the engine says playing + speaker connected + powered. The global
+  // mute/volume control applies on top of the DFPlayer volume (0-30).
+  const dfAudioRef = React.useRef<{ el: HTMLAudioElement; key: string } | null>(null);
+  const dfElem: any = Object.values(simulationState.elementStates || {}).find((e: any) => e.defId === 'dfplayer-mini');
+  const dfMetrics = dfElem?.customMetrics || {};
+  const dfKey = simulationState.isRunning && dfMetrics.playing === 'yes'
+    ? `${dfElem.compId}:${dfMetrics.track}:${dfMetrics.nonce}` : '';
+  useEffect(() => {
+    let cancelled = false;
+    const stop = () => {
+      if (dfAudioRef.current) { dfAudioRef.current.el.pause(); dfAudioRef.current = null; }
+    };
+    if (!dfKey || buzzerMuted) { stop(); return; }
+    if (dfAudioRef.current?.key === dfKey) {
+      dfAudioRef.current.el.volume = Math.min(1, (Number(dfMetrics.volume ?? 20) / 30) * buzzerVolume);
+      return;
+    }
+    stop();
+    dfSoundUrl(Number(dfMetrics.track ?? 1)).then((url) => {
+      if (cancelled || !url) return;
+      const el = new Audio(url);
+      el.volume = Math.min(1, (Number(dfMetrics.volume ?? 20) / 30) * buzzerVolume);
+      dfAudioRef.current = { el, key: dfKey };
+      el.play().catch(() => { /* audio unlocks on Run click */ });
+    });
+    return () => { cancelled = true; };
+  }, [dfKey, buzzerMuted, buzzerVolume, dfMetrics.volume, dfMetrics.track]);
+  useEffect(() => () => { dfAudioRef.current?.el.pause(); }, []);
+
+
 
   // Compile & Start/Stop Simulation
   const handleToggleSimulation = () => {

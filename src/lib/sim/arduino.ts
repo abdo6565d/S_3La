@@ -39,6 +39,12 @@ export interface ArduinoHost {
   /** Sensor library reads, conditioned on real wiring by the engine. */
   dhtRead(pin: number, kind: 'temperature' | 'humidity'): number;
   ds18b20Read(pin: number): number;
+  /** MFRC522: action init/isNew/read/halt; read returns UID bytes or null. */
+  rfid(ssPin: number, rstPin: number, action: 'init' | 'isNew' | 'read' | 'halt'): number | number[] | null;
+  dfplayer(serialRxPin: number, serialTxPin: number, action: string, arg?: number, arg2?: number): number | null;
+  /** Keypad getKey: char code of pressed key, 0 = NO_KEY. */
+  keypad(rowPins: number[], colPins: number[]): number;
+  max30102(action: 'begin' | 'getIR' | 'checkForBeat' | 'getBPM' | 'getSpO2'): number;
   lcdInit(address: number, cols: number, rows: number): void;
   lcdPrint(text: string): void;
   lcdSetCursor(col: number, row: number): void;
@@ -242,6 +248,7 @@ class Parser {
         const classTok = this.expectId();
         const nameTok = this.expectId();
         let args: Node[] = [];
+        if (this.eat('=')) this.expectId(); // Keypad keypad = Keypad(...)
         if (this.eat('(')) {
           args = this.parseArgList();
           this.expect(')');
@@ -281,7 +288,7 @@ class Parser {
       if (!nameTok) nameTok = this.expectId();
       let arraySize: Node | null = null;
       let isArray = false;
-      if (this.eat('[')) {
+      while (this.eat('[')) {
         isArray = true;
         if (!this.at(']')) arraySize = this.parseExpression();
         this.expect(']');
@@ -411,10 +418,11 @@ class Parser {
       }
       this.pos = save;
       // Local object: Servo s; (capitalized class name followed by identifier)
-      if (/^[A-Z]/.test(t.value) && this.peek(1).kind === 'id' && [';', '('].includes(this.peek(2).value)) {
+      if (/^[A-Z]/.test(t.value) && this.peek(1).kind === 'id' && [';', '(', '='].includes(this.peek(2).value)) {
         const classTok = this.next();
         const nameTok = this.next();
         let args: Node[] = [];
+        if (this.eat('=')) this.expectId();
         if (this.eat('(')) { args = this.parseArgList(); this.expect(')'); }
         this.expect(';');
         return { kind: 'object', className: classTok.value, name: nameTok.value, args, line: t.line };
@@ -535,7 +543,7 @@ class Parser {
   parsePrimary(): Node {
     const t = this.next();
     if (t.kind === 'num') {
-      const raw = t.value.replace(/[uUlLfF]+$/, '');
+      const raw = /^0[xX]/.test(t.value) ? t.value.replace(/[uUlL]+$/, '') : t.value.replace(/[uUlLfF]+$/, '');
       const value = /^0[xX]/.test(raw) ? parseInt(raw, 16)
         : /^0[bB]/.test(raw) ? parseInt(raw.slice(2), 2)
         : parseFloat(raw);
@@ -621,6 +629,8 @@ interface LibraryObject {
   args: any[];
   attachedPin?: number;
   lastAngle?: number;
+  uid?: { size: number; uidByte: number[]; sak: number };
+  serialPins?: { rx: number; tx: number };
 }
 
 type InterruptMode = 'LOW' | 'HIGH' | 'CHANGE' | 'FALLING' | 'RISING';
@@ -1134,6 +1144,7 @@ export class ArduinoRuntime {
     // Method calls: Serial.println, servo.write, dht.readTemperature, lcd.print
     if (callee.kind === 'member') {
       const method = callee.member as string;
+      if (callee.target.kind === 'id' && callee.target.name === 'SPI') return 0; // SPI.begin() etc.
       if (callee.target.kind === 'id' && callee.target.name === 'Serial') {
         return this.serialCall(method, args);
       }
@@ -1191,6 +1202,9 @@ export class ArduinoRuntime {
       case 'noInterrupts': this.interruptsEnabled = false; return 0;
       case 'shiftOut': case 'shiftIn': return 0;
       case 'String': return formatArduinoValue(args[0]);
+      case 'makeKeymap': return args[0] ?? 0;
+      case 'checkForBeat': return this.host.max30102('checkForBeat');
+      case 'sizeof': return Array.isArray(args[0]) ? args[0].length : 1;
       case 'int': case 'long': case 'byte': case 'char': return Math.trunc(num(0));
       case 'float': case 'double': return num(0);
     }
@@ -1304,6 +1318,63 @@ export class ArduinoRuntime {
           return 0;
         }
         if (method === 'home') { this.host.lcdSetCursor(0, 0); return 0; }
+        return 0;
+      }
+      case 'MAX30105':
+      case 'MAX30102': {
+        if (method === 'begin') return this.host.max30102('begin');
+        if (method === 'getIR') return this.host.max30102('getIR');
+        if (method === 'checkForBeat') return this.host.max30102('checkForBeat');
+        if (method === 'getBPM' || method === 'getHeartRate') return this.host.max30102('getBPM');
+        if (method === 'getSpO2' || method === 'readSpO2' || method === 'getOxygen') return this.host.max30102('getSpO2');
+        return 0; // setup(), setPulseAmplitudeRed(), etc.
+      }
+      case 'Keypad': {
+        if (method === 'getKey') {
+          const rows = Array.isArray(obj.args[1]) ? obj.args[1].map((v: any) => Math.trunc(toNumber(v))) : [9, 8, 7, 6];
+          const cols = Array.isArray(obj.args[2]) ? obj.args[2].map((v: any) => Math.trunc(toNumber(v))) : [5, 4, 3, 2];
+          return this.host.keypad(rows, cols);
+        }
+        return 0;
+      }
+      case 'SoftwareSerial': {
+        return 0; // begin(9600), write() etc. accepted; DFPlayer reads pins from constructor
+      }
+      case 'DFRobotDFPlayerMini': {
+        const pins = obj.serialPins || { rx: 10, tx: 11 };
+        const num = (i: number, d: number) => Math.trunc(toNumber(args[i] ?? d));
+        if (method === 'begin') {
+          const serialObj = args[0] as LibraryObject | undefined;
+          if (serialObj && serialObj.__lib === 'SoftwareSerial') {
+            obj.serialPins = { rx: Math.trunc(toNumber(serialObj.args[0] ?? 10)), tx: Math.trunc(toNumber(serialObj.args[1] ?? 11)) };
+          }
+          const p2 = obj.serialPins || pins;
+          return this.host.dfplayer(p2.rx, p2.tx, 'begin') ? 1 : 0;
+        }
+        if (method === 'volume') return this.host.dfplayer(pins.rx, pins.tx, 'volume', num(0, 20)) ?? 0;
+        if (method === 'play') return this.host.dfplayer(pins.rx, pins.tx, 'play', num(0, 1)) ?? 0;
+        if (method === 'playFolder') return this.host.dfplayer(pins.rx, pins.tx, 'playFolder', num(0, 1), num(1, 1)) ?? 0;
+        if (method === 'next') return this.host.dfplayer(pins.rx, pins.tx, 'next') ?? 0;
+        if (method === 'previous') return this.host.dfplayer(pins.rx, pins.tx, 'previous') ?? 0;
+        if (method === 'pause') return this.host.dfplayer(pins.rx, pins.tx, 'pause') ?? 0;
+        if (method === 'start') return this.host.dfplayer(pins.rx, pins.tx, 'start') ?? 0;
+        if (method === 'stop') return this.host.dfplayer(pins.rx, pins.tx, 'stop') ?? 0;
+        return 0;
+      }
+      case 'MFRC522': {
+        const ssPin = Math.trunc(toNumber(obj.args[0] ?? 10));
+        const rstPin = Math.trunc(toNumber(obj.args[1] ?? 9));
+        if (!obj.uid) obj.uid = { size: 0, uidByte: [], sak: 0 };
+        if (method === 'PCD_Init' || method === 'PCD_Reset') return this.host.rfid(ssPin, rstPin, 'init') ?? 0;
+        if (method === 'PICC_IsNewCardPresent') return this.host.rfid(ssPin, rstPin, 'isNew') ? 1 : 0;
+        if (method === 'PICC_ReadCardSerial') {
+          const bytes = this.host.rfid(ssPin, rstPin, 'read');
+          if (!Array.isArray(bytes) || bytes.length === 0) return 0;
+          obj.uid = { size: bytes.length, uidByte: bytes, sak: 0x08 };
+          return 1;
+        }
+        if (method === 'PICC_HaltA') { this.host.rfid(ssPin, rstPin, 'halt'); return 0; }
+        if (method === 'PCD_StopCrypto1' || method === 'PCD_SetAntennaGain') return 0;
         return 0;
       }
       default:

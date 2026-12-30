@@ -42,6 +42,12 @@ export type BlockType =
   | 'sensor_keypad'           // 4x4 Keypad
   | 'sensor_rotary_encoder'   // Rotary Encoder
   | 'sensor_potentiometer'    // Analog Potentiometer
+  | 'sensor_switch'           // ON/OFF slide switch input
+  | 'sensor_rfid'             // RFID RC522 card read
+  | 'sensor_flex'             // Flex bend sensor
+  | 'sensor_flame'            // Flame sensor
+  | 'sensor_sound'            // KY-038 sound/clap sensor
+  | 'sensor_max30102'         // MAX30102 BPM + SpO2
   // Actuators & Outputs (Full catalog from custom builder)
   | 'actuator_servo_angle'    // SG90 Micro Servo (0-180°)
   | 'actuator_stepper_motor'  // Stepper 28BYJ-48
@@ -57,6 +63,7 @@ export type BlockType =
   | 'actuator_laser'          // Laser Diode Module
   | 'actuator_vibrator'       // Haptic Vibration Motor
   | 'actuator_pump'           // Submersible Water Pump
+  | 'actuator_rgb_led'        // RGB LED colour mix
   | 'comm_bluetooth_hc05'     // HC-05 Bluetooth Serial
   // Operators & Logic
   | 'op_compare'

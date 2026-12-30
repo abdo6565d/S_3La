@@ -1,6 +1,7 @@
 import React, { useId } from 'react';
 import { PlacedComponent, ComponentDefinition } from '../../types/circuitWorkspace';
 import { cn } from '../../lib/utils';
+import { resistorBands, formatResistance, resistanceOhmsFromProps } from '../../lib/resistorBands';
 
 interface ComponentSvgRendererProps {
   component: PlacedComponent;
@@ -51,6 +52,7 @@ interface ComponentSvgRendererProps {
     };
   };
   onAvometerModeChange?: (mode: 'voltmeter' | 'ammeter' | 'ohmmeter') => void;
+  onKeypadPress?: (key: string) => void;
 }
 
 /**
@@ -84,7 +86,8 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
   simulationValues = {},
   elementState,
   avometerReadout,
-  onAvometerModeChange
+  onAvometerModeChange,
+  onKeypadPress
 }) => {
   const { width, height } = definition;
   const props = component.properties || {};
@@ -1139,7 +1142,8 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
       // Catalog pins: (10,22) and (90,22). Real band codes:
       // 220Ω = red-red-brown-gold, 10kΩ = brown-black-orange-gold.
       const is10k = component.defId === 'resistor-10k';
-      const bands = is10k ? ['#7c4a21', '#161616', '#f97316', '#d9a441'] : ['#d93a2b', '#d93a2b', '#7c4a21', '#d9a441'];
+      const ohms = resistanceOhmsFromProps(props, is10k ? 10000 : 220);
+      const bands = resistorBands(ohms).colors;
       art = (
         <svg {...svgProps}>
           {defs}
@@ -1163,7 +1167,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             {isBurnedOut && <ellipse cx="50" cy="22" rx="13" ry="8" fill="#120c07" opacity="0.8" />}
           </g>
           <text x="50" y="42" fill="#33506b" fontSize="8" fontWeight="900" fontFamily="monospace" textAnchor="middle">
-            {props.resistance || (is10k ? '10kΩ' : '220Ω')}
+            {formatResistance(ohms)}
           </text>
         </svg>
       );
@@ -1480,6 +1484,553 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
               </text>
             </g>
           ))}
+        </svg>
+      );
+      break;
+    }
+
+    case 'joystick-module': {
+      const jx = Number(props.sensorValue ?? 512);
+      const jy = Number(props.joyY ?? 512);
+      const dx = ((jx - 512) / 512) * 13;
+      const dy = ((512 - jy) / 512) * 13;
+      const pressed = Boolean(props.joyPressed);
+      const pinXs: Array<[number, string]> = [[20, 'GND'], [38, '+5V'], [56, 'VRx'], [74, 'VRy'], [92, 'SW']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="6" y="8" width="98" height="84" rx="5" fill="#151a20" stroke="#000" strokeWidth="1.5" />
+          <rect x="14" y="16" width="34" height="34" rx="3" fill="#2a3138" stroke="#454f59" />
+          <rect x="62" y="16" width="34" height="34" rx="3" fill="#2a3138" stroke="#454f59" />
+          {silk(55, 15, 'JOYSTICK', 6.5)}
+          <circle cx="55" cy="52" r="27" fill="#0b0e12" stroke="#3a434d" strokeWidth="2" />
+          <circle cx="55" cy="52" r="20" fill="none" stroke="#232a31" strokeWidth="5" />
+          <line x1="55" y1="52" x2={55 + dx} y2={52 + dy} stroke="#8fa1b5" strokeWidth="7" strokeLinecap="round" />
+          <circle cx={55 + dx} cy={52 + dy} r={pressed ? 13 : 15} fill="#1d232a" stroke={pressed ? ORANGE : '#4a5561'} strokeWidth="2.4" />
+          <circle cx={55 + dx} cy={52 + dy} r="8.5" fill="none" stroke="#39434d" strokeWidth="2.4" />
+          <circle cx={50 + dx} cy={46 + dy} r="3" fill="#fff" opacity="0.22" />
+          {pinXs.map(([x, label]) => (
+            <g key={label}>
+              <rect x={x - 3.4} y="88" width="6.8" height="13" fill="#0d1116" stroke="#39434d" strokeWidth="0.7" />
+              <line x1={x} y1="92" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />
+              {hole(x, 100, 2)}
+              {silk(x, 86, label, 5.6)}
+            </g>
+          ))}
+          {silk(55, 109, `X ${Math.round(jx)} · Y ${Math.round(jy)}${pressed ? ' · SW' : ''}`, 6, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'on-off-switch': {
+      const on = Boolean(props.switchOn);
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <path d="M12 30 H26 M64 30 H78" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
+          {hole(12, 30, 2.2)}{hole(78, 30, 2.2)}
+          <rect x="24" y="14" width="42" height="32" rx="4" fill="#171c22" stroke="#000" strokeWidth="1.5" />
+          <rect x="29" y="21" width="32" height="18" rx="3" fill="#05080b" stroke="#39434d" />
+          <rect x={on ? 44 : 30} y="19" width="16" height="22" rx="3" fill={on ? ORANGE : '#39434d'} stroke="#0b0e12" strokeWidth="1.2" />
+          {[0, 1, 2].map(i => <line key={i} x1={(on ? 48 : 34) + i * 4} y1="23" x2={(on ? 48 : 34) + i * 4} y2="37" stroke="#0b0e12" strokeWidth="1.6" opacity="0.55" />)}
+          {silk(33, 11, 'OFF', 6.5, 'middle', on ? '#7d8b99' : '#c2410c')}
+          {silk(57, 11, 'ON', 6.5, 'middle', on ? '#15803d' : '#7d8b99')}
+          {silk(45, 56, on ? 'ON — CONNECTED' : 'OFF — CUT', 6.5, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'water-level-sensor': {
+      const level = Math.min(100, Math.max(0, Number(props.sensorValue ?? 40)));
+      const waterH = (level / 100) * 62;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <path d="M28 8 H62 V92 H28 Z" fill={`url(#${uid}-pcb-blue)`} stroke="#123c63" strokeWidth="1.4" />
+          {Array.from({ length: 7 }, (_, i) => (
+            <g key={i} stroke="#d9a441" strokeWidth="2.6">
+              <line x1="33" y1={16 + i * 9} x2="51" y2={16 + i * 9} />
+              <line x1="39" y1={20.5 + i * 9} x2="57" y2={20.5 + i * 9} />
+            </g>
+          ))}
+          <rect x="28" y={92 - waterH} width="34" height={waterH} fill="#38bdf8" opacity="0.5" />
+          <path d={`M28 ${92 - waterH} q4 -3 8 0 t9 0 t9 0 t8 0`} fill="none" stroke="#7dd3fc" strokeWidth="2" opacity={level > 0 ? 0.95 : 0} />
+          <rect x="18" y="92" width="64" height="12" rx="2" fill="#101820" stroke="#39434d" />
+          {([[24, '+'], [42, '−'], [60, 'S'], [78, 'DO']] as Array<[number, string]>).map(([x, label]) => (
+            <g key={label}><line x1={x} y1="96" x2={x} y2="111" stroke={GOLD} strokeWidth="2.2" />{hole(x, 110, 2)}{silk(x, 90, label, 5.6)}</g>
+          ))}
+          {silk(45, 119, `WATER ${Math.round(level)}%`, 6.5, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'color-sensor-tcs3200': {
+      const r = Number(metrics.red ?? props.sensorValue ?? 200);
+      const g = Number(metrics.green ?? props.colorG ?? 60);
+      const b = Number(metrics.blue ?? props.colorB ?? 40);
+      const ledOn = metrics.ledOn === 'yes';
+      const pinXs: Array<[number, string]> = [[18, 'VCC'], [34, 'GND'], [50, 'S0'], [66, 'S1'], [82, 'S2'], [98, 'S3']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="8" y="8" width="96" height="84" rx="5" fill="#14532d" stroke="#052e16" strokeWidth="1.5" />
+          {silk(52, 17, 'TCS3200', 7)}
+          {[[26, 30], [78, 30], [26, 66], [78, 66]].map(([x, y], i) => (
+            <g key={i}>
+              {ledOn && <circle cx={x} cy={y} r="11" fill="#fef9c3" opacity="0.55" className="animate-pulse" />}
+              <rect x={x - 5} y={y - 4} width="10" height="8" rx="2" fill={ledOn ? '#fefce8' : '#d6d3c4'} stroke="#78716c" />
+            </g>
+          ))}
+          <rect x="40" y="34" width="24" height="28" rx="2" fill="#111827" stroke="#374151" strokeWidth="1.4" />
+          <circle cx="52" cy="48" r="8" fill={`rgb(${r},${g},${b})`} stroke="#e5e7eb" strokeWidth="1.4" />
+          <circle cx="49" cy="45" r="2.4" fill="#fff" opacity="0.75" />
+          {pinXs.map(([x, label]) => (
+            <g key={label}><line x1={x} y1="90" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 88, label, 5.4)}</g>
+          ))}
+          <line x1="102" y1="34" x2="111" y2="34" stroke={GOLD} strokeWidth="2.2" />{hole(110, 34, 2)}{silk(100, 28, 'LED', 5.4)}
+          <line x1="102" y1="60" x2="111" y2="60" stroke={GOLD} strokeWidth="2.2" />{hole(110, 60, 2)}{silk(100, 54, 'OUT', 5.4)}
+          {silk(56, 109, `RGB ${r},${g},${b}${metrics.frequencyHz ? ` · ${metrics.frequencyHz}Hz` : ''}`, 6, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'l298n-driver': {
+      const dirA = String(metrics.motorADirection || 'STOP');
+      const dirB = String(metrics.motorBDirection || 'STOP');
+      const pinXs: Array<[number, string]> = [[20, 'ENA'], [36, 'IN1'], [52, 'IN2'], [68, 'IN3'], [84, 'IN4'], [100, 'ENB'], [124, 'VS'], [140, 'GND'], [156, '5V']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="6" y="8" width="148" height="104" rx="5" fill="#b91c1c" stroke="#7f1d1d" strokeWidth="1.6" />
+          {silk(78, 17, 'L298N', 8)}
+          {/* heatsink */}
+          <rect x="52" y="22" width="52" height="44" fill="#1f2937" stroke="#030712" strokeWidth="1.4" />
+          {[0, 1, 2, 3, 4, 5].map(i => <rect key={i} x={56 + i * 8} y="18" width="4.5" height="52" fill="#374151" stroke="#111827" strokeWidth="0.6" />)}
+          {screw(78, 44, 4)}
+          {/* motor terminal blocks */}
+          <rect x="132" y="16" width="26" height="38" rx="2" fill="#1d4ed8" stroke="#172554" />
+          <rect x="132" y="58" width="26" height="38" rx="2" fill="#1d4ed8" stroke="#172554" />
+          {screw(145, 26, 3.6)}{screw(145, 44, 3.6)}{screw(145, 68, 3.6)}{screw(145, 86, 3.6)}
+          {([[162, 26, 'OUT1'], [162, 44, 'OUT2'], [162, 68, 'OUT3'], [162, 86, 'OUT4']] as Array<[number, number, string]>).map(([x, y, label]) => (
+            <g key={label}><line x1="156" y1={y} x2={x} y2={y} stroke="#c3cedb" strokeWidth="2.4" />{hole(x, y, 2)}{silk(145, y - 8, label, 5)}</g>
+          ))}
+          {/* power terminal block */}
+          <rect x="112" y="94" width="46" height="16" rx="2" fill="#1d4ed8" stroke="#172554" />
+          {screw(124, 102, 3.2)}{screw(140, 102, 3.2)}{screw(156, 102, 3.2)}
+          {/* enable jumpers + input header */}
+          <rect x="14" y="78" width="12" height="14" fill="#111827" stroke="#374151" />
+          <rect x="94" y="78" width="12" height="14" fill="#111827" stroke="#374151" />
+          {pinXs.map(([x, label]) => (
+            <g key={label}><line x1={x} y1="110" x2={x} y2="121" stroke={GOLD} strokeWidth="2.2" />{hole(x, 120, 2)}{silk(x, 108, label, 5.2)}</g>
+          ))}
+          {silk(40, 34, dirA, 6, 'middle', dirA === 'STOP' ? '#fecaca' : '#bbf7d0')}
+          {silk(40, 76, dirB, 6, 'middle', dirB === 'STOP' ? '#fecaca' : '#bbf7d0')}
+          {silk(40, 60, 'A ↑  B ↓', 5.4)}
+        </svg>
+      );
+      break;
+    }
+
+    case 'rfid-rc522': {
+      const cards: any[] = Array.isArray(props.rfidCards) ? props.rfidCards : [];
+      const idx = Math.min(Math.max(0, Number(props.selectedCardIndex ?? 0)), Math.max(0, cards.length - 1));
+      const card = cards[idx] || { uid: '', shape: 'card' };
+      const present = Boolean(props.cardPresent);
+      const pinXs: Array<[number, string]> = [[18, 'SDA'], [34, 'SCK'], [50, 'MOSI'], [66, 'MISO'], [82, 'IRQ'], [98, 'GND'], [114, 'RST']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="8" y="22" width="104" height="110" rx="6" fill={`url(#${uid}-pcb-blue)`} stroke="#123c63" strokeWidth="1.6" />
+          {[0, 1, 2].map(i => (
+            <rect key={i} x={16 + i * 7} y={30 + i * 7} width={88 - i * 14} height={72 - i * 10} rx="8" fill="none" stroke="#93c5fd" strokeWidth="2" opacity="0.85" />
+          ))}
+          <rect x="44" y="58" width="32" height="26" rx="2" fill="#111827" stroke="#374151" />
+          {silk(60, 69, 'MFRC522', 5.6)}
+          {silk(60, 79, '13.56MHz', 5)}
+          {pinXs.map(([x, label]) => (
+            <g key={label}><line x1={x} y1="130" x2={x} y2="141" stroke={GOLD} strokeWidth="2.2" />{hole(x, 140, 2)}{silk(x, 128, label, 5)}</g>
+          ))}
+          <line x1="110" y1="110" x2="123" y2="110" stroke={GOLD} strokeWidth="2.2" />{hole(122, 110, 2)}{silk(104, 104, '3.3V', 5.4)}
+          {/* selected card / fob beside the reader */}
+          <g transform={`translate(${present ? 34 : 58} ${present ? 0 : -4}) rotate(${present ? -4 : 7} 30 14)`} opacity={present ? 1 : 0.92}>
+            {card.shape === 'fob' ? (
+              <>
+                <path d="M14 2 h34 l8 12 v16 l-10 8 H16 L6 28 V12 Z" fill="#2563eb" stroke="#172554" strokeWidth="1.6" />
+                <circle cx="16" cy="10" r="4" fill="none" stroke="#bfdbfe" strokeWidth="2" />
+                {silk(31, 24, 'RFID', 6)}
+              </>
+            ) : (
+              <>
+                <rect x="2" y="2" width="58" height="36" rx="4" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.5" />
+                <rect x="8" y="8" width="14" height="10" rx="2" fill="#d9a441" stroke="#92400e" strokeWidth="0.8" />
+                {silk(38, 15, 'RFID', 6, 'middle', '#33506b')}
+              </>
+            )}
+            {silk(31, 34, String(card.uid || ''), 5.4, 'middle', card.shape === 'fob' ? '#dbeafe' : '#33506b')}
+            {present && <circle cx="31" cy="19" r="24" fill="none" stroke={ORANGE} strokeWidth="2" opacity="0.8" className="animate-ping" />}
+          </g>
+          {silk(64, 149, present ? 'CARD PRESENT' : 'RC522', 6, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'solar-panel-5v': {
+      const sun = Math.min(100, Math.max(0, Number(props.sensorValue ?? 80)));
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {sun > 0 && (
+            <g opacity={0.25 + (sun / 100) * 0.75}>
+              <circle cx="126" cy="12" r="8" fill="#facc15" stroke="#eab308" />
+              {[0, 45, 90, 135, 180, 225, 270, 315].map(deg => {
+                const a = (deg * Math.PI) / 180;
+                return <line key={deg} x1={126 + Math.cos(a) * 10} y1={12 + Math.sin(a) * 10} x2={126 + Math.cos(a) * 14} y2={12 + Math.sin(a) * 14} stroke="#facc15" strokeWidth="2" strokeLinecap="round" />;
+              })}
+            </g>
+          )}
+          <rect x="10" y="16" width="112" height="62" rx="3" fill="#0f2a52" stroke="#94a3b8" strokeWidth="3" />
+          {Array.from({ length: 4 }, (_, r) => Array.from({ length: 6 }, (_, c) => (
+            <rect key={`${r}-${c}`} x={15 + c * 17.5} y={21 + r * 13.5} width="15" height="11" rx="2"
+              fill={sun > 0 ? `rgba(37,99,235,${0.45 + (sun / 100) * 0.5})` : '#16283f'} stroke="#7dd3fc" strokeWidth="0.7" />
+          )))}
+          <path d="M18 72 L70 20 L92 20 L40 72 Z" fill="#fff" opacity={sun / 100 * 0.28} />
+          <path d="M50 78 V92 M90 78 V92" stroke="#334155" strokeWidth="3" />
+          {hole(50, 92, 2.2)}{hole(90, 92, 2.2)}
+          {silk(50, 88, '+', 8, 'middle', '#c2410c')}{silk(90, 88, '−', 8, 'middle', '#33506b')}
+          {silk(66, 99, `SOLAR 5V · ${Math.round(sun)}%${metrics.panelVoltage !== undefined ? ` · ${metrics.panelVoltage}V` : ''}`, 6.5, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'flex-sensor': {
+      const bend = Math.min(90, Math.max(0, Number(props.sensorValue ?? 0)));
+      const t = bend / 90;
+      const endX = 132 - t * 46;
+      const endY = 34 - t * 26;
+      const ctrlX = 78;
+      const ctrlY = 34 - t * 34;
+      const kohm = metrics.resistanceKohm ?? Math.round((10 + t * 30) * 10) / 10;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <path d="M14 68 V44 M38 68 V44" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
+          {hole(14, 68, 2.2)}{hole(38, 68, 2.2)}
+          <path d={`M8 44 Q ${ctrlX} ${ctrlY} ${endX} ${endY} L ${endX + 4} ${endY + 13} Q ${ctrlX} ${ctrlY + 15} 44 50 L 44 44 Z`}
+            fill="#cbd5e1" stroke="#64748b" strokeWidth="1.4" />
+          {[0.18, 0.34, 0.5, 0.66, 0.82].map((f, i) => {
+            const x = 20 + f * (endX - 24);
+            const y = 40 - Math.sin(f * Math.PI * 0.62) * t * 30;
+            return <line key={i} x1={x} y1={y - 3} x2={x + 3} y2={y + 9} stroke="#475569" strokeWidth="2.4" opacity="0.8" />;
+          })}
+          <path d={`M14 42 Q ${ctrlX} ${ctrlY + 2} ${endX - 2} ${endY + 2}`} fill="none" stroke="#94a3b8" strokeWidth="2" />
+          {silk(75, 76, `FLEX ${Math.round(bend)}° · ${kohm}kΩ`, 7, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'dfplayer-mini': {
+      const playing = metrics.playing === 'yes';
+      const pinXs: Array<[number, string]> = [[18, 'VCC'], [36, 'RX'], [54, 'TX'], [76, 'SPK_1'], [94, 'SPK_2'], [110, 'GND']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="10" y="14" width="100" height="78" rx="4" fill="#111827" stroke="#000" strokeWidth="1.6" />
+          {silk(60, 24, 'DFPlayer Mini', 7)}
+          {/* microSD slot with card */}
+          <rect x="28" y="30" width="64" height="30" rx="3" fill="#9ca3af" stroke="#4b5563" strokeWidth="1.4" />
+          <rect x="36" y="24" width="48" height="30" rx="3" fill="#1f2937" stroke="#030712" />
+          {silk(60, 38, 'microSD', 6)}
+          {silk(60, 48, playing ? `▶ 000${metrics.track ?? 1}.mp3` : '0001.mp3…', 5.6, 'middle', playing ? '#86efac' : '#d1d5db')}
+          <circle cx="98" cy="38" r="3.4" fill={playing ? '#22c55e' : '#374151'} className={playing ? 'animate-pulse' : undefined} />
+          {pinXs.map(([x, label]) => (
+            <g key={label}><line x1={x} y1="90" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 88, label, 5)}</g>
+          ))}
+          {silk(60, 109, playing ? `PLAYING · VOL ${metrics.volume ?? 20}` : 'DFPLAYER', 6, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'speaker': {
+      const sounding = metrics.sounding === 'yes';
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <path d="M34 72 C32 80 31 85 30 90 M56 72 C58 80 59 85 60 90" fill="none" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
+          {hole(30, 90, 2.2)}{hole(60, 90, 2.2)}
+          {silk(30, 99, '+', 8, 'middle', '#c2410c')}{silk(60, 99, '−', 8, 'middle', '#33506b')}
+          {sounding && [42, 50].map(r => (
+            <circle key={r} cx="45" cy="42" r={r - 8} fill="none" stroke={ORANGE} strokeWidth="2" opacity="0.55" className="animate-ping" />
+          ))}
+          <circle cx="45" cy="42" r="34" fill="#1f2937" stroke="#030712" strokeWidth="2" />
+          <circle cx="45" cy="42" r="27" fill="#374151" stroke="#111827" />
+          <circle cx="45" cy="42" r="19" fill="#4b5563" />
+          <circle cx="45" cy="42" r="10" fill="#1f2937" stroke="#6b7280" />
+          <circle cx="41" cy="38" r="3" fill="#fff" opacity="0.25" />
+          {[45, 135, 225, 315].map(deg => {
+            const a = (deg * Math.PI) / 180;
+            return <circle key={deg} cx={45 + Math.cos(a) * 30} cy={42 + Math.sin(a) * 30} r="2.4" fill="#9ca3af" />;
+          })}
+          {silk(45, 9, sounding ? 'SPEAKER ♪' : 'SPEAKER 8Ω', 7, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'rgb-led': {
+      const mixed = String(metrics.mixedColor || 'rgb(0,0,0)');
+      const lit = isSimulating && Boolean(elementState?.isPowered);
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* legs: R, common cathode (longest), G, B */}
+          <path d="M20 54 V80 M56 54 V80 M74 54 V80" stroke="#c3cedb" strokeWidth="3" strokeLinecap="round" />
+          <path d="M38 54 V92" stroke="#e2e8f0" strokeWidth="3.4" strokeLinecap="round" />
+          {silk(20, 89, 'R', 8, 'middle', '#dc2626')}
+          {silk(38, 99, '−', 9, 'middle', '#33506b')}
+          {silk(56, 89, 'G', 8, 'middle', '#16a34a')}
+          {silk(74, 89, 'B', 8, 'middle', '#2563eb')}
+          {lit && <circle cx="47" cy="34" r="30" fill={mixed} opacity="0.4" className="animate-pulse" />}
+          <path d="M30 54 V34 A17 17 0 0 1 64 34 V54 Z" fill={lit ? mixed : '#e8f1f8'} opacity={lit ? 0.92 : 0.72} stroke="#9db9cc" strokeWidth="1.6" />
+          <rect x="27" y="53" width="40" height="6" rx="1.6" fill="#b8c6d4" />
+          <g stroke="#ffffff" strokeWidth="1.4" fill="none" opacity="0.8">
+            <path d="M38 54 V36 M20 54 V42 L30 38 M56 54 V42 L47 38 M74 54 V42 L58 38" />
+          </g>
+          <ellipse cx="38" cy="27" rx="5" ry="9" fill="#fff" opacity="0.5" transform="rotate(-18 38 27)" />
+          {silk(47, 11, lit ? `RGB ${metrics.redLevel ?? 0},${metrics.greenLevel ?? 0},${metrics.blueLevel ?? 0}` : 'RGB LED', 7, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'keypad-4x4': {
+      const keys = [['1', '2', '3', 'A'], ['4', '5', '6', 'B'], ['7', '8', '9', 'C'], ['*', '0', '#', 'D']];
+      const pressedKey = String(props.pressedKey || '');
+      const pinXs: Array<[number, string]> = [[18, 'R1'], [32, 'R2'], [46, 'R3'], [60, 'R4'], [78, 'C1'], [92, 'C2'], [106, 'C3'], [120, 'C4']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="10" y="6" width="110" height="126" rx="8" fill="#1e293b" stroke="#0f172a" strokeWidth="1.8" />
+          {keys.map((row, ri) => row.map((k, ci) => {
+            const x = 18 + ci * 26;
+            const y = 14 + ri * 29;
+            const active = pressedKey === k;
+            return (
+              <g key={k} onClick={(e) => { e.stopPropagation(); onKeypadPress?.(k); }} style={{ cursor: 'pointer' }}>
+                <rect x={x} y={y} width="22" height="24" rx="5" fill={active ? ORANGE : '#f1f5f9'} stroke={active ? '#9a3412' : '#94a3b8'} strokeWidth="1.3" />
+                <text x={x + 11} y={y + 16} fill={active ? '#fff' : '#1e293b'} fontSize="11" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">{k}</text>
+              </g>
+            );
+          }))}
+          <rect x="34" y="132" width="62" height="10" fill="#d9a441" opacity="0.85" />
+          {pinXs.map(([x, label]) => (
+            <g key={label}><line x1={x} y1="140" x2={x} y2="151" stroke={GOLD} strokeWidth="2" />{hole(x, 150, 1.8)}{silk(x, 138, label, 4.8)}</g>
+          ))}
+        </svg>
+      );
+      break;
+    }
+
+    case 'ir-obstacle-sensor': {
+      const dist = Number(props.sensorValue ?? 18);
+      const range = Number(props.detectRangeCm ?? 30);
+      const detected = metrics.detected === 'yes';
+      const coneLen = 34 + (range / 50) * 62;
+      const obstacleX = 58 + Math.min(1, dist / 80) * 62;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <path d={`M52 34 L${52 + coneLen} 14 L${52 + coneLen} 54 Z`} fill={detected ? '#f97316' : '#38bdf8'} opacity={detected ? 0.3 : 0.16} />
+          <path d={`M52 34 L${52 + coneLen} 34`} stroke={detected ? '#f97316' : '#38bdf8'} strokeWidth="1.6" strokeDasharray="4 3" opacity="0.8" />
+          {/* obstacle wall/box */}
+          <g transform={`translate(${obstacleX} 12)`}>
+            <rect x="0" y="0" width="18" height="46" rx="2" fill="#b45309" stroke="#78350f" strokeWidth="1.4" />
+            <path d="M0 12 H18 M0 24 H18 M0 36 H18 M9 0 V12 M5 12 V24 M13 24 V36 M9 36 V46" stroke="#78350f" strokeWidth="1.2" />
+          </g>
+          {/* module board */}
+          <rect x="8" y="18" width="46" height="66" rx="4" fill={`url(#${uid}-pcb-blue)`} stroke="#123c63" strokeWidth="1.5" />
+          <circle cx="24" cy="34" r="8" fill="#1e3a5f" stroke="#93c5fd" strokeWidth="1.6" />
+          <circle cx="24" cy="34" r="4" fill={detected ? '#f97316' : '#334155'} className={detected ? 'animate-pulse' : undefined} />
+          <circle cx="42" cy="34" r="8" fill="#111827" stroke="#6b7280" strokeWidth="1.6" />
+          <circle cx="42" cy="34" r="3.6" fill="#374151" />
+          {silk(24, 50, 'IR LED', 4.8)}{silk(42, 50, 'RX', 4.8)}
+          <circle cx="31" cy="62" r="7" fill="#2563eb" stroke="#172554" />
+          <line x1="31" y1="62" x2={31 + Math.cos((range / 50) * 4 - 2) * 5} y2={62 + Math.sin((range / 50) * 4 - 2) * 5} stroke="#fff" strokeWidth="1.8" />
+          {silk(31, 76, 'RANGE', 4.8)}
+          <circle cx="46" cy="62" r="3" fill={detected ? '#22c55e' : '#14532d'} className={detected ? 'animate-pulse' : undefined} />
+          {([[30, 'VCC'], [52, 'GND'], [74, 'OUT']] as Array<[number, string]>).map(([x, label]) => (
+            <g key={label}><line x1={x} y1="88" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 86, label, 5.4)}</g>
+          ))}
+          {silk(65, 109, detected ? `OBSTACLE ${dist}cm · OUT LOW` : `CLEAR ${dist}cm · OUT HIGH`, 6, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'flame-sensor': {
+      const dist = Number(props.sensorValue ?? 25);
+      const range = Number(props.detectRangeCm ?? 50);
+      const detected = metrics.detected === 'yes';
+      const coneLen = 34 + (range / 100) * 62;
+      const flameX = 62 + Math.min(1, dist / 100) * 56;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <path d={`M52 40 L${52 + coneLen} 16 L${52 + coneLen} 64 Z`} fill={detected ? '#ef4444' : '#38bdf8'} opacity={detected ? 0.24 : 0.13} />
+          {/* animated flame */}
+          <g transform={`translate(${flameX} 18)`} className="animate-pulse">
+            <path d="M10 0 C16 12 22 18 20 30 C18 42 2 42 0 30 C-1 20 6 14 10 0 Z" fill="#f97316" opacity="0.95" />
+            <path d="M10 12 C14 19 16 23 15 30 C14 37 6 37 5 30 C4 24 8 19 10 12 Z" fill="#facc15" />
+            <path d="M10 22 C12 26 12 30 10 33 C8 30 8 26 10 22 Z" fill="#fff7ed" />
+          </g>
+          <rect x="8" y="22" width="46" height="72" rx="4" fill="#7f1d1d" stroke="#450a0a" strokeWidth="1.5" />
+          <circle cx="31" cy="42" r="11" fill="#111827" stroke="#9ca3af" strokeWidth="2" />
+          <circle cx="31" cy="42" r="6" fill={detected ? '#7c2d12' : '#1f2937'} />
+          <circle cx="28" cy="39" r="2" fill="#fff" opacity="0.5" />
+          {silk(31, 62, 'FLAME IR', 5)}
+          <circle cx="20" cy="76" r="6" fill="#2563eb" stroke="#172554" />
+          <line x1="20" y1="76" x2={20 + Math.cos((range / 100) * 4 - 2) * 4} y2={76 + Math.sin((range / 100) * 4 - 2) * 4} stroke="#fff" strokeWidth="1.6" />
+          <circle cx="42" cy="76" r="3" fill={detected ? '#ef4444' : '#450a0a'} className={detected ? 'animate-pulse' : undefined} />
+          {([[30, 'VCC'], [52, 'GND'], [74, 'DO'], [96, 'AO']] as Array<[number, string]>).map(([x, label]) => (
+            <g key={label}><line x1={x} y1="98" x2={x} y2="111" stroke={GOLD} strokeWidth="2.2" />{hole(x, 110, 2)}{silk(x, 96, label, 5.4)}</g>
+          ))}
+          {silk(65, 119, detected ? `FLAME ${dist}cm · AO ${metrics.aoVoltage ?? ''}V` : `NO FLAME ${dist}cm`, 6, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'water-pump': {
+      const flow = Number(metrics.flowPercent ?? 0) / 100;
+      const pumping = metrics.pumping === 'yes';
+      const tank = Number(metrics.tankPercent ?? 15);
+      const tankH = (tank / 100) * 52;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* source water tub */}
+          <path d="M8 62 H74 L68 102 H14 Z" fill="#0ea5e9" opacity="0.28" stroke="#0369a1" strokeWidth="1.6" />
+          <path d="M10 70 q8 -4 16 0 t16 0 t16 0 t14 0" fill="none" stroke="#38bdf8" strokeWidth="2" opacity="0.8" />
+          {/* pump body */}
+          <rect x="26" y="66" width="30" height="34" rx="6" fill="#1d4ed8" stroke="#172554" strokeWidth="1.6" />
+          <rect x="32" y="58" width="18" height="12" rx="3" fill="#172554" />
+          {[0, 1, 2].map(i => <line key={i} x1={31 + i * 10} y1="92" x2={31 + i * 10} y2="98" stroke="#93c5fd" strokeWidth="2.4" />)}
+          {silk(41, 84, 'PUMP', 6)}
+          {/* hose to tank */}
+          <path d="M50 58 C72 30 96 26 112 34" fill="none" stroke="#334155" strokeWidth="7" strokeLinecap="round" />
+          <path d="M50 58 C72 30 96 26 112 34" fill="none" stroke="#64748b" strokeWidth="3" strokeLinecap="round" />
+          {/* water stream */}
+          {pumping && (
+            <path d={`M112 36 C116 ${52 + flow * 8} 114 62 112 ${78 - tankH * 0.4}`}
+              fill="none" stroke="#38bdf8" strokeWidth={2 + flow * 5} strokeLinecap="round" opacity={0.45 + flow * 0.5} className="animate-pulse" />
+          )}
+          {pumping && [0, 1, 2].map(i => (
+            <circle key={i} cx={108 + i * 5} cy={80 - tankH * 0.4} r={2 + flow * 2} fill="#7dd3fc" opacity="0.8" className="animate-ping" />
+          ))}
+          {/* tank */}
+          <path d="M92 44 H136 L132 102 H96 Z" fill="rgba(224,242,254,0.35)" stroke="#64748b" strokeWidth="1.8" />
+          <rect x="95" y={100 - tankH} width="38" height={tankH} fill="#0ea5e9" opacity="0.65" />
+          {silk(114, 112, `TANK ${Math.round(tank)}%`, 6, 'middle', '#33506b')}
+          <path d="M36 100 V110 M64 100 V110" stroke="#b8c6d4" strokeWidth="3" />
+          {hole(36, 110, 2.2)}{hole(64, 110, 2.2)}
+          {silk(36, 106, '+', 8, 'middle', '#c2410c')}{silk(64, 106, '−', 8, 'middle', '#33506b')}
+          {silk(41, 119, pumping ? `FLOW ${Math.round(flow * 100)}%` : 'PUMP OFF', 6.5, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+
+    case 'sound-sensor-ky038': {
+      const level = Number(props.sensorValue ?? 20);
+      const triggered = metrics.triggered === 'yes';
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* sound waves */}
+          {[16, 26, 36].map((r, i) => (
+            <path key={r} d={`M ${86 + i * 2} ${42 - r * 0.7} A ${r} ${r} 0 0 1 ${86 + i * 2} ${42 + r * 0.7}`}
+              fill="none" stroke={triggered ? ORANGE : '#38bdf8'} strokeWidth="2.4"
+              opacity={level > 15 + i * 25 ? 0.9 : 0.18} className={triggered ? 'animate-pulse' : undefined} />
+          ))}
+          <rect x="10" y="16" width="72" height="72" rx="4" fill={`url(#${uid}-pcb-blue)`} stroke="#123c63" strokeWidth="1.5" />
+          {/* electret mic can */}
+          <circle cx="34" cy="42" r="15" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.6" />
+          <circle cx="34" cy="42" r="9" fill="#334155" />
+          {[0, 60, 120, 180, 240, 300].map(deg => {
+            const a = (deg * Math.PI) / 180;
+            return <circle key={deg} cx={34 + Math.cos(a) * 5} cy={42 + Math.sin(a) * 5} r="1.3" fill="#94a3b8" />;
+          })}
+          {silk(34, 64, 'MIC', 5.4)}
+          {/* threshold pot + trigger LED */}
+          <rect x="56" y="56" width="18" height="18" rx="2" fill="#2563eb" stroke="#172554" />
+          <circle cx="65" cy="65" r="5" fill="#dbeafe" stroke="#172554" />
+          <circle cx="65" cy="34" r="4" fill={triggered ? '#22c55e' : '#14532d'} className={triggered ? 'animate-pulse' : undefined} />
+          {silk(65, 46, 'DO', 5)}
+          {([[24, 'VCC'], [44, 'GND'], [64, 'DO'], [84, 'AO']] as Array<[number, string]>).map(([x, label]) => (
+            <g key={label}><line x1={x} y1="88" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 86, label, 5.4)}</g>
+          ))}
+          {silk(60, 109, triggered ? `SOUND ${Math.round(level)}% · DO HIGH` : `SOUND ${Math.round(level)}%`, 6.5, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+
+    case 'max30102-oximeter': {
+      const bpm = Number(metrics.bpm ?? props.sensorValue ?? 72);
+      const spo2 = Number(metrics.spo2 ?? props.spo2 ?? 98);
+      const finger = props.fingerPresent !== false;
+      const beatSeconds = 60 / Math.max(20, bpm);
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* module board */}
+          <rect x="8" y="34" width="72" height="68" rx="6" fill="#3b0764" stroke="#1e1b4b" strokeWidth="1.6" />
+          {silk(44, 45, 'MAX30102', 6.5)}
+          {/* sensor window with red/IR glow */}
+          {finger && <circle cx="44" cy="68" r="19" fill="#ef4444" opacity="0.35" className="animate-pulse" />}
+          <rect x="30" y="54" width="28" height="28" rx="4" fill="#111827" stroke="#6b7280" strokeWidth="1.4" />
+          <circle cx="38" cy="68" r="5" fill={finger ? '#ef4444' : '#450a0a'} className={finger ? 'animate-pulse' : undefined} />
+          <circle cx="50" cy="68" r="5" fill={finger ? '#f97316' : '#431407'} />
+          {/* finger on the sensor */}
+          {finger && (
+            <g transform="rotate(-18 44 52)">
+              <rect x="32" y="8" width="24" height="48" rx="12" fill="#f2c09a" stroke="#c98a5e" strokeWidth="1.4" />
+              <ellipse cx="44" cy="20" rx="7" ry="10" fill="#f8dcc4" stroke="#c98a5e" strokeWidth="0.8" />
+              <path d="M36 42 q8 5 16 0 M36 48 q8 5 16 0" fill="none" stroke="#c98a5e" strokeWidth="1.1" opacity="0.7" />
+            </g>
+          )}
+          {/* beating heart, speed follows BPM */}
+          <g transform="translate(98 34)">
+            <path
+              className={finger ? 'mindivora-heartbeat' : undefined}
+              style={finger ? { animationDuration: `${beatSeconds}s` } : undefined}
+              d="M0 12 C-14 -2 -22 -10 -22 -19 C-22 -28 -13 -33 -6 -29 C-2 -27 0 -24 0 -21 C0 -24 2 -27 6 -29 C13 -33 22 -28 22 -19 C22 -10 14 -2 0 12 Z"
+              fill={finger ? '#e11d48' : '#9f1239'} stroke="#881337" strokeWidth="1.6" opacity={finger ? 1 : 0.55}
+            />
+            <ellipse cx="-8" cy="-20" rx="5" ry="3" fill="#fff" opacity="0.45" transform="rotate(-24 -8 -20)" />
+          </g>
+          {/* PPG wave, scroll speed follows BPM */}
+          <rect x="80" y="52" width="38" height="34" rx="4" fill="#0b1220" stroke="#1e3a5f" />
+          <path
+            className={finger ? 'mindivora-ppg' : undefined}
+            style={finger ? { animationDuration: `${beatSeconds * 2}s` } : undefined}
+            d="M82 74 H88 L92 74 L95 62 L98 80 L101 74 H107 L110 74 L113 62 L116 80 L119 74"
+            fill="none" stroke={finger ? '#22c55e' : '#14532d'} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
+          />
+          {silk(99, 94, finger ? `${Math.round(bpm)} BPM` : 'NO FINGER', 7, 'middle', '#33506b')}
+          {([[24, 'VIN'], [44, 'GND'], [64, 'SDA'], [84, 'SCL'], [104, 'INT']] as Array<[number, string]>).map(([x, label]) => (
+            <g key={label}><line x1={x} y1="100" x2={x} y2="111" stroke={GOLD} strokeWidth="2.2" />{hole(x, 110, 2)}{silk(x, 98, label, 5.2)}</g>
+          ))}
+          {silk(60, 119, `SpO2 ${Math.round(spo2)}%`, 7, 'middle', '#33506b')}
         </svg>
       );
       break;

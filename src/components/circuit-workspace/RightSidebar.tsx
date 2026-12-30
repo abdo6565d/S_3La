@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Sliders, Code, Copy, Check, Download, Sparkles, RefreshCw,
   Settings, Info, Trash2, Cpu, Zap, Radio, Terminal, FileCode, BookOpen, ChevronRight
@@ -14,6 +14,8 @@ import { STARTER_CODE_TEMPLATES } from './componentCatalog';
 import { InteractiveSensorControlWidget } from './InteractiveSensorControlWidget';
 import { BlockCodeEditor } from './BlockCodeEditor';
 import { generateAutoCode } from '../../lib/autoCode';
+import { DEFAULT_DF_SOUNDS, listUploadedSounds, addUploadedSound, deleteUploadedSound, DfSound } from '../../lib/dfSounds';
+import { resistorBands, formatResistance, resistanceOhmsFromProps } from '../../lib/resistorBands';
 
 interface RightSidebarProps {
   selectedComponent: PlacedComponent | null;
@@ -31,6 +33,120 @@ interface RightSidebarProps {
   onOpenLibraries?: () => void;
   onCollapse?: () => void;
 }
+
+
+const DfPlayerSoundsPanel: React.FC<{
+  componentId: string;
+  onUpdateComponentProperty: (compId: string, key: string, value: any) => void;
+}> = ({ componentId, onUpdateComponentProperty }) => {
+  const [uploaded, setUploaded] = useState<DfSound[]>([]);
+  const refresh = async () => {
+    const list = await listUploadedSounds();
+    setUploaded(list);
+    const maxTrack = Math.max(...DEFAULT_DF_SOUNDS.map(d => d.track), ...list.map(u => u.track), 1);
+    onUpdateComponentProperty(componentId, 'trackCount', maxTrack);
+  };
+  useEffect(() => { refresh(); }, []);
+  const all = [...DEFAULT_DF_SOUNDS, ...uploaded].sort((a, b) => a.track - b.track);
+  return (
+    <div className="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+      <label className="block text-xs font-semibold text-slate-300">💾 SD Card — sounds folder</label>
+      <div className="space-y-1">
+        {all.map(sound => (
+          <div key={sound.track} className="flex items-center gap-1.5 text-[11px] font-mono text-slate-200 bg-slate-900 rounded px-2 py-1 border border-slate-800">
+            <span className="truncate flex-1">{sound.name}</span>
+            <span className="text-slate-500">{sound.source === 'default' ? 'site' : 'yours'}</span>
+            {sound.source === 'uploaded' && (
+              <button title="Delete" className="text-red-300 px-1"
+                onClick={async () => { await deleteUploadedSound(sound.track); refresh(); }}>✕</button>
+            )}
+          </div>
+        ))}
+      </div>
+      <label className="block text-center py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer">
+        Upload sound (mp3/wav)
+        <input type="file" accept="audio/*" className="hidden"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (file) { await addUploadedSound(file); refresh(); }
+            e.target.value = '';
+          }} />
+      </label>
+      <p className="text-[10px] text-slate-400 leading-relaxed">
+        Example tracks ship with the site (sounds folder in the repo). Your uploads are numbered
+        0003.mp3, 0004.mp3… and stored only in this browser (IndexedDB) — never uploaded to GitHub.
+        Wire VCC 5V, GND, TX→Arduino RX pin, RX→Arduino TX pin (1kΩ), SPK_1/SPK_2→speaker.
+      </p>
+    </div>
+  );
+};
+
+
+const MicSensorPanel: React.FC<{
+  componentId: string;
+  onUpdateComponentProperty: (compId: string, key: string, value: any) => void;
+}> = ({ componentId, onUpdateComponentProperty }) => {
+  const [micOn, setMicOn] = useState(false);
+  const [micError, setMicError] = useState('');
+  const streamRef = React.useRef<MediaStream | null>(null);
+  const rafRef = React.useRef<number>(0);
+  const stopMic = () => {
+    cancelAnimationFrame(rafRef.current);
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    streamRef.current = null;
+    setMicOn(false);
+  };
+  useEffect(() => () => stopMic(), []);
+  const startMic = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const ctx = new AudioContext();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.fftSize);
+      let last = 0;
+      const loop = (now: number) => {
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (const v of data) { const d = (v - 128) / 128; sum += d * d; }
+        const rms = Math.sqrt(sum / data.length);
+        if (now - last > 120) {
+          last = now;
+          onUpdateComponentProperty(componentId, 'sensorValue', Math.min(100, Math.round(rms * 320)));
+        }
+        rafRef.current = requestAnimationFrame(loop);
+      };
+      rafRef.current = requestAnimationFrame(loop);
+      setMicOn(true);
+      setMicError('');
+    } catch {
+      setMicError('Microphone permission denied — use the slider or Clap button instead.');
+    }
+  };
+  return (
+    <div className="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+      <label className="block text-xs font-semibold text-slate-300">🎤 Sound Sensor KY-038</label>
+      <div className="flex gap-1.5">
+        {micOn ? (
+          <button onClick={stopMic} className="flex-1 py-1.5 rounded-lg bg-red-500 hover:bg-red-400 text-white text-xs font-bold">Stop microphone</button>
+        ) : (
+          <button onClick={startMic} className="flex-1 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold">Use my real microphone</button>
+        )}
+        <button
+          onClick={() => {
+            onUpdateComponentProperty(componentId, 'sensorValue', 96);
+            setTimeout(() => onUpdateComponentProperty(componentId, 'sensorValue', 18), 700);
+          }}
+          className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">👏 Clap!</button>
+      </div>
+      {micError && <p className="text-[10px] text-amber-300">{micError}</p>}
+      <p className="text-[10px] text-slate-400">The browser asks for microphone permission; sound is analysed locally, nothing is recorded or sent. Clap or speak loudly to trigger DO.</p>
+    </div>
+  );
+};
 
 export const RightSidebar: React.FC<RightSidebarProps> = ({
   selectedComponent,
@@ -283,6 +399,9 @@ while True:
                       ))}
                     </div>
 
+                    <p className="text-[10px] text-slate-400">
+                      Forward voltage follows the colour: red/orange/yellow ≈2.0–2.1V, green ≈2.2V, blue/white ≈3.2V — the engine uses it for LED current.
+                    </p>
                     <div>
                       <div className="flex justify-between text-xs font-semibold text-slate-300 mb-1">
                         <span>Blink Interval</span>
@@ -337,25 +456,141 @@ while True:
                   );
                 })()}
 
-                {/* Resistor Properties */}
-                {(selectedComponent.defId === 'resistor-220' || selectedComponent.defId === 'resistor-10k') && (
-                  <div className="space-y-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
-                    <label className="block text-xs font-semibold text-slate-300">
-                      Resistance Value
-                    </label>
-                    <select
-                      value={selectedComponent.properties.resistance || '220Ω'}
-                      onChange={(e) => onUpdateComponentProperty(selectedComponent.id, 'resistance', e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                    >
-                      <option value="220Ω">220Ω (LED Current Limiter)</option>
-                      <option value="330Ω">330Ω (Standard Logic)</option>
-                      <option value="1kΩ">1kΩ (Transistor Base)</option>
-                      <option value="4.7kΩ">4.7kΩ (1-Wire Pull-Up)</option>
-                      <option value="10kΩ">10kΩ (Button Pull-Down / LDR)</option>
-                    </select>
+                {/* TCS3200 target colour swatches */}
+                {selectedComponent.defId === 'color-sensor-tcs3200' && (
+                  <div className="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    <label className="block text-xs font-semibold text-slate-300">Target Colour</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {([['Red', 220, 40, 40], ['Green', 40, 200, 60], ['Blue', 40, 80, 230], ['Yellow', 230, 210, 40], ['White', 240, 240, 240], ['Black', 15, 15, 15], ['Orange', 240, 130, 30], ['Purple', 150, 60, 200]] as Array<[string, number, number, number]>).map(([name, r, g, b]) => (
+                        <button key={name} title={name}
+                          onClick={() => {
+                            onUpdateComponentProperty(selectedComponent.id, 'sensorValue', r);
+                            onUpdateComponentProperty(selectedComponent.id, 'colorG', g);
+                            onUpdateComponentProperty(selectedComponent.id, 'colorB', b);
+                            onUpdateComponentProperty(selectedComponent.id, 'targetColorName', name);
+                          }}
+                          className={cn('w-8 h-8 rounded-lg border-2', selectedComponent.properties.targetColorName === name ? 'border-sky-400' : 'border-slate-700')}
+                          style={{ backgroundColor: `rgb(${r},${g},${b})` }} />
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      Model: S2/S3 pick the filter (LOW/LOW=Red, HIGH/HIGH=Green, LOW/HIGH=Blue, HIGH/LOW=Clear),
+                      S0/S1 pick scaling (HIGH/HIGH=100%, HIGH/LOW=20%, LOW/HIGH=2%, LOW/LOW=off).
+                      OUT is a square wave up to ~5kHz — stronger colour = higher frequency = shorter pulseIn(OUT, LOW).
+                    </p>
                   </div>
                 )}
+
+                {/* RFID RC522 cards */}
+                {selectedComponent.defId === 'rfid-rc522' && (() => {
+                  const cards: any[] = Array.isArray(selectedComponent.properties.rfidCards) ? selectedComponent.properties.rfidCards : [];
+                  const sel = Math.min(Math.max(0, Number(selectedComponent.properties.selectedCardIndex ?? 0)), Math.max(0, cards.length - 1));
+                  const setCards = (next: any[]) => onUpdateComponentProperty(selectedComponent.id, 'rfidCards', next);
+                  return (
+                    <div className="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                      <label className="block text-xs font-semibold text-slate-300">RFID Cards (SD… no, your pocket)</label>
+                      {cards.map((card, i) => (
+                        <div key={i} className={cn('p-2 rounded-lg border space-y-1.5', i === sel ? 'border-sky-500 bg-slate-900' : 'border-slate-800')}>
+                          <div className="flex items-center gap-1.5">
+                            <button onClick={() => onUpdateComponentProperty(selectedComponent.id, 'selectedCardIndex', i)}
+                              className={cn('px-2 py-1 rounded text-[11px] font-bold', i === sel ? 'bg-sky-500 text-white' : 'bg-slate-800 text-slate-300')}>
+                              {card.shape === 'fob' ? '🔵 Fob' : '⬜ Card'} {i + 1}
+                            </button>
+                            <select value={card.shape || 'card'}
+                              onChange={(e) => setCards(cards.map((c, j) => j === i ? { ...c, shape: e.target.value } : c))}
+                              className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-white">
+                              <option value="card">White card</option>
+                              <option value="fob">Blue key fob</option>
+                            </select>
+                            <button title="Delete card" disabled={cards.length <= 1}
+                              onClick={() => { setCards(cards.filter((_, j) => j !== i)); onUpdateComponentProperty(selectedComponent.id, 'selectedCardIndex', 0); }}
+                              className="ml-auto px-2 py-1 rounded bg-slate-800 text-red-300 text-[11px] disabled:opacity-40">✕</button>
+                          </div>
+                          <input value={card.uid || ''} placeholder="UID hex e.g. DE AD BE EF"
+                            onChange={(e) => setCards(cards.map((c, j) => j === i ? { ...c, uid: e.target.value.toUpperCase() } : c))}
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-white" />
+                        </div>
+                      ))}
+                      <div className="flex gap-1.5">
+                        <button onClick={() => setCards([...cards, { uid: '01 02 03 04', shape: 'card', label: `Card ${cards.length + 1}` }])}
+                          className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">+ Add card</button>
+                        <button onClick={() => {
+                            onUpdateComponentProperty(selectedComponent.id, 'cardPresent', true);
+                            onUpdateComponentProperty(selectedComponent.id, 'tapCounter', Number(selectedComponent.properties.tapCounter ?? 0) + 1);
+                          }}
+                          className="flex-1 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold">Tap / Present card</button>
+                        <button onClick={() => onUpdateComponentProperty(selectedComponent.id, 'cardPresent', false)}
+                          className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Remove card</button>
+                      </div>
+                      <p className="text-[10px] text-slate-400">Wire SDA→D10, SCK→D13, MOSI→D11, MISO→D12, RST→D9, 3.3V (not 5V!), GND. Select a card, tap it, code reads its UID.</p>
+                    </div>
+                  );
+                })()}
+
+                {/* DFPlayer SD sounds */}
+                {selectedComponent.defId === 'dfplayer-mini' && (
+                  <DfPlayerSoundsPanel componentId={selectedComponent.id} onUpdateComponentProperty={onUpdateComponentProperty} />
+                )}
+
+                {/* Keypad hint */}
+                {selectedComponent.defId === 'keypad-4x4' && (
+                  <div className="space-y-1 bg-slate-950/60 p-3 rounded-xl border border-slate-800 text-[11px] text-slate-300">
+                    <div className="font-semibold text-slate-200">Keypad 4x4</div>
+                    <p>Click any key on the canvas to press it — its row really connects to its column. Wire R1–R4 and C1–C4 to 8 digital pins and read with <span className="font-mono text-sky-300">keypad.getKey()</span>.</p>
+                    {selectedComponent.properties.pressedKey && <p>Last pressed: <span className="font-mono text-orange-300 font-bold">{selectedComponent.properties.pressedKey}</span></p>}
+                  </div>
+                )}
+
+                {selectedComponent.defId === 'sound-sensor-ky038' && (
+                  <MicSensorPanel componentId={selectedComponent.id} onUpdateComponentProperty={onUpdateComponentProperty} />
+                )}
+
+                {/* Resistor Properties: numeric value + unit, bands follow */}
+                {(selectedComponent.defId === 'resistor-220' || selectedComponent.defId === 'resistor-10k') && (() => {
+                  const props = selectedComponent.properties;
+                  const ohms = resistanceOhmsFromProps(props, selectedComponent.defId === 'resistor-10k' ? 10000 : 220);
+                  const bands = resistorBands(ohms);
+                  const setValue = (value: number, unit: string) => {
+                    const mult = unit.startsWith('M') ? 1_000_000 : unit.startsWith('k') ? 1000 : 1;
+                    onUpdateComponentProperty(selectedComponent.id, 'resistanceValue', value);
+                    onUpdateComponentProperty(selectedComponent.id, 'resistanceUnit', unit);
+                    onUpdateComponentProperty(selectedComponent.id, 'resistance', formatResistance(value * mult));
+                  };
+                  const curValue = Number(props.resistanceValue ?? (selectedComponent.defId === 'resistor-10k' ? 10 : 220));
+                  const curUnit = String(props.resistanceUnit ?? (selectedComponent.defId === 'resistor-10k' ? 'kΩ' : 'Ω'));
+                  return (
+                    <div className="space-y-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                      <label className="block text-xs font-semibold text-slate-300">Resistance Value</label>
+                      <div className="flex gap-1.5">
+                        <input type="number" min="0.1" step="any" value={curValue}
+                          onChange={(e) => setValue(Math.max(0.1, parseFloat(e.target.value) || 0.1), curUnit)}
+                          className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono" />
+                        <select value={curUnit} onChange={(e) => setValue(curValue, e.target.value)}
+                          className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                          <option value="Ω">Ω</option>
+                          <option value="kΩ">kΩ</option>
+                          <option value="MΩ">MΩ</option>
+                        </select>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {bands.colors.map((c, i) => (
+                          <span key={i} title={bands.names[i]} className="w-5 h-7 rounded border border-slate-700" style={{ backgroundColor: c }} />
+                        ))}
+                        <span className="text-[11px] font-mono text-slate-300 ml-1">
+                          {bands.names.join(' · ')} = {formatResistance(ohms)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {([[220, 'Ω'], [330, 'Ω'], [470, 'Ω'], [1, 'kΩ'], [4.7, 'kΩ'], [10, 'kΩ'], [100, 'kΩ'], [1, 'MΩ']] as Array<[number, string]>).map(([v, u]) => (
+                          <button key={`${v}${u}`} onClick={() => setValue(v, u)}
+                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-mono">
+                            {v}{u}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* SG90 Servo Properties */}
                 {selectedComponent.defId === 'sg90-servo' && (

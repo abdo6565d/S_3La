@@ -1083,6 +1083,10 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 onAvometerModeChange={(newMode) => {
                   onUpdateComponentProperty?.(comp.id, 'mode', newMode);
                 }}
+                onKeypadPress={(key) => {
+                  onUpdateComponentProperty?.(comp.id, 'pressedKey', key);
+                  onUpdateComponentProperty?.(comp.id, 'pressCounter', Number(comp.properties?.pressCounter ?? 0) + 1);
+                }}
               />
 
               {/* Interactive Pin Connection Dots / Terminals with Magnetic Highlight */}

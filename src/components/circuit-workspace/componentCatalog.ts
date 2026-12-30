@@ -376,6 +376,268 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     ]
   },
 
+
+  {
+    id: 'joystick-module',
+    name: 'Joystick Module',
+    category: 'sensors',
+    description: 'Two-axis analog thumb joystick: VRx/VRy read 0-1023 (centre ~512), SW button reads LOW when pressed with INPUT_PULLUP.',
+    width: 110, height: 110,
+    tags: ['Joystick', 'KY-023', 'Analog', 'VRx', 'VRy', 'SW'],
+    defaultProperties: {
+      sensorValue: 512, joyY: 512, joyPressed: false,
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Joystick — X / Y / Button',
+        description: 'Drag the stick (or use the sliders): X and Y are independent analog axes, centre 512. Press SW for the button (LOW with INPUT_PULLUP).',
+        sliderConfig: { label: 'Axis X (VRx)', minValue: 0, maxValue: 1023, defaultValue: 512, step: 1, unit: 'ADC' },
+        secondarySliderConfig: { label: 'Axis Y (VRy)', propertyKey: 'joyY', codeFunctionName: 'analogRead(A1)', minValue: 0, maxValue: 1023, defaultValue: 512, step: 1, unit: 'ADC' },
+        toggleProperty: { propertyKey: 'joyPressed', label: 'Stick button (SW)', onLabel: 'Pressed — SW LOW', offLabel: 'Released — SW HIGH' },
+        signalMapping: { targetPinId: 'vrx', signalFormat: 'raw_analog', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'analogRead(A0)', variableBindingName: 'joyX' }
+      }
+    },
+    pins: [
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 20, y: 100, description: 'Ground' },
+      { id: 'vcc', name: 'VCC (+5V)', label: '+5V', type: 'power', x: 38, y: 100, description: '5V Supply' },
+      { id: 'vrx', name: 'VRx (Axis X)', label: 'VRx', type: 'analog', x: 56, y: 100, description: 'Analog X output (A0)' },
+      { id: 'vry', name: 'VRy (Axis Y)', label: 'VRy', type: 'analog', x: 74, y: 100, description: 'Analog Y output (A1)' },
+      { id: 'sw', name: 'SW (Button)', label: 'SW', type: 'digital', x: 92, y: 100, description: 'Button to GND, use INPUT_PULLUP' }
+    ]
+  },
+  {
+    id: 'water-level-sensor',
+    name: 'Water Level Sensor',
+    category: 'sensors',
+    description: 'Resistive water level board: analog S rises with the water level, DO goes HIGH above half level.',
+    width: 90, height: 120,
+    tags: ['Water', 'Level', 'Analog', 'Rain'],
+    defaultProperties: {
+      sensorValue: 40,
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Water Level',
+        description: 'Raise the water: S voltage rises with level (analogRead), DO switches HIGH above 50%.',
+        sliderConfig: { label: 'Water level', minValue: 0, maxValue: 100, defaultValue: 40, step: 1, unit: '%' },
+        signalMapping: { targetPinId: 'sig', signalFormat: 'raw_analog', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'analogRead(A0)', variableBindingName: 'waterLevel' }
+      }
+    },
+    pins: [
+      { id: 'vcc', name: '+ (VCC 5V)', label: '+', type: 'power', x: 24, y: 110, description: '5V Supply' },
+      { id: 'gnd', name: '- (GND)', label: '-', type: 'gnd', x: 42, y: 110, description: 'Ground' },
+      { id: 'sig', name: 'S (Analog)', label: 'S', type: 'analog', x: 60, y: 110, description: 'Analog level output' },
+      { id: 'do', name: 'DO (Digital)', label: 'DO', type: 'digital', x: 78, y: 110, description: 'HIGH above 50% level' }
+    ]
+  },
+  {
+    id: 'color-sensor-tcs3200',
+    name: 'Colour Sensor (TCS3200)',
+    category: 'sensors',
+    description: 'TCS3200 colour-to-frequency sensor. S2/S3 select the R/G/B/clear filter, S0/S1 set frequency scaling, OUT is a square wave: pulseIn(OUT, LOW) gets shorter as that colour gets stronger. White LEDs light the target.',
+    width: 120, height: 110,
+    tags: ['TCS3200', 'Color', 'RGB', 'Frequency'],
+    defaultProperties: {
+      sensorValue: 200, colorG: 60, colorB: 40, targetColorName: 'Red',
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Target Colour (R / G / B)',
+        description: 'Pick the colour in front of the sensor. S2/S3 choose which channel OUT reports; stronger colour = higher OUT frequency = shorter pulseIn.',
+        sliderConfig: { label: 'Red channel', minValue: 0, maxValue: 255, defaultValue: 200, step: 1, unit: '' },
+        secondarySliderConfig: { label: 'Green channel', propertyKey: 'colorG', minValue: 0, maxValue: 255, defaultValue: 60, step: 1, unit: '' },
+        extraSliders: [{ label: 'Blue channel', propertyKey: 'colorB', minValue: 0, maxValue: 255, defaultValue: 40, step: 1, unit: '' }],
+        signalMapping: { targetPinId: 'out', signalFormat: 'calculated_digital', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'pulseIn(OUT, LOW)', variableBindingName: 'colorPulse' }
+      }
+    },
+    pins: [
+      { id: 'vcc', name: 'VCC (5V)', label: 'VCC', type: 'power', x: 18, y: 100, description: '5V Supply' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 34, y: 100, description: 'Ground' },
+      { id: 's0', name: 'S0 (Scaling)', label: 'S0', type: 'digital', x: 50, y: 100, description: 'Frequency scaling bit 0' },
+      { id: 's1', name: 'S1 (Scaling)', label: 'S1', type: 'digital', x: 66, y: 100, description: 'Frequency scaling bit 1' },
+      { id: 's2', name: 'S2 (Filter)', label: 'S2', type: 'digital', x: 82, y: 100, description: 'Filter select bit 0' },
+      { id: 's3', name: 'S3 (Filter)', label: 'S3', type: 'digital', x: 98, y: 100, description: 'Filter select bit 1' },
+      { id: 'out', name: 'OUT (Frequency)', label: 'OUT', type: 'digital', x: 110, y: 60, description: 'Square-wave output, read with pulseIn' },
+      { id: 'led', name: 'LED (Illumination)', label: 'LED', type: 'digital', x: 110, y: 34, description: 'White LEDs on when HIGH / jumpered to VCC' }
+    ]
+  },
+  {
+    id: 'rfid-rc522',
+    name: 'RFID Card Reader (RC522)',
+    category: 'sensors',
+    description: 'MFRC522 13.56MHz RFID reader on SPI (3.3V only). Tap a card/fob to read its UID with the MFRC522 library.',
+    width: 130, height: 150,
+    tags: ['RFID', 'RC522', 'MFRC522', 'SPI', 'Card'],
+    defaultProperties: {
+      rfidCards: [
+        { uid: 'DE AD BE EF', shape: 'card', label: 'White card' },
+        { uid: '04 A3 1F 2B', shape: 'fob', label: 'Blue fob' }
+      ],
+      selectedCardIndex: 0,
+      cardPresent: false,
+      tapCounter: 0
+    },
+    pins: [
+      { id: 'sda', name: 'SDA (SS)', label: 'SDA', type: 'digital', x: 18, y: 140, description: 'SPI slave select (D10)' },
+      { id: 'sck', name: 'SCK', label: 'SCK', type: 'digital', x: 34, y: 140, description: 'SPI clock (D13)' },
+      { id: 'mosi', name: 'MOSI', label: 'MOSI', type: 'digital', x: 50, y: 140, description: 'SPI MOSI (D11)' },
+      { id: 'miso', name: 'MISO', label: 'MISO', type: 'digital', x: 66, y: 140, description: 'SPI MISO (D12)' },
+      { id: 'irq', name: 'IRQ', label: 'IRQ', type: 'digital', x: 82, y: 140, description: 'Interrupt (usually unused)' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 98, y: 140, description: 'Ground' },
+      { id: 'rst', name: 'RST', label: 'RST', type: 'digital', x: 114, y: 140, description: 'Reset (D9)' },
+      { id: 'vcc33', name: '3.3V (NOT 5V)', label: '3.3V', type: 'power', x: 122, y: 110, description: '3.3V supply only' }
+    ]
+  },
+
+
+  {
+    id: 'flex-sensor',
+    name: 'Bend Sensor (Flex)',
+    category: 'sensors',
+    description: 'Bend strip variable resistor: ~10kΩ straight, rising to ~40kΩ fully bent. Use in a voltage divider and read with analogRead.',
+    width: 150, height: 80,
+    tags: ['Flex', 'Bend', 'Variable Resistor'],
+    defaultProperties: {
+      sensorValue: 0,
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Flex Sensor — Bend',
+        description: 'Bend the strip: resistance rises from ~10kΩ (straight) to ~40kΩ (fully bent), so the divider voltage changes.',
+        sliderConfig: { label: 'Bend angle', minValue: 0, maxValue: 90, defaultValue: 0, step: 1, unit: '°' },
+        signalMapping: { targetPinId: 'pin-b', signalFormat: 'raw_analog', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'analogRead(A0)', variableBindingName: 'flexValue' }
+      }
+    },
+    pins: [
+      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 14, y: 68, description: 'Flex terminal A' },
+      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 38, y: 68, description: 'Flex terminal B' }
+    ]
+  },
+
+
+  {
+    id: 'keypad-4x4',
+    name: 'Keypad 4×4',
+    category: 'sensors',
+    description: 'Membrane matrix keypad: 4 row pins + 4 column pins. Pressing a key really connects its row to its column; read it with the Keypad library getKey().',
+    width: 130, height: 160,
+    tags: ['Keypad', '4x4', 'Matrix', 'Buttons'],
+    defaultProperties: { pressedKey: '', pressCounter: 0 },
+    pins: [
+      { id: 'r1', name: 'Row 1 (1 2 3 A)', label: 'R1', type: 'digital', x: 18, y: 150, description: 'Row 1 pin' },
+      { id: 'r2', name: 'Row 2 (4 5 6 B)', label: 'R2', type: 'digital', x: 32, y: 150, description: 'Row 2 pin' },
+      { id: 'r3', name: 'Row 3 (7 8 9 C)', label: 'R3', type: 'digital', x: 46, y: 150, description: 'Row 3 pin' },
+      { id: 'r4', name: 'Row 4 (* 0 # D)', label: 'R4', type: 'digital', x: 60, y: 150, description: 'Row 4 pin' },
+      { id: 'c1', name: 'Column 1 (1 4 7 *)', label: 'C1', type: 'digital', x: 78, y: 150, description: 'Column 1 pin' },
+      { id: 'c2', name: 'Column 2 (2 5 8 0)', label: 'C2', type: 'digital', x: 92, y: 150, description: 'Column 2 pin' },
+      { id: 'c3', name: 'Column 3 (3 6 9 #)', label: 'C3', type: 'digital', x: 106, y: 150, description: 'Column 3 pin' },
+      { id: 'c4', name: 'Column 4 (A B C D)', label: 'C4', type: 'digital', x: 120, y: 150, description: 'Column 4 pin' }
+    ]
+  },
+
+
+  {
+    id: 'ir-obstacle-sensor',
+    name: 'Obstacle Sensor (Infrared)',
+    category: 'sensors',
+    description: 'Infrared obstacle module (IR LED + receiver + range potentiometer): OUT goes LOW and the onboard LED lights when an obstacle is inside the set range.',
+    width: 130, height: 110,
+    tags: ['IR', 'Obstacle', 'Infrared', 'Avoidance'],
+    defaultProperties: {
+      sensorValue: 18, detectRangeCm: 30,
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'IR Obstacle — Distance / Range',
+        description: 'Move the obstacle and set the detection range (board potentiometer). Inside range: OUT = LOW, LED on. Outside: OUT = HIGH.',
+        sliderConfig: { label: 'Obstacle distance', minValue: 2, maxValue: 80, defaultValue: 18, step: 1, unit: 'cm' },
+        secondarySliderConfig: { label: 'Detection range (pot)', propertyKey: 'detectRangeCm', minValue: 5, maxValue: 50, defaultValue: 30, step: 1, unit: 'cm' },
+        signalMapping: { targetPinId: 'out', signalFormat: 'calculated_digital', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'digitalRead(IR_PIN)', variableBindingName: 'obstacleDetected' }
+      }
+    },
+    pins: [
+      { id: 'vcc', name: 'VCC (5V)', label: 'VCC', type: 'power', x: 30, y: 100, description: '5V Supply' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 52, y: 100, description: 'Ground' },
+      { id: 'out', name: 'OUT (LOW = obstacle)', label: 'OUT', type: 'digital', x: 74, y: 100, description: 'LOW when obstacle detected' }
+    ]
+  },
+  {
+    id: 'flame-sensor',
+    name: 'Flame Sensor',
+    category: 'sensors',
+    description: 'IR flame module: AO analog rises as the flame gets closer, DO goes LOW when a flame is inside the set range.',
+    width: 130, height: 120,
+    tags: ['Flame', 'Fire', 'IR', 'Analog'],
+    defaultProperties: {
+      sensorValue: 25, detectRangeCm: 50,
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Flame — Distance / Range',
+        description: 'Move the flame and set the detection range. Inside range DO = LOW and AO rises as it nears; outside, no detection.',
+        sliderConfig: { label: 'Flame distance', minValue: 0, maxValue: 100, defaultValue: 25, step: 1, unit: 'cm' },
+        secondarySliderConfig: { label: 'Detection range (pot)', propertyKey: 'detectRangeCm', minValue: 10, maxValue: 100, defaultValue: 50, step: 1, unit: 'cm' },
+        signalMapping: { targetPinId: 'ao', signalFormat: 'raw_analog', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'analogRead(A0)', variableBindingName: 'flameValue' }
+      }
+    },
+    pins: [
+      { id: 'vcc', name: 'VCC (5V)', label: 'VCC', type: 'power', x: 30, y: 110, description: '5V Supply' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 52, y: 110, description: 'Ground' },
+      { id: 'do', name: 'DO (LOW = flame)', label: 'DO', type: 'digital', x: 74, y: 110, description: 'LOW when flame detected' },
+      { id: 'ao', name: 'AO (Analog)', label: 'AO', type: 'analog', x: 96, y: 110, description: 'Analog flame intensity' }
+    ]
+  },
+
+
+  {
+    id: 'sound-sensor-ky038',
+    name: 'Sound Sensor — Microphone (KY-038)',
+    category: 'sensors',
+    description: 'Microphone sound module: AO analog follows sound level, DO goes HIGH when sound passes the threshold potentiometer. Use your real microphone or the slider/clap button.',
+    width: 120, height: 110,
+    tags: ['KY-038', 'Sound', 'Microphone', 'Clap'],
+    defaultProperties: {
+      sensorValue: 20, soundThreshold: 60,
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Sound Level / Threshold',
+        description: 'Sound level (real mic in Properties, or this slider). DO = HIGH when level reaches the threshold; AO follows the level.',
+        sliderConfig: { label: 'Sound level', minValue: 0, maxValue: 100, defaultValue: 20, step: 1, unit: '%' },
+        secondarySliderConfig: { label: 'Threshold (pot)', propertyKey: 'soundThreshold', minValue: 5, maxValue: 100, defaultValue: 60, step: 1, unit: '%' },
+        signalMapping: { targetPinId: 'ao', signalFormat: 'raw_analog', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'analogRead(A0)', variableBindingName: 'soundLevel' }
+      }
+    },
+    pins: [
+      { id: 'vcc', name: 'VCC (5V)', label: 'VCC', type: 'power', x: 24, y: 100, description: '5V Supply' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 44, y: 100, description: 'Ground' },
+      { id: 'do', name: 'DO (HIGH = loud)', label: 'DO', type: 'digital', x: 64, y: 100, description: 'HIGH above threshold' },
+      { id: 'ao', name: 'AO (Analog)', label: 'AO', type: 'analog', x: 84, y: 100, description: 'Analog sound level' }
+    ]
+  },
+
+
+  {
+    id: 'max30102-oximeter',
+    name: 'Heartbeat & Oxygen Sensor (MAX30102)',
+    category: 'sensors',
+    description: 'Heart-rate + SpO2 module (I2C): put a finger on the sensor, read BPM and blood oxygen. Educational model: sliders set BPM/SpO2, getIR() pulses with each beat.',
+    width: 120, height: 120,
+    tags: ['MAX30102', 'MAX30105', 'Heart', 'BPM', 'SpO2', 'Oximeter', 'I2C'],
+    defaultProperties: {
+      sensorValue: 72, spo2: 98, fingerPresent: true,
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Heart Rate / SpO2',
+        description: 'Set BPM and SpO2, keep the finger on the sensor. checkForBeat() fires once per beat; getIR() is low with no finger.',
+        sliderConfig: { label: 'Heart rate', minValue: 40, maxValue: 180, defaultValue: 72, step: 1, unit: 'BPM' },
+        secondarySliderConfig: { label: 'Blood oxygen', propertyKey: 'spo2', minValue: 70, maxValue: 100, defaultValue: 98, step: 1, unit: '% SpO2' },
+        toggleProperty: { propertyKey: 'fingerPresent', label: 'Finger on sensor', onLabel: 'Finger placed', offLabel: 'No finger' },
+        signalMapping: { targetPinId: 'sda', signalFormat: 'calculated_digital', adcResolution: 1023, voltageScale: 3.3, codeFunctionName: 'particleSensor.getIR()', variableBindingName: 'irValue' }
+      }
+    },
+    pins: [
+      { id: 'vin', name: 'VIN (3.3-5V)', label: 'VIN', type: 'power', x: 24, y: 110, description: 'Supply 3.3-5V' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 44, y: 110, description: 'Ground' },
+      { id: 'sda', name: 'SDA (A4)', label: 'SDA', type: 'digital', x: 64, y: 110, description: 'I2C data (A4)' },
+      { id: 'scl', name: 'SCL (A5)', label: 'SCL', type: 'digital', x: 84, y: 110, description: 'I2C clock (A5)' },
+      { id: 'int', name: 'INT', label: 'INT', type: 'digital', x: 104, y: 110, description: 'Interrupt (optional)' }
+    ]
+  },
+
   // --- 3. OUTPUT & ACTUATORS ---
   {
     id: 'led-5mm',
@@ -393,6 +655,22 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     pins: [
       { id: 'anode', name: 'Anode (+) Long Leg', label: 'A(+)', type: 'digital', x: 30, y: 80, description: 'Positive leg (Connect to Digital Pin via Resistor)' },
       { id: 'cathode', name: 'Cathode (-) Short Leg', label: 'K(-)', type: 'gnd', x: 50, y: 80, description: 'Negative leg (Connect to GND)' }
+    ]
+  },
+
+  {
+    id: 'rgb-led',
+    name: 'RGB LED — Colour Mixing',
+    category: 'output',
+    description: 'Four-leg RGB LED: R/G/B anodes (PWM each channel through a resistor to mix colours), longest leg is common cathode to GND.',
+    width: 95, height: 100,
+    tags: ['RGB', 'LED', 'PWM', 'Colour Mixing'],
+    defaultProperties: { },
+    pins: [
+      { id: 'red', name: 'Red Anode (R)', label: 'R', type: 'digital', x: 20, y: 80, description: 'Red channel PWM via resistor' },
+      { id: 'cathode', name: 'Common Cathode (-) Longest', label: '-', type: 'gnd', x: 38, y: 92, description: 'Common cathode, longest leg, to GND' },
+      { id: 'green', name: 'Green Anode (G)', label: 'G', type: 'digital', x: 56, y: 80, description: 'Green channel PWM via resistor' },
+      { id: 'blue', name: 'Blue Anode (B)', label: 'B', type: 'digital', x: 74, y: 80, description: 'Blue channel PWM via resistor' }
     ]
   },
   {
@@ -490,6 +768,79 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     ]
   },
 
+
+  {
+    id: 'l298n-driver',
+    name: 'Motor Driver — Two Motors (L298N)',
+    category: 'output',
+    description: 'Dual H-bridge: IN1/IN2 + ENA (PWM) drive motor A on OUT1/OUT2, IN3/IN4 + ENB drive motor B on OUT3/OUT4. Motor power comes from VS (separate supply), logic from 5V.',
+    width: 170, height: 130,
+    tags: ['L298N', 'H-Bridge', 'Motor Driver', 'PWM'],
+    defaultProperties: { },
+    pins: [
+      { id: 'ena', name: 'ENA (PWM A)', label: 'ENA', type: 'digital', x: 20, y: 120, description: 'Motor A speed PWM' },
+      { id: 'in1', name: 'IN1', label: 'IN1', type: 'digital', x: 36, y: 120, description: 'Motor A direction 1' },
+      { id: 'in2', name: 'IN2', label: 'IN2', type: 'digital', x: 52, y: 120, description: 'Motor A direction 2' },
+      { id: 'in3', name: 'IN3', label: 'IN3', type: 'digital', x: 68, y: 120, description: 'Motor B direction 1' },
+      { id: 'in4', name: 'IN4', label: 'IN4', type: 'digital', x: 84, y: 120, description: 'Motor B direction 2' },
+      { id: 'enb', name: 'ENB (PWM B)', label: 'ENB', type: 'digital', x: 100, y: 120, description: 'Motor B speed PWM' },
+      { id: 'vs', name: 'VS (Motor +12V)', label: 'VS', type: 'power', x: 124, y: 120, description: 'Motor supply (e.g. 9V battery)' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 140, y: 120, description: 'Common ground' },
+      { id: 'vcc5', name: '5V (Logic)', label: '5V', type: 'power', x: 156, y: 120, description: 'Logic 5V' },
+      { id: 'out1', name: 'OUT1 (Motor A)', label: 'OUT1', type: 'signal', x: 162, y: 26, description: 'Motor A terminal 1' },
+      { id: 'out2', name: 'OUT2 (Motor A)', label: 'OUT2', type: 'signal', x: 162, y: 44, description: 'Motor A terminal 2' },
+      { id: 'out3', name: 'OUT3 (Motor B)', label: 'OUT3', type: 'signal', x: 162, y: 68, description: 'Motor B terminal 1' },
+      { id: 'out4', name: 'OUT4 (Motor B)', label: 'OUT4', type: 'signal', x: 162, y: 86, description: 'Motor B terminal 2' }
+    ]
+  },
+
+
+  {
+    id: 'dfplayer-mini',
+    name: 'MP3 Player Module (DFPlayer Mini)',
+    category: 'output',
+    description: 'MP3 player module with microSD slot: tracks 0001.mp3, 0002.mp3... controlled over serial (TX/RX), sound out on SPK_1/SPK_2 to a speaker.',
+    width: 120, height: 110,
+    tags: ['DFPlayer', 'MP3', 'SD', 'Audio', 'Speaker'],
+    defaultProperties: { trackCount: 2 },
+    pins: [
+      { id: 'vcc', name: 'VCC (5V)', label: 'VCC', type: 'power', x: 18, y: 100, description: '5V Supply' },
+      { id: 'rx', name: 'RX', label: 'RX', type: 'digital', x: 36, y: 100, description: 'Serial RX (from Arduino TX via 1k)' },
+      { id: 'tx', name: 'TX', label: 'TX', type: 'digital', x: 54, y: 100, description: 'Serial TX (to Arduino RX)' },
+      { id: 'spk1', name: 'SPK_1', label: 'SPK_1', type: 'signal', x: 76, y: 100, description: 'Speaker + terminal' },
+      { id: 'spk2', name: 'SPK_2', label: 'SPK_2', type: 'signal', x: 94, y: 100, description: 'Speaker - terminal' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 110, y: 100, description: 'Ground' }
+    ]
+  },
+  {
+    id: 'speaker',
+    name: 'Speaker (8Ω)',
+    category: 'output',
+    description: 'Small 8Ω speaker: connect to DFPlayer SPK_1/SPK_2 (or a tone pin through a capacitor) to hear sound.',
+    width: 90, height: 100,
+    tags: ['Speaker', 'Audio', '8 ohm'],
+    defaultProperties: { },
+    pins: [
+      { id: 'pos', name: 'Positive (+)', label: '+', type: 'signal', x: 30, y: 90, description: 'Speaker + terminal' },
+      { id: 'neg', name: 'Negative (-)', label: '-', type: 'signal', x: 60, y: 90, description: 'Speaker - terminal' }
+    ]
+  },
+
+
+  {
+    id: 'water-pump',
+    name: 'Water Pump',
+    category: 'output',
+    description: 'Small submersible DC pump with hose: flow follows voltage/PWM and fills the tank beside it. Drive through a transistor/relay/L298N in real life.',
+    width: 150, height: 120,
+    tags: ['Pump', 'Water', 'Motor', 'Submersible'],
+    defaultProperties: { },
+    pins: [
+      { id: 'pos', name: 'Positive (+)', label: '+', type: 'power', x: 36, y: 110, description: 'Pump positive' },
+      { id: 'neg', name: 'Negative (-)', label: '-', type: 'gnd', x: 64, y: 110, description: 'Pump negative' }
+    ]
+  },
+
   // --- 4. BASIC COMPONENTS ---
   {
     id: 'resistor-220',
@@ -500,7 +851,7 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     height: 45,
     tags: ['Resistor', '220', 'Current Limiter', 'Passive'],
     defaultProperties: {
-      resistance: '220Ω',
+      resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω',
       bands: ['Red', 'Red', 'Brown', 'Gold']
     },
     pins: [
@@ -517,7 +868,7 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     height: 45,
     tags: ['Resistor', '10k', 'Pull-up', 'Passive'],
     defaultProperties: {
-      resistance: '10kΩ',
+      resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ',
       bands: ['Brown', 'Black', 'Orange', 'Gold']
     },
     pins: [
@@ -570,6 +921,30 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       { id: 'pin-1b', name: 'Pin 1B', label: '1B', type: 'signal', x: 65, y: 25, description: 'Contact Terminal 1 (Tied)' },
       { id: 'pin-2a', name: 'Pin 2A', label: '2A', type: 'signal', x: 15, y: 55, description: 'Contact Terminal 2' },
       { id: 'pin-2b', name: 'Pin 2B', label: '2B', type: 'signal', x: 65, y: 55, description: 'Contact Terminal 2 (Tied)' }
+    ]
+  },
+
+  {
+    id: 'on-off-switch',
+    name: 'ON/OFF Switch',
+    category: 'basic',
+    description: 'Latching slide switch: stays ON or OFF and really connects/cuts current to whatever load is wired through it.',
+    width: 90, height: 60,
+    tags: ['Switch', 'ON OFF', 'Slide', 'Toggle'],
+    defaultProperties: {
+      switchOn: false, sensorValue: 0,
+      sensorControl: {
+        enabled: true, widgetType: 'toggle',
+        label: 'ON/OFF Switch',
+        description: 'Slide it ON to connect the circuit, OFF to cut the current.',
+        toggleProperty: { propertyKey: 'switchOn', label: 'Switch state', onLabel: 'ON — circuit connected', offLabel: 'OFF — circuit cut' },
+        toggleConfig: { activeState: 'HIGH', highLabel: 'ON (connected)', lowLabel: 'OFF (cut)', defaultState: false },
+        signalMapping: { targetPinId: 'pin-b', signalFormat: 'signal_state', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'digitalRead(switchPin)', variableBindingName: 'switchState' }
+      }
+    },
+    pins: [
+      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 12, y: 30, description: 'Switch terminal A' },
+      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 78, y: 30, description: 'Switch terminal B' }
     ]
   },
   {
@@ -645,6 +1020,29 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     pins: [
       { id: 'vcc', name: 'USB +5V VBUS', label: '+5V', type: 'power', x: 25, y: 44, description: 'Regulated 5V Output' },
       { id: 'gnd', name: 'USB Ground', label: 'GND', type: 'gnd', x: 65, y: 44, description: 'Power Ground' }
+    ]
+  },
+
+  {
+    id: 'solar-panel-5v',
+    name: 'Solar Panel 5V',
+    category: 'power',
+    description: '5V solar panel: output voltage follows sunlight (0V in the dark, up to 5V in full sun) and really powers the circuit.',
+    width: 140, height: 100,
+    tags: ['Solar', 'Panel', '5V', 'Sunlight', 'Power'],
+    defaultProperties: {
+      sensorValue: 80,
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Sunlight',
+        description: 'More sunlight = higher panel voltage (max 5V). No light = no voltage.',
+        sliderConfig: { label: 'Sunlight', minValue: 0, maxValue: 100, defaultValue: 80, step: 1, unit: '%' },
+        signalMapping: { targetPinId: 'pos', signalFormat: 'raw_analog', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'analogRead(A0)', variableBindingName: 'solarVoltage' }
+      }
+    },
+    pins: [
+      { id: 'pos', name: 'Positive (+)', label: '+', type: 'power', x: 50, y: 92, description: 'Panel positive output' },
+      { id: 'neg', name: 'Negative (-)', label: '-', type: 'gnd', x: 90, y: 92, description: 'Panel negative output' }
     ]
   },
   {
@@ -952,6 +1350,146 @@ void loop() {
   } else {
     digitalWrite(ledPin, LOW);  // Turn LED OFF
   }
+}
+`
+  },
+  {
+    id: 'rfid-access',
+    title: 'RFID Access (RC522 + LED)',
+    description: 'Tap a card: known UID = Access Granted + LED on, unknown = Access Denied. SDA=D10 SCK=D13 MOSI=D11 MISO=D12 RST=D9 3.3V.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: RFID RC522 Access ---
+#include <SPI.h>
+#include <MFRC522.h>
+
+MFRC522 rfid(10, 9); // SS=D10, RST=D9
+const int LED_PIN = 7;
+
+void setup() {
+  Serial.begin(9600);
+  SPI.begin();
+  rfid.PCD_Init();
+  pinMode(LED_PIN, OUTPUT);
+  Serial.println("Tap an RFID card...");
+}
+
+void loop() {
+  if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
+    Serial.print("Card UID:");
+    for (byte i = 0; i < rfid.uid.size; i++) {
+      Serial.print(" ");
+      Serial.print(rfid.uid.uidByte[i], HEX);
+    }
+    Serial.println();
+    byte authorized[] = {0xDE, 0xAD, 0xBE, 0xEF};
+    bool ok = rfid.uid.size == sizeof(authorized);
+    for (byte i = 0; ok && i < rfid.uid.size; i++) ok = rfid.uid.uidByte[i] == authorized[i];
+    Serial.println(ok ? "Access Granted" : "Access Denied");
+    digitalWrite(LED_PIN, ok ? HIGH : LOW);
+    rfid.PICC_HaltA();
+  }
+  delay(100);
+}
+`
+  },
+  {
+    id: 'dfplayer-speaker',
+    title: 'DFPlayer Mini + Speaker',
+    description: 'Plays 0001.mp3 from the SD card through the speaker. DF TX->D10, RX->D11 (1k), SPK_1/SPK_2->speaker, VCC 5V.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: DFPlayer Mini + Speaker ---
+#include <SoftwareSerial.h>
+#include <DFRobotDFPlayerMini.h>
+
+SoftwareSerial dfSerial(10, 11); // RX, TX
+DFRobotDFPlayerMini dfPlayer;
+
+void setup() {
+  Serial.begin(9600);
+  dfSerial.begin(9600);
+  if (dfPlayer.begin(dfSerial)) {
+    dfPlayer.volume(20); // 0-30
+    dfPlayer.play(1);    // 0001.mp3
+    Serial.println("Playing track 1");
+  } else {
+    Serial.println("DFPlayer not found - check TX/RX and power");
+  }
+}
+
+void loop() {
+  delay(5000);
+  dfPlayer.next();
+  Serial.println("Next track");
+}
+`
+  },
+  {
+    id: 'keypad-4x4',
+    title: 'Keypad 4x4 Reader',
+    description: 'Click keys on the canvas; each press prints its character. Rows D9-D6, Cols D5-D2.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: Keypad 4x4 ---
+#include <Keypad.h>
+
+char keys[4][4] = {
+  {'1','2','3','A'},
+  {'4','5','6','B'},
+  {'7','8','9','C'},
+  {'*','0','#','D'}
+};
+byte rowPins[4] = {9, 8, 7, 6};
+byte colPins[4] = {5, 4, 3, 2};
+Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4);
+
+void setup() {
+  Serial.begin(9600);
+  Serial.println("Press a key on the keypad...");
+}
+
+void loop() {
+  char key = keypad.getKey();
+  if (key) {
+    Serial.print("Key pressed: ");
+    Serial.write(key);
+    Serial.println();
+  }
+  delay(50);
+}
+`
+  },
+  {
+    id: 'joystick-l298n-car',
+    title: 'Joystick Car (L298N + 2 Motors)',
+    description: 'Joystick Y = speed, X = turn. VRx=A0 VRy=A1 SW=D2; L298N ENA=D5 IN1=D7 IN2=D8 IN3=D12 IN4=D13 ENB=D6, VS=battery.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: Joystick + L298N Car ---
+const int JOY_X = A0;
+const int JOY_Y = A1;
+const int ENA = 5;  const int IN1 = 7;  const int IN2 = 8;
+const int IN3 = 12; const int IN4 = 13; const int ENB = 6;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(ENA, OUTPUT); pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);
+  pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT); pinMode(ENB, OUTPUT);
+}
+
+void loop() {
+  int joyX = analogRead(JOY_X);
+  int joyY = analogRead(JOY_Y);
+  int speedY = map(joyY, 0, 1023, -255, 255);
+  int turnX = map(joyX, 0, 1023, -120, 120);
+  int speedA = constrain(speedY + turnX, -255, 255);
+  int speedB = constrain(speedY - turnX, -255, 255);
+  digitalWrite(IN1, speedA >= 0 ? HIGH : LOW);
+  digitalWrite(IN2, speedA >= 0 ? LOW : HIGH);
+  analogWrite(ENA, abs(speedA));
+  digitalWrite(IN3, speedB >= 0 ? HIGH : LOW);
+  digitalWrite(IN4, speedB >= 0 ? LOW : HIGH);
+  analogWrite(ENB, abs(speedB));
+  Serial.print("Motor A: "); Serial.print(speedA);
+  Serial.print("  Motor B: "); Serial.println(speedB);
+  delay(100);
 }
 `
   }

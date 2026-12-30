@@ -16,6 +16,7 @@
 export interface AutoCodeComponent {
   id: string;
   defId: string;
+  properties?: Record<string, any>;
 }
 
 export interface AutoCodeWire {
@@ -38,6 +39,8 @@ function internalTies(defId: string): [string, string][] {
         ['rail-top-pos', 'rail-bot-pos'],
         ['rail-top-neg', 'rail-bot-neg'],
       ];
+    case 'flex-sensor':
+      return [['pin-a', 'pin-b']];
     case 'push-button':
       return [
         ['pin-1a', 'pin-1b'],
@@ -181,6 +184,22 @@ export function generateAutoCode(
   const relayComp = first(['relay-module']);
   const motorComp = first(['dc-motor']);
   const lcdComp = first(['lcd-1602-i2c']);
+  const joystickComp = first(['joystick-module']);
+  const switchComp = first(['on-off-switch']);
+  const waterComp = first(['water-level-sensor']);
+  const colorComp = first(['color-sensor-tcs3200']);
+  const l298nComp = first(['l298n-driver']);
+  const rfidComp = first(['rfid-rc522']);
+  const solarComp = first(['solar-panel-5v']);
+  const flexComp = first(['flex-sensor']);
+  const dfComp = first(['dfplayer-mini']);
+  const rgbComp = first(['rgb-led']);
+  const keypadComp = first(['keypad-4x4']);
+  const irComp = first(['ir-obstacle-sensor']);
+  const flameComp = first(['flame-sensor']);
+  const pumpComp = first(['water-pump']);
+  const micComp = first(['sound-sensor-ky038']);
+  const maxComp = first(['max30102-oximeter']);
 
   // Detect in an order that lets the servo avoid the ultrasonic pins.
   const trig = detect(ultrasonicComp, 'trig', '9');
@@ -195,6 +214,47 @@ export function generateAutoCode(
   const ds18 = detect(ds18Comp, 'data', '2');
   const relay = detect(relayComp, 'in', '7');
   const motor = detect(motorComp, 'pos', '5');
+  const joyX = detect(joystickComp, 'vrx', 'A0');
+  const joyY = detect(joystickComp, 'vry', 'A1');
+  const joySw = detect(joystickComp, 'sw', '2');
+  const water = detect(waterComp, 'sig', 'A0');
+  const waterDo = detect(waterComp, 'do', '3');
+  const colorS0 = detect(colorComp, 's0', '4');
+  const colorS1 = detect(colorComp, 's1', '5');
+  const colorS2 = detect(colorComp, 's2', '6');
+  const colorS3 = detect(colorComp, 's3', '7');
+  const colorOut = detect(colorComp, 'out', '8');
+  const l298nEna = detect(l298nComp, 'ena', '5');
+  const l298nIn1 = detect(l298nComp, 'in1', '7');
+  const l298nIn2 = detect(l298nComp, 'in2', '8');
+  const l298nIn3 = detect(l298nComp, 'in3', '12');
+  const l298nIn4 = detect(l298nComp, 'in4', '13');
+  const l298nEnb = detect(l298nComp, 'enb', '6');
+  const rfidSs = detect(rfidComp, 'sda', '10');
+  const rfidRst = detect(rfidComp, 'rst', '9');
+  const solar = detect(solarComp, 'pos', 'A0');
+  const flex = detect(flexComp, 'pin-b', 'A0');
+  const dfRx = detect(dfComp, 'tx', '10'); // DFPlayer TX -> Arduino RX pin
+  const dfTx = detect(dfComp, 'rx', '11'); // DFPlayer RX -> Arduino TX pin
+  const rgbR = detect(rgbComp, 'red', '9');
+  const rgbG = detect(rgbComp, 'green', '10');
+  const rgbB = detect(rgbComp, 'blue', '11');
+  const ir = detect(irComp, 'out', '3');
+  const flameAo = detect(flameComp, 'ao', 'A0');
+  const flameDo = detect(flameComp, 'do', '3');
+  const pump = detect(pumpComp, 'pos', '5');
+  const micAo = detect(micComp, 'ao', 'A0');
+  const micDo = detect(micComp, 'do', '3');
+  const keypadRows = keypadComp ? ['r1', 'r2', 'r3', 'r4'].map((pinId, i) => detectMcuPin(components, wires, keypadComp.id, pinId) ?? String(9 - i)) : [];
+  const keypadCols = keypadComp ? ['c1', 'c2', 'c3', 'c4'].map((pinId, i) => detectMcuPin(components, wires, keypadComp.id, pinId) ?? String(5 - i)) : [];
+  // ON/OFF switch wired to an MCU input pin (other side usually GND).
+  let switchIn: Detected | null = null;
+  if (switchComp) {
+    for (const side of ['pin-a', 'pin-b']) {
+      const found = detectMcuPin(components, wires, switchComp.id, side);
+      if (found) { switchIn = { comp: switchComp, pin: found, wired: true }; usedPins.add(found); break; }
+    }
+  }
 
   // Push button: whichever terminal reaches a digital pin; the other
   // terminal tells us whether it is wired active-low (to GND, use the
@@ -232,7 +292,11 @@ export function generateAutoCode(
     lines.push('#include <DallasTemperature.h>');
   }
   if (lcdComp) lines.push('#include <LiquidCrystal_I2C.h>');
-  if (servo || dht || ds18 || lcdComp) lines.push('');
+  if (rfidComp) { lines.push('#include <SPI.h>'); lines.push('#include <MFRC522.h>'); }
+  if (dfComp) { lines.push('#include <SoftwareSerial.h>'); lines.push('#include <DFRobotDFPlayerMini.h>'); }
+  if (keypadComp) lines.push('#include <Keypad.h>');
+  if (maxComp) { lines.push('#include <Wire.h>'); lines.push('#include "MAX30105.h"'); lines.push('#include "heartRate.h"'); }
+  if (servo || dht || ds18 || lcdComp || rfidComp || dfComp || keypadComp) lines.push('');
 
   if (trig && echo) {
     lines.push(`const int TRIG_PIN = ${trig.pin};${note(trig, 'HC-SR04 Trig')}`);
@@ -252,6 +316,34 @@ export function generateAutoCode(
     lines.push('#define DHTTYPE DHT11');
   }
   if (ds18) lines.push(`const int ONE_WIRE_BUS = ${ds18.pin};${note(ds18, 'DS18B20 data')}`);
+  if (joyX) lines.push(`const int JOY_X_PIN = ${joyX.pin};${note(joyX, 'Joystick VRx')}`);
+  if (joyY) lines.push(`const int JOY_Y_PIN = ${joyY.pin};${note(joyY, 'Joystick VRy')}`);
+  if (joySw) lines.push(`const int JOY_SW_PIN = ${joySw.pin};${note(joySw, 'Joystick SW')}`);
+  if (switchIn) lines.push(`const int SWITCH_PIN = ${switchIn.pin}; // ON/OFF switch input (INPUT_PULLUP)`);
+  else if (switchComp) lines.push('// ON/OFF switch is in series with a load: it physically connects/cuts current, no code needed.');
+  if (water) lines.push(`const int WATER_PIN = ${water.pin};${note(water, 'Water level S')}`);
+  if (waterDo) lines.push(`const int WATER_DO_PIN = ${waterDo.pin};${note(waterDo, 'Water level DO')}`);
+  if (colorComp && colorS0 && colorS1 && colorS2 && colorS3 && colorOut) {
+    lines.push(`const int TCS_S0 = ${colorS0.pin};`);
+    lines.push(`const int TCS_S1 = ${colorS1.pin};`);
+    lines.push(`const int TCS_S2 = ${colorS2.pin};`);
+    lines.push(`const int TCS_S3 = ${colorS3.pin};`);
+    lines.push(`const int TCS_OUT = ${colorOut.pin};${note(colorOut, 'TCS3200 OUT')}`);
+  }
+  if (l298nComp && l298nEna && l298nIn1 && l298nIn2 && l298nIn3 && l298nIn4 && l298nEnb) {
+    lines.push(`const int ENA = ${l298nEna.pin}; const int IN1 = ${l298nIn1.pin}; const int IN2 = ${l298nIn2.pin};`);
+    lines.push(`const int IN3 = ${l298nIn3.pin}; const int IN4 = ${l298nIn4.pin}; const int ENB = ${l298nEnb.pin};`);
+  }
+  if (rfidSs && rfidRst) lines.push(`const int RFID_SS = ${rfidSs.pin}; const int RFID_RST = ${rfidRst.pin}; // SCK=D13 MOSI=D11 MISO=D12, power 3.3V`);
+  if (solar) lines.push(`const int SOLAR_PIN = ${solar.pin};${note(solar, 'Solar panel + (via divider)')}`);
+  if (flex) lines.push(`const int FLEX_PIN = ${flex.pin};${note(flex, 'Flex divider node')}`);
+  if (rgbComp && rgbR && rgbG && rgbB) lines.push(`const int RGB_R = ${rgbR.pin}; const int RGB_G = ${rgbG.pin}; const int RGB_B = ${rgbB.pin}; // common cathode -> GND`);
+  if (ir) lines.push(`const int IR_PIN = ${ir.pin};${note(ir, 'IR obstacle OUT (LOW = obstacle)')}`);
+  if (flameAo) lines.push(`const int FLAME_AO = ${flameAo.pin};${note(flameAo, 'Flame AO')}`);
+  if (flameDo) lines.push(`const int FLAME_DO = ${flameDo.pin};${note(flameDo, 'Flame DO (LOW = flame)')}`);
+  if (pump) lines.push(`const int PUMP_PIN = ${pump.pin};${note(pump, 'Pump (via transistor/relay/L298N)')}`);
+  if (micAo) lines.push(`const int MIC_AO = ${micAo.pin};${note(micAo, 'Sound AO')}`);
+  if (micDo) lines.push(`const int MIC_DO = ${micDo.pin};${note(micDo, 'Sound DO (HIGH = loud)')}`);
   lines.push('');
 
   if (servo) lines.push('Servo circuitServo;');
@@ -261,12 +353,28 @@ export function generateAutoCode(
     lines.push('DallasTemperature sensors(&oneWire);');
   }
   if (lcdComp) lines.push('LiquidCrystal_I2C lcd(0x27, 16, 2);');
+  if (rfidComp) lines.push('MFRC522 rfid(RFID_SS, RFID_RST);');
+  if (dfComp && dfRx && dfTx) {
+    lines.push(`SoftwareSerial dfSerial(${dfRx.pin}, ${dfTx.pin}); // RX, TX`);
+    lines.push('DFRobotDFPlayerMini dfPlayer;');
+  }
+  if (keypadComp) {
+    lines.push('char keys[4][4] = {');
+    lines.push("  {'1','2','3','A'}, {'4','5','6','B'},");
+    lines.push("  {'7','8','9','C'}, {'*','0','#','D'}");
+    lines.push('};');
+    lines.push(`byte rowPins[4] = {${keypadRows.join(', ')}};`);
+    lines.push(`byte colPins[4] = {${keypadCols.join(', ')}};`);
+    lines.push('Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4);');
+  }
+  if (micComp && led) lines.push('bool clapLightOn = false;');
+  if (micComp && led) lines.push('bool lastLoud = false;');
+  if (maxComp) lines.push('MAX30105 particleSensor; // SDA=A4 SCL=A5, finger on sensor');
   if (servo && !ultrasonicComp && !potComp) {
     lines.push('int servoAngle = 0;');
     lines.push('int servoStep = 1;');
   }
-  if (servo || dht || ds18 || lcdComp) lines.push('');
-
+  lines.push('');
   lines.push('void setup() {');
   lines.push('  Serial.begin(9600);');
   if (trig && echo) {
@@ -286,6 +394,33 @@ export function generateAutoCode(
     lines.push('  lcd.init();');
     lines.push('  lcd.backlight();');
     lines.push('  lcd.print("STEAM Lab");');
+  }
+  if (joySw) lines.push('  pinMode(JOY_SW_PIN, INPUT_PULLUP);');
+  if (switchIn) lines.push('  pinMode(SWITCH_PIN, INPUT_PULLUP);');
+  if (waterDo) lines.push('  pinMode(WATER_DO_PIN, INPUT);');
+  if (colorComp) {
+    lines.push('  pinMode(TCS_S0, OUTPUT); pinMode(TCS_S1, OUTPUT);');
+    lines.push('  pinMode(TCS_S2, OUTPUT); pinMode(TCS_S3, OUTPUT);');
+    lines.push('  pinMode(TCS_OUT, INPUT);');
+    lines.push('  digitalWrite(TCS_S0, HIGH); digitalWrite(TCS_S1, LOW); // 20% frequency scaling');
+  }
+  if (l298nComp) lines.push('  pinMode(ENA, OUTPUT); pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT); pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT); pinMode(ENB, OUTPUT);');
+  if (rfidComp) { lines.push('  SPI.begin();'); lines.push('  rfid.PCD_Init();'); lines.push('  Serial.println("Tap an RFID card...");'); }
+  if (dfComp) {
+    lines.push('  dfSerial.begin(9600);');
+    lines.push('  if (dfPlayer.begin(dfSerial)) {');
+    lines.push('    dfPlayer.volume(20); // 0-30');
+    lines.push('    dfPlayer.play(1); // 0001.mp3 on the SD card');
+    lines.push('  }');
+  }
+  if (rgbComp) lines.push('  pinMode(RGB_R, OUTPUT); pinMode(RGB_G, OUTPUT); pinMode(RGB_B, OUTPUT);');
+  if (ir) lines.push('  pinMode(IR_PIN, INPUT);');
+  if (flameDo) lines.push('  pinMode(FLAME_DO, INPUT);');
+  if (pump) lines.push('  pinMode(PUMP_PIN, OUTPUT);');
+  if (micDo) lines.push('  pinMode(MIC_DO, INPUT);');
+  if (maxComp) {
+    lines.push('  if (!particleSensor.begin()) Serial.println("MAX30102 not found - check I2C wiring and power");');
+    lines.push('  particleSensor.setup();');
   }
   lines.push('  Serial.println("Circuit Initialized and Running");');
   lines.push('}');
@@ -365,9 +500,163 @@ export function generateAutoCode(
     body.push('  Serial.println(" C");');
   }
 
+
+  if (joyX && joyY && joySw) {
+    body.push('  int joyX = analogRead(JOY_X_PIN); // 0-1023, centre ~512');
+    body.push('  int joyY = analogRead(JOY_Y_PIN);');
+    body.push('  bool joyPressed = digitalRead(JOY_SW_PIN) == LOW; // INPUT_PULLUP');
+    body.push('  Serial.print("Joystick X: "); Serial.print(joyX);');
+    body.push('  Serial.print(" Y: "); Serial.print(joyY);');
+    body.push('  Serial.print(" SW: "); Serial.println(joyPressed ? "PRESSED" : "released");');
+  }
+  if (switchIn) {
+    body.push('  bool switchOn = digitalRead(SWITCH_PIN) == LOW; // switch to GND');
+    body.push('  Serial.println(switchOn ? "Switch: ON" : "Switch: OFF");');
+  }
+  if (water) {
+    body.push('  int waterRaw = analogRead(WATER_PIN);');
+    body.push('  int waterPercent = map(waterRaw, 0, 1023, 0, 100);');
+    body.push('  Serial.print("Water level: "); Serial.print(waterPercent); Serial.println(" %");');
+    if (waterDo) body.push('  if (digitalRead(WATER_DO_PIN) == HIGH) Serial.println("Water: HIGH LEVEL!");');
+  }
+  if (colorComp) {
+    body.push('  // TCS3200: S2/S3 select filter, pulseIn gets shorter for stronger colour');
+    body.push('  digitalWrite(TCS_S2, LOW); digitalWrite(TCS_S3, LOW);');
+    body.push('  long redPulse = pulseIn(TCS_OUT, LOW);');
+    body.push('  digitalWrite(TCS_S2, HIGH); digitalWrite(TCS_S3, HIGH);');
+    body.push('  long greenPulse = pulseIn(TCS_OUT, LOW);');
+    body.push('  digitalWrite(TCS_S2, LOW); digitalWrite(TCS_S3, HIGH);');
+    body.push('  long bluePulse = pulseIn(TCS_OUT, LOW);');
+    body.push('  Serial.print("R:"); Serial.print(redPulse);');
+    body.push('  Serial.print(" G:"); Serial.print(greenPulse);');
+    body.push('  Serial.print(" B:"); Serial.println(bluePulse);');
+    body.push('  if (redPulse < greenPulse && redPulse < bluePulse) Serial.println("Dominant: RED");');
+    body.push('  else if (greenPulse < bluePulse) Serial.println("Dominant: GREEN");');
+    body.push('  else Serial.println("Dominant: BLUE");');
+  }
+  if (l298nComp) {
+    if (joystickComp) {
+      body.push('  // Joystick Y drives both motors, X turns');
+      body.push('  int speedY = map(joyY, 0, 1023, -255, 255);');
+      body.push('  int turnX = map(joyX, 0, 1023, -120, 120);');
+      body.push('  int speedA = constrain(speedY + turnX, -255, 255);');
+      body.push('  int speedB = constrain(speedY - turnX, -255, 255);');
+      body.push('  digitalWrite(IN1, speedA >= 0 ? HIGH : LOW);');
+      body.push('  digitalWrite(IN2, speedA >= 0 ? LOW : HIGH);');
+      body.push('  analogWrite(ENA, abs(speedA));');
+      body.push('  digitalWrite(IN3, speedB >= 0 ? HIGH : LOW);');
+      body.push('  digitalWrite(IN4, speedB >= 0 ? LOW : HIGH);');
+      body.push('  analogWrite(ENB, abs(speedB));');
+    } else {
+      body.push('  // L298N: both motors forward at ~70%, then reverse');
+      body.push('  digitalWrite(IN1, HIGH); digitalWrite(IN2, LOW); analogWrite(ENA, 180);');
+      body.push('  digitalWrite(IN3, HIGH); digitalWrite(IN4, LOW); analogWrite(ENB, 180);');
+      body.push('  Serial.println("Motors: FORWARD");');
+      body.push('  delay(2000);');
+      body.push('  digitalWrite(IN1, LOW); digitalWrite(IN2, HIGH);');
+      body.push('  digitalWrite(IN3, LOW); digitalWrite(IN4, HIGH);');
+      body.push('  Serial.println("Motors: REVERSE");');
+      body.push('  delay(2000);');
+      body.push('  analogWrite(ENA, 0); analogWrite(ENB, 0); // stop');
+    }
+  }
+  if (rfidComp) {
+    const cards = Array.isArray(rfidComp.properties?.rfidCards) ? rfidComp.properties!.rfidCards : [];
+    const firstUid = String(cards[0]?.uid || 'DE AD BE EF').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    const bytes = (firstUid.match(/.{2}/g) || ['DE', 'AD', 'BE', 'EF']).map((h: string) => `0x${h}`).join(', ');
+    body.push('  if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {');
+    body.push('    Serial.print("Card UID:");');
+    body.push('    for (byte i = 0; i < rfid.uid.size; i++) {');
+    body.push('      Serial.print(" ");');
+    body.push('      Serial.print(rfid.uid.uidByte[i], HEX);');
+    body.push('    }');
+    body.push('    Serial.println();');
+    body.push(`    byte authorized[] = {${bytes}}; // first card in Properties`);
+    body.push('    bool ok = rfid.uid.size == sizeof(authorized);');
+    body.push('    for (byte i = 0; ok && i < rfid.uid.size; i++) ok = rfid.uid.uidByte[i] == authorized[i];');
+    body.push('    Serial.println(ok ? "Access Granted" : "Access Denied");');
+    if (led) body.push('    digitalWrite(LED_PIN, ok ? HIGH : LOW);');
+    body.push('    rfid.PICC_HaltA();');
+    body.push('  }');
+  }
+  if (solar) {
+    body.push('  int solarRaw = analogRead(SOLAR_PIN);');
+    body.push('  float solarVolts = solarRaw * 5.0 / 1023.0;');
+    body.push('  Serial.print("Solar panel: "); Serial.print(solarVolts); Serial.println(" V");');
+  }
+  if (flex) {
+    body.push('  int flexRaw = analogRead(FLEX_PIN); // divider: 5V - flex - node - 10k - GND');
+    body.push('  Serial.print("Flex bend reading: "); Serial.println(flexRaw);');
+  }
+  if (rgbComp) {
+    if (potComp) {
+      body.push('  int hue = map(analogRead(POT_PIN), 0, 1023, 0, 255);');
+      body.push('  analogWrite(RGB_R, hue); analogWrite(RGB_G, 255 - hue); analogWrite(RGB_B, 128);');
+    } else {
+      body.push('  // RGB colour mix demo: orange');
+      body.push('  analogWrite(RGB_R, 255); analogWrite(RGB_G, 90); analogWrite(RGB_B, 0);');
+    }
+  }
+  if (keypadComp) {
+    body.push('  char key = keypad.getKey();');
+    body.push('  if (key) {');
+    body.push('    Serial.print("Key pressed: ");');
+    body.push('    Serial.write(key);');
+    body.push('    Serial.println();');
+    body.push('  }');
+  }
+  if (ir) {
+    body.push('  bool obstacle = digitalRead(IR_PIN) == LOW; // module OUT is LOW on detection');
+    body.push('  Serial.println(obstacle ? "Obstacle: DETECTED" : "Obstacle: clear");');
+  }
+  if (flameAo) {
+    body.push('  int flameRaw = analogRead(FLAME_AO);');
+    body.push('  Serial.print("Flame intensity: "); Serial.println(flameRaw);');
+    if (flameDo) body.push('  if (digitalRead(FLAME_DO) == LOW) Serial.println("FLAME DETECTED!");');
+  }
+  if (micAo) {
+    body.push('  int soundRaw = analogRead(MIC_AO);');
+    body.push('  Serial.print("Sound level: "); Serial.println(soundRaw);');
+    if (micDo) body.push('  bool loud = digitalRead(MIC_DO) == HIGH;');
+  }
+  if (pump) {
+    if (water) {
+      body.push('  // Fill while water level is low, stop when high');
+      body.push('  analogWrite(PUMP_PIN, waterPercent < 70 ? 220 : 0);');
+    } else if (switchIn) {
+      body.push('  analogWrite(PUMP_PIN, switchOn ? 220 : 0);');
+    } else {
+      body.push('  analogWrite(PUMP_PIN, 200); // pump running ~80%');
+    }
+  }
+
+
+  if (maxComp) {
+    body.push('  long irValue = particleSensor.getIR();');
+    body.push('  if (irValue < 5000) {');
+    body.push('    Serial.println("No finger on sensor");');
+    body.push('  } else if (checkForBeat(irValue)) {');
+    body.push('    Serial.print("Beat! BPM: ");');
+    body.push('    Serial.print(particleSensor.getBPM());');
+    body.push('    Serial.print("  SpO2: ");');
+    body.push('    Serial.print(particleSensor.getSpO2());');
+    body.push('    Serial.println(" %");');
+    body.push('  }');
+  }
   // One driver for the LED, in priority order, so sections never fight.
   if (led) {
-    if (trig && echo) {
+    if (micComp && micDo) {
+      body.push('  // Clap to toggle the LED');
+      body.push('  if (loud && !lastLoud) clapLightOn = !clapLightOn;');
+      body.push('  lastLoud = loud;');
+      body.push('  digitalWrite(LED_PIN, clapLightOn ? HIGH : LOW);');
+    } else if (ir) {
+      body.push('  digitalWrite(LED_PIN, obstacle ? HIGH : LOW);');
+    } else if (flameDo) {
+      body.push('  digitalWrite(LED_PIN, digitalRead(FLAME_DO) == LOW ? HIGH : LOW);');
+    } else if (switchIn) {
+      body.push('  digitalWrite(LED_PIN, switchOn ? HIGH : LOW);');
+    } else if (trig && echo) {
       body.push('  if (distance < 15 && distance > 0) {');
       body.push('    digitalWrite(LED_PIN, HIGH);');
       if (buzzer) body.push('    tone(BUZZER_PIN, 1000);');

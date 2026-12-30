@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   Sliders, ToggleLeft, ToggleRight, Hash, Zap, 
   Activity, Sparkles, CheckCircle2, ChevronRight, Gauge,
   Cpu, ArrowRight, CornerDownRight, Binary
 } from 'lucide-react';
 import { InteractiveSensorControlConfig } from '../../types/adminComponent';
-import { calculateSensorSignalOutputs } from '../../lib/adminComponentStore';
+import { calculateSensorSignalOutputs } from '../../lib/sensorSignal';
 import { cn } from '../../lib/utils';
 
 interface InteractiveSensorControlWidgetProps {
@@ -43,6 +43,11 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
   isSimulating = false
 }) => {
   const [sliderMode, setSliderMode] = useState<'physical' | 'digital'>('physical');
+  // Canvas overlay: sits BESIDE the component (never covering it), can be
+  // dragged anywhere and collapsed; stays visible while simulating.
+  const [overlayOffset, setOverlayOffset] = useState({ x: 0, y: 0 });
+  const [overlayCollapsed, setOverlayCollapsed] = useState(false);
+  const dragRef = useRef<{ startX: number; startY: number; baseX: number; baseY: number } | null>(null);
 
   if (!controlConfig || !controlConfig.enabled) return null;
 
@@ -84,23 +89,88 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
     ? Math.round(currentValue * 58.2) 
     : undefined;
 
+
+  // Joystick: draggable stick pad (X = primary, Y = secondary joyY).
+  const isJoystick = secondarySliderConfig?.propertyKey === 'joyY';
+  const joyPad = isJoystick ? (() => {
+    const jx = typeof currentValue === 'number' ? currentValue : 512;
+    const jy = typeof secondaryValue === 'number' ? secondaryValue : 512;
+    const setFromEvent = (e: React.PointerEvent<HTMLDivElement>) => {
+      const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+      const fx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const fy = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+      onUpdateValue(Math.round(fx * 1023));
+      onUpdateSecondaryValue?.(Math.round((1 - fy) * 1023));
+    };
+    return (
+      <div className="flex items-center gap-3 py-1">
+        <div
+          className="relative w-24 h-24 shrink-0 rounded-full bg-slate-900 border-2 border-slate-700 cursor-crosshair touch-none"
+          onPointerDown={(e) => { (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId); setFromEvent(e); }}
+          onPointerMove={(e) => { if (e.buttons) setFromEvent(e); }}
+          title="Drag the stick"
+        >
+          <div className="absolute left-1/2 top-1 bottom-1 w-px bg-slate-700" />
+          <div className="absolute top-1/2 left-1 right-1 h-px bg-slate-700" />
+          <div
+            className="absolute w-9 h-9 rounded-full bg-slate-700 border-2 border-orange-500 shadow-lg"
+            style={{ left: `calc(${(jx / 1023) * 100}% - 18px)`, top: `calc(${((1023 - jy) / 1023) * 100}% - 18px)` }}
+          />
+        </div>
+        <div className="text-[10px] font-mono text-slate-300 space-y-1">
+          <div>X (VRx): <span className="text-emerald-400 font-bold">{Math.round(jx)}</span></div>
+          <div>Y (VRy): <span className="text-cyan-300 font-bold">{Math.round(jy)}</span></div>
+          <button
+            type="button"
+            onClick={() => onUpdateValue(512)}
+            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+          >Centre X</button>
+        </div>
+      </div>
+    );
+  })() : null;
+
   // ==========================================
   // VARIANT 1: COMPACT FLOATING OVERLAY ON CANVAS
   // ==========================================
   if (variant === 'canvas-overlay') {
     return (
-      <div 
-        className="absolute -bottom-28 left-1/2 -translate-x-1/2 min-w-[260px] max-w-[320px] bg-slate-950/95 border border-sky-500/60 rounded-xl p-2.5 shadow-2xl backdrop-blur-md pointer-events-auto z-40 animate-in fade-in zoom-in-95 select-none"
+      <div
+        className={cn(
+          "absolute left-[calc(100%+14px)] top-0 min-w-[260px] max-w-[320px] bg-slate-950/95 border border-sky-500/60 rounded-xl p-2.5 shadow-2xl backdrop-blur-md pointer-events-auto z-40 select-none",
+          overlayCollapsed && "[&>*:not(:first-child)]:hidden"
+        )}
+        style={{ transform: `translate(${overlayOffset.x}px, ${overlayOffset.y}px)` }}
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Header with Title and Mode Switcher */}
-        <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        <div
+          className="flex items-center justify-between gap-1.5 mb-1.5 cursor-move touch-none"
+          title="Drag to move this panel"
+          onPointerDown={(e) => {
+            dragRef.current = { startX: e.clientX, startY: e.clientY, baseX: overlayOffset.x, baseY: overlayOffset.y };
+            (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const d = dragRef.current;
+            if (d && e.buttons) setOverlayOffset({ x: d.baseX + e.clientX - d.startX, y: d.baseY + e.clientY - d.startY });
+          }}
+          onPointerUp={() => { dragRef.current = null; }}
+        >
           <div className="flex items-center gap-1.5 overflow-hidden">
+            <span className="text-slate-500 text-[10px] shrink-0">⠿</span>
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
             <span className="text-[10px] font-bold text-sky-300 truncate uppercase tracking-wider">
               {label || 'Sensor Digital Out'}
             </span>
+            <button
+              type="button"
+              title={overlayCollapsed ? 'Expand panel' : 'Collapse panel'}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setOverlayCollapsed(!overlayCollapsed)}
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] shrink-0"
+            >{overlayCollapsed ? '▸' : '▾'}</button>
           </div>
 
           {/* Mode Switcher: Physical vs Digital ADC */}
@@ -130,6 +200,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
           </div>)}
         </div>
 
+        {joyPad}
         {/* PRIMARY SLIDER: Swappable Physical or Digital ADC Mode */}
         {hideAdc || sliderMode === 'physical' ? (
           /* Physical Slider Mode */
@@ -315,6 +386,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
         </span>
       </div>
 
+      {joyPad}
       {/* 1. PHYSICAL SENSOR READING SLIDER */}
       {sliderConfig && (
         <div className="space-y-1.5 bg-slate-900/60 p-2.5 rounded-xl border border-slate-800/80">

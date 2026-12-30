@@ -199,6 +199,11 @@ interface Session {
   trigHighSeen: Set<string>; // hc-sr04 comp ids whose trig went HIGH
   trigReady: Set<string>; // trig completed a HIGH->LOW pulse
   pirHoldUntilByComp: Map<string, number>; // PIR comp id -> virtual ms OUT stays HIGH
+  rfidByComp: Map<string, { tapCounter: number; readDone: boolean; halted: boolean }>;
+  keypadByComp: Map<string, number>; // last pressCounter delivered
+  tankLevelByComp: Map<string, number>; // pump tank fill 0-100%
+  maxBeatByComp: Map<string, number>; // last beat index delivered
+  dfByComp: Map<string, { track: number; playing: boolean; paused: boolean; volume: number; nonce: number; folder: number }>;
   lcdLines: [string, string];
   lcdCursor: [number, number];
   lcdInitialized: boolean;
@@ -224,6 +229,11 @@ function freshSession(codeKey: string): Session {
     trigHighSeen: new Set(),
     trigReady: new Set(),
     pirHoldUntilByComp: new Map(),
+    rfidByComp: new Map(),
+    keypadByComp: new Map(),
+    tankLevelByComp: new Map(),
+    maxBeatByComp: new Map(),
+    dfByComp: new Map(),
     lcdLines: ['', ''],
     lcdCursor: [0, 0],
     lcdInitialized: false,
@@ -418,6 +428,17 @@ export class CircuitPhysicsEngine {
         return Math.round(clamp(voltage / logicV, 0, 1) * adcMax);
       },
       pulseIn(pin, value, _timeoutUs) {
+        // TCS3200 OUT square wave: pulseIn(OUT, LOW) = half period.
+        const colorSensor = findSensorOnPin('color-sensor-tcs3200', 'out', pin);
+        if (colorSensor) {
+          const circuit = ensureSolved();
+          if (!circuit.powered(colorSensor, 'vcc', 'gnd', 3)) return 0;
+          const lvl = (pinId: string) =>
+            circuit.netVoltage(`${colorSensor.id}:${pinId}`) - circuit.netVoltage(`${colorSensor.id}:gnd`) > 2.5;
+          const freq = colorFrequencyHz(colorSensor.properties || {}, lvl('s0'), lvl('s1'), lvl('s2'), lvl('s3'));
+          if (freq <= 0) return 0;
+          return Math.round(500000 / freq);
+        }
         if (!value) return 0;
         const sensor = findSensorOnPin('hc-sr04', 'echo', pin);
         if (!sensor) return 0;
@@ -508,6 +529,127 @@ export class CircuitPhysicsEngine {
         if (!sensor) return -127;
         if (!ensureSolved().powered(sensor, 'vcc', 'gnd', 3)) return -127;
         return Number(sensor.properties?.sensorValue ?? env.sensorKnobs.tempCelsius);
+      },
+      rfid(ssPin, rstPin, action) {
+        // Resolve the reader wired to this SS pin; every SPI/RST/power wire
+        // must be real, otherwise the library reads nothing (like hardware).
+        if (!primaryMcu) return null;
+        const ssId = mcuPinIdForNumber(primaryMcu.defId, ssPin);
+        const rstId = mcuPinIdForNumber(primaryMcu.defId, rstPin);
+        if (!ssId || !rstId) return null;
+        const circuit = ensureSolved();
+        const reader = env.components.find((c) => c.defId === 'rfid-rc522' &&
+          circuit.rootOf(c.id, 'sda') === circuit.rootOf(primaryMcu.id, ssId));
+        if (!reader) return null;
+        const wiredTo = (pinId: string, mcuPinId: string) =>
+          circuit.rootOf(reader.id, pinId) === circuit.rootOf(primaryMcu.id, mcuPinId);
+        const spiOk = wiredTo('sck', 'd13') && wiredTo('mosi', 'd11') && wiredTo('miso', 'd12') &&
+          circuit.rootOf(reader.id, 'rst') === circuit.rootOf(primaryMcu.id, rstId);
+        const v33 = circuit.netVoltage(`${reader.id}:vcc33`) - circuit.netVoltage(`${reader.id}:gnd`);
+        const powerOk = v33 >= 2.7 && v33 <= 3.6;
+        const p = reader.properties || {};
+        const card = rfidSelectedCard(p);
+        const tapCounter = Number(p.tapCounter ?? 0);
+        let st = s.rfidByComp.get(reader.id);
+        if (!st || st.tapCounter !== tapCounter) {
+          st = { tapCounter, readDone: false, halted: false };
+          s.rfidByComp.set(reader.id, st);
+        }
+        const present = Boolean(p.cardPresent) && Boolean(card) && spiOk && powerOk;
+        if (action === 'isNew') return present && !st.readDone && !st.halted ? 1 : 0;
+        if (action === 'read') {
+          if (!present || st.halted) return null;
+          st.readDone = true;
+          return rfidUidBytes(card!.uid);
+        }
+        if (action === 'halt') { st.halted = true; return 0; }
+        return spiOk && powerOk ? 1 : 0; // init
+      },
+      dfplayer(serialRxPin, serialTxPin, action, arg, arg2) {
+        if (!primaryMcu) return null;
+        const rxId = mcuPinIdForNumber(primaryMcu.defId, serialRxPin);
+        const txId = mcuPinIdForNumber(primaryMcu.defId, serialTxPin);
+        if (!rxId || !txId) return null;
+        const circuit = ensureSolved();
+        // DFPlayer TX -> Arduino RX pin, DFPlayer RX -> Arduino TX pin.
+        const player = env.components.find((c) => c.defId === 'dfplayer-mini' &&
+          circuit.rootOf(c.id, 'tx') === circuit.rootOf(primaryMcu.id, rxId) &&
+          circuit.rootOf(c.id, 'rx') === circuit.rootOf(primaryMcu.id, txId));
+        if (!player) return null;
+        const v = circuit.netVoltage(`${player.id}:vcc`) - circuit.netVoltage(`${player.id}:gnd`);
+        if (v < 3) return null;
+        let st = s.dfByComp.get(player.id);
+        if (!st) { st = { track: 1, playing: false, paused: false, volume: 20, nonce: 0, folder: 1 }; s.dfByComp.set(player.id, st); }
+        const trackCount = Math.max(1, Math.trunc(Number(player.properties?.trackCount ?? 2)) || 2);
+        const startTrack = (t: number) => {
+          const track = clamp(Math.trunc(t) || 1, 1, trackCount);
+          if (!st!.playing || st!.paused || st!.track !== track) st!.nonce++;
+          st!.track = track; st!.playing = true; st!.paused = false;
+        };
+        switch (action) {
+          case 'begin': return 1;
+          case 'volume': st.volume = clamp(Math.trunc(arg ?? 20), 0, 30); return st.volume;
+          case 'play': startTrack(arg ?? 1); return st.track;
+          case 'playFolder': st.folder = Math.max(1, Math.trunc(arg ?? 1)); startTrack(arg2 ?? 1); return st.track;
+          case 'next': startTrack(st.track >= trackCount ? 1 : st.track + 1); return st.track;
+          case 'previous': startTrack(st.track <= 1 ? trackCount : st.track - 1); return st.track;
+          case 'pause': if (st.playing) st.paused = true; return 1;
+          case 'start': if (st.playing && st.paused) { st.paused = false; st.nonce++; } else if (!st.playing) startTrack(st.track); return 1;
+          case 'stop': st.playing = false; st.paused = false; return 1;
+          default: return 1;
+        }
+      },
+      keypad(rowPins, colPins) {
+        if (!primaryMcu) return 0;
+        const circuit = ensureSolved();
+        const pad = env.components.find((c) => c.defId === 'keypad-4x4');
+        if (!pad) return 0;
+        const key = String(pad.properties?.pressedKey || '');
+        if (!key) return 0;
+        let row = -1; let col = -1;
+        KEYPAD_LAYOUT.forEach((r, ri) => r.forEach((k, ci) => { if (k === key) { row = ri; col = ci; } }));
+        if (row < 0) return 0;
+        const rowMcuId = mcuPinIdForNumber(primaryMcu.defId, rowPins[row]);
+        const colMcuId = mcuPinIdForNumber(primaryMcu.defId, colPins[col]);
+        if (!rowMcuId || !colMcuId) return 0;
+        const wired = circuit.rootOf(pad.id, `r${row + 1}`) === circuit.rootOf(primaryMcu.id, rowMcuId) &&
+          circuit.rootOf(pad.id, `c${col + 1}`) === circuit.rootOf(primaryMcu.id, colMcuId);
+        if (!wired) return 0;
+        const counter = Number(pad.properties?.pressCounter ?? 0);
+        if (s.keypadByComp.get(pad.id) === counter) return 0; // one getKey per press
+        s.keypadByComp.set(pad.id, counter);
+        return key.charCodeAt(0);
+      },
+      max30102(action) {
+        if (!primaryMcu) return 0;
+        const circuit = ensureSolved();
+        const sensor = env.components.find((c) => c.defId === 'max30102-oximeter');
+        if (!sensor) return 0;
+        const wired = circuit.rootOf(sensor.id, 'sda') === circuit.rootOf(primaryMcu.id, 'a4') &&
+          circuit.rootOf(sensor.id, 'scl') === circuit.rootOf(primaryMcu.id, 'a5');
+        const v = circuit.netVoltage(`${sensor.id}:vin`) - circuit.netVoltage(`${sensor.id}:gnd`);
+        if (!wired || v < 3 || v > 5.6) return 0;
+        const p = sensor.properties || {};
+        const finger = p.fingerPresent !== false;
+        const bpm = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 72, 20, 220);
+        const spo2 = clamp(Number.isFinite(Number(p.spo2)) ? Number(p.spo2) : 98, 50, 100);
+        if (action === 'begin') return 1;
+        if (!finger) return action === 'getIR' ? 1200 : 0; // low IR = no finger (SparkFun style)
+        const beatMs = 60000 / bpm;
+        const phase = (s.clockMs % beatMs) / beatMs;
+        if (action === 'getIR') {
+          const pulse = Math.exp(-Math.pow((phase - 0.18) / 0.09, 2));
+          return Math.round(52000 + pulse * 26000);
+        }
+        if (action === 'checkForBeat') {
+          const beatIndex = Math.floor(s.clockMs / beatMs);
+          if (s.maxBeatByComp.get(sensor.id) === beatIndex) return 0;
+          s.maxBeatByComp.set(sensor.id, beatIndex);
+          return 1;
+        }
+        if (action === 'getBPM') return Math.round(bpm);
+        if (action === 'getSpO2') return Math.round(spo2);
+        return 0;
       },
       lcdInit(_address, _cols, _rows) {
         s.lcdInitialized = true;
@@ -655,6 +797,89 @@ function pirOutputHigh(compId: string, p: Record<string, any>, powered: boolean,
   if (st.triggered) s.pirHoldUntilByComp.set(compId, s.clockMs + st.holdSeconds * 1000);
   return st.triggered || s.clockMs < (s.pirHoldUntilByComp.get(compId) ?? 0);
 }
+
+/** Resistance from properties: numeric value + unit (Ω/kΩ/MΩ) wins over legacy string. */
+export function resistanceOhms(p: Record<string, any>, fallback: number): number {
+  const v = Number(p.resistanceValue);
+  if (Number.isFinite(v) && v > 0) {
+    const unit = String(p.resistanceUnit || 'Ω');
+    const mult = unit.startsWith('M') ? 1_000_000 : unit.startsWith('k') ? 1000 : 1;
+    return v * mult;
+  }
+  return parseResistance(p.resistance, fallback);
+}
+/** TCS3200 channel values from properties (R primary slider, G/B extra). */
+function colorChannels(p: Record<string, any>): { r: number; g: number; b: number } {
+  const c = (v: any, d: number) => clamp(Number.isFinite(Number(v)) ? Number(v) : d, 0, 255);
+  return { r: c(p.sensorValue, 200), g: c(p.colorG, 60), b: c(p.colorB, 40) };
+}
+/** Selected TCS3200 channel from S2/S3 levels: LL=R, LH=Blue, HL=Clear, HH=G. */
+function colorSelectedValue(p: Record<string, any>, s2High: boolean, s3High: boolean): number {
+  const { r, g, b } = colorChannels(p);
+  if (!s2High && !s3High) return r;
+  if (!s2High && s3High) return b;
+  if (s2High && s3High) return g;
+  return Math.round((r + g + b) / 3); // clear
+}
+/** S0/S1 scaling: HH=100%, HL=20%, LH=2%, LL=power down (0). */
+function colorScale(s0High: boolean, s1High: boolean): number {
+  if (s0High && s1High) return 1;
+  if (s0High && !s1High) return 0.2;
+  if (!s0High && s1High) return 0.02;
+  return 0;
+}
+/** OUT frequency Hz: full channel at 100% scaling = 5 kHz (educational model). */
+function colorFrequencyHz(p: Record<string, any>, s0: boolean, s1: boolean, s2: boolean, s3: boolean): number {
+  const scale = colorScale(s0, s1);
+  if (scale === 0) return 0;
+  return (colorSelectedValue(p, s2, s3) / 255) * 5000 * scale;
+}
+export function flexResistanceOhms(bendDeg: number): number {
+  const bend = clamp(Number.isFinite(bendDeg) ? bendDeg : 0, 0, 90);
+  return 10000 + (bend / 90) * 30000; // 10k straight -> 40k fully bent
+}
+export const KEYPAD_LAYOUT = [
+  ['1', '2', '3', 'A'],
+  ['4', '5', '6', 'B'],
+  ['7', '8', '9', 'C'],
+  ['*', '0', '#', 'D'],
+];
+function pwmDutyForRoot(session: Session, env: SimulationEnvironmentInput, rootOfFn: (c: string, p: string) => string, targetRoot: string): number | null {
+  const mcu = env.components.find((c) => isMcu(c.defId));
+  if (!mcu) return null;
+  for (const [key, rt] of session.pins.entries()) {
+    if (rt.pwmValue < 0) continue;
+    const pin = Number(key.split(':')[1]);
+    const pinId = mcuPinIdForNumber(mcu.defId, pin);
+    if (!pinId) continue;
+    const mcuRoot = rootOfFn(mcu.id, pinId);
+    if (mcuRoot === targetRoot) return rt.pwmValue / 255;
+    // Trace through a series resistor (LED anode - resistor - PWM pin).
+    for (const c of env.components) {
+      if (c.defId !== 'resistor-220' && c.defId !== 'resistor-10k') continue;
+      const a = rootOfFn(c.id, 'pin-a'); const b = rootOfFn(c.id, 'pin-b');
+      if ((a === targetRoot && b === mcuRoot) || (b === targetRoot && a === mcuRoot)) return rt.pwmValue / 255;
+    }
+  }
+  return null;
+}
+interface RfidCard { uid: string; shape?: string; label?: string }
+function rfidCards(p: Record<string, any>): RfidCard[] {
+  const cards = Array.isArray(p.rfidCards) ? p.rfidCards : [];
+  return cards.filter((c: any) => c && typeof c.uid === 'string' && c.uid.trim());
+}
+function rfidUidBytes(uid: string): number[] {
+  const hex = uid.replace(/[^0-9a-fA-F]/g, '');
+  const bytes: number[] = [];
+  for (let i = 0; i + 1 < hex.length && bytes.length < 10; i += 2) bytes.push(parseInt(hex.slice(i, i + 2), 16));
+  return bytes;
+}
+function rfidSelectedCard(p: Record<string, any>): RfidCard | null {
+  const cards = rfidCards(p);
+  if (!cards.length) return null;
+  const idx = clamp(Math.trunc(Number(p.selectedCardIndex ?? 0)) || 0, 0, cards.length - 1);
+  return cards[idx];
+}
 function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: number): SolvedCircuit {
   const warnings: string[] = [];
   const ds = new DisjointSet();
@@ -798,7 +1023,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         }
         case 'resistor-220':
         case 'resistor-10k': {
-          const ohms = parseResistance(p.resistance, comp.defId === 'resistor-220' ? 220 : 10000);
+          const ohms = resistanceOhms(p, comp.defId === 'resistor-220' ? 220 : 10000);
           R(comp.id, comp.id, 'pin-a', comp.id, 'pin-b', ohms);
           break;
         }
@@ -809,10 +1034,27 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
             const internalRoot = `__led_${comp.id}`;
             if (!netIndexByRoot.has(internalRoot)) netIndexByRoot.set(internalRoot, nextIndex++);
             const internalNode = netIndexByRoot.get(internalRoot)!;
-            sources.push({ id: `${comp.id}:vf`, plus: nodeOf(comp.id, 'anode'), minus: internalNode, volts: vf });
+            const duty = pwmDutyForRoot(s, env, rootOf, rootOf(comp.id, 'anode')) ?? 1;
+            sources.push({ id: `${comp.id}:vf`, plus: nodeOf(comp.id, 'anode'), minus: internalNode, volts: vf * duty });
             resistors.push({ id: comp.id, a: internalNode, b: nodeOf(comp.id, 'cathode'), ohms: 8 });
           } else {
             R(comp.id, comp.id, 'anode', comp.id, 'cathode', 1e7);
+          }
+          break;
+        }
+        case 'rgb-led': {
+          const channels: Array<[string, number]> = [['red', 2.0], ['green', 2.2], ['blue', 3.2]];
+          for (const [pinId, vf] of channels) {
+            if (ledOn.get(`${comp.id}:${pinId}`)) {
+              const internalRoot = `__rgb_${comp.id}_${pinId}`;
+              if (!netIndexByRoot.has(internalRoot)) netIndexByRoot.set(internalRoot, nextIndex++);
+              const internalNode = netIndexByRoot.get(internalRoot)!;
+              const duty = pwmDutyForRoot(s, env, rootOf, rootOf(comp.id, pinId)) ?? 1;
+              sources.push({ id: `${comp.id}:${pinId}:vf`, plus: nodeOf(comp.id, pinId), minus: internalNode, volts: vf * duty });
+              resistors.push({ id: `${comp.id}:${pinId}`, a: internalNode, b: nodeOf(comp.id, 'cathode'), ohms: 8 });
+            } else {
+              R(`${comp.id}:${pinId}`, comp.id, pinId, comp.id, 'cathode', 1e7);
+            }
           }
           break;
         }
@@ -900,6 +1142,177 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           else if (mode === 'ammeter') R(comp.id, comp.id, 'probe-10a', comp.id, 'probe-com', 0.1);
           break;
         }
+
+        case 'joystick-module': {
+          const frac = (v: any) => clamp((Number.isFinite(Number(v)) ? Number(v) : 512) / 1023, 0.001, 0.999);
+          const fx = frac(p.sensorValue); const fy = frac(p.joyY);
+          R(`${comp.id}:x-upper`, comp.id, 'vcc', comp.id, 'vrx', 10000 * (1 - fx));
+          R(`${comp.id}:x-lower`, comp.id, 'vrx', comp.id, 'gnd', 10000 * fx);
+          R(`${comp.id}:y-upper`, comp.id, 'vcc', comp.id, 'vry', 10000 * (1 - fy));
+          R(`${comp.id}:y-lower`, comp.id, 'vry', comp.id, 'gnd', 10000 * fy);
+          if (p.joyPressed) R(`${comp.id}:sw`, comp.id, 'sw', comp.id, 'gnd', 0.1);
+          break;
+        }
+        case 'on-off-switch': {
+          if (p.switchOn) R(comp.id, comp.id, 'pin-a', comp.id, 'pin-b', 0.1);
+          break;
+        }
+        case 'water-level-sensor': {
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 20000);
+          const level = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 40, 0, 100);
+          const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
+          if (poweredPrev || stampIteration === 0) {
+            thevenin(`${comp.id}:sig`, comp.id, 'sig', comp.id, 'gnd', 5 * level / 100, 1000);
+            if (level >= 50) thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 5, 1000);
+            else R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
+          } else {
+            R(`${comp.id}:sig`, comp.id, 'sig', comp.id, 'gnd', 10000);
+            R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
+          }
+          break;
+        }
+        case 'color-sensor-tcs3200': {
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 5000);
+          for (const pinId of ['s0', 's1', 's2', 's3']) R(`${comp.id}:${pinId}`, comp.id, pinId, comp.id, 'gnd', 100000);
+          R(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 10000);
+          R(`${comp.id}:led`, comp.id, 'led', comp.id, 'gnd', 220);
+          break;
+        }
+        case 'rfid-rc522': {
+          R(`${comp.id}:load`, comp.id, 'vcc33', comp.id, 'gnd', 3300);
+          for (const pinId of ['sda', 'sck', 'mosi', 'miso', 'rst']) R(`${comp.id}:${pinId}`, comp.id, pinId, comp.id, 'gnd', 100000);
+          break;
+        }
+        case 'solar-panel-5v': {
+          const sun = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 80, 0, 100);
+          // Panel voltage follows sunlight; series resistance rises as light falls.
+          thevenin(`${comp.id}:panel`, comp.id, 'pos', comp.id, 'neg', 5 * sun / 100, sun > 0 ? 5 + (100 - sun) : 1e6);
+          break;
+        }
+        case 'l298n-driver': {
+          R(`${comp.id}:logic-load`, comp.id, 'vcc5', comp.id, 'gnd', 5000);
+          R(`${comp.id}:vs-load`, comp.id, 'vs', comp.id, 'gnd', 100000);
+          for (const pinId of ['ena', 'in1', 'in2', 'in3', 'in4', 'enb']) R(`${comp.id}:${pinId}-in`, comp.id, pinId, comp.id, 'gnd', 10000);
+          const vOf = (pinId: string) => voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, pinId), rootOf(comp.id, 'gnd'));
+          const vs = vOf('vs');
+          const logicOk = vOf('vcc5') >= 3.5 || vs >= 6; // onboard 5V regulator from VS
+          const dutyOf = (enPin: string): number => {
+            // PWM duty from the MCU pin wired to EN, else EN voltage ratio.
+            const enRoot = rootOf(comp.id, enPin);
+            for (const [key, rt] of s.pins.entries()) {
+              if (rt.pwmValue < 0) continue;
+              const pin = Number(key.split(':')[1]);
+              const mcu = env.components.find((c) => isMcu(c.defId));
+              if (!mcu) break;
+              const pinId = mcuPinIdForNumber(mcu.defId, pin);
+              if (pinId && rootOf(mcu.id, pinId) === enRoot) return rt.pwmValue / 255;
+            }
+            return clamp(vOf(enPin) / 5, 0, 1);
+          };
+          const drive = (tag: string, inA: string, inB: string, en: string, outA: string, outB: string) => {
+            const a = vOf(inA) > 2.5; const b = vOf(inB) > 2.5;
+            const duty = dutyOf(en);
+            if (!logicOk || vs < 3 || duty <= 0.01 || a === b) {
+              // Brake (IN equal) or no enable/power: outputs pulled to GND / coast.
+              if (logicOk && vs >= 3 && duty > 0.01 && a === b) {
+                R(`${comp.id}:${tag}-brake-a`, comp.id, outA, comp.id, 'gnd', 1);
+                R(`${comp.id}:${tag}-brake-b`, comp.id, outB, comp.id, 'gnd', 1);
+              } else {
+                R(`${comp.id}:${tag}-coast-a`, comp.id, outA, comp.id, 'gnd', 100000);
+                R(`${comp.id}:${tag}-coast-b`, comp.id, outB, comp.id, 'gnd', 100000);
+              }
+              return;
+            }
+            const volts = Math.max(0, vs - 1.5) * duty; // L298N saturation drop
+            const hi = a ? outA : outB; const lo = a ? outB : outA;
+            thevenin(`${comp.id}:${tag}-drive`, comp.id, hi, comp.id, 'gnd', volts, 1.5);
+            R(`${comp.id}:${tag}-low`, comp.id, lo, comp.id, 'gnd', 1);
+          };
+          drive('a', 'in1', 'in2', 'ena', 'out1', 'out2');
+          drive('b', 'in3', 'in4', 'enb', 'out3', 'out4');
+          break;
+        }
+
+        case 'flex-sensor': {
+          R(comp.id, comp.id, 'pin-a', comp.id, 'pin-b', flexResistanceOhms(Number(p.sensorValue ?? 0)));
+          break;
+        }
+        case 'dfplayer-mini': {
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 250);
+          R(`${comp.id}:tx-in`, comp.id, 'tx', comp.id, 'gnd', 100000);
+          R(`${comp.id}:rx-in`, comp.id, 'rx', comp.id, 'gnd', 100000);
+          break;
+        }
+        case 'speaker': {
+          R(comp.id, comp.id, 'pos', comp.id, 'neg', 8);
+          break;
+        }
+
+        case 'keypad-4x4': {
+          const key = String(p.pressedKey || '');
+          KEYPAD_LAYOUT.forEach((r, ri) => r.forEach((k, ci) => {
+            if (k === key) R(`${comp.id}:key`, comp.id, `r${ri + 1}`, comp.id, `c${ci + 1}`, 0.1);
+          }));
+          break;
+        }
+
+        case 'ir-obstacle-sensor': {
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 1000);
+          const dist = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 18, 0, 200);
+          const range = clamp(Number.isFinite(Number(p.detectRangeCm)) ? Number(p.detectRangeCm) : 30, 1, 200);
+          const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
+          if ((poweredPrev || stampIteration === 0) && dist <= range) {
+            R(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 100); // LOW = obstacle
+          } else if (poweredPrev || stampIteration === 0) {
+            thevenin(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 5, 1000); // HIGH = clear
+          } else {
+            R(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 10000);
+          }
+          break;
+        }
+        case 'flame-sensor': {
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 5000);
+          const dist = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 25, 0, 200);
+          const range = clamp(Number.isFinite(Number(p.detectRangeCm)) ? Number(p.detectRangeCm) : 50, 1, 200);
+          const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
+          if (poweredPrev || stampIteration === 0) {
+            const intensity = dist <= range ? clamp(1 - dist / range, 0, 1) : 0;
+            thevenin(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 0.2 + intensity * 4.3, 1000);
+            if (dist <= range) R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 100);
+            else thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 5, 1000);
+          } else {
+            R(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 10000);
+            R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
+          }
+          break;
+        }
+        case 'water-pump': {
+          R(comp.id, comp.id, 'pos', comp.id, 'neg', 10);
+          break;
+        }
+
+        case 'sound-sensor-ky038': {
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 5000);
+          const level = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 20, 0, 100);
+          const threshold = clamp(Number.isFinite(Number(p.soundThreshold)) ? Number(p.soundThreshold) : 60, 0, 100);
+          const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
+          if (poweredPrev || stampIteration === 0) {
+            thevenin(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 5 * level / 100, 1000);
+            if (level >= threshold) thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 5, 1000);
+            else R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
+          } else {
+            R(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 10000);
+            R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
+          }
+          break;
+        }
+
+        case 'max30102-oximeter': {
+          R(`${comp.id}:load`, comp.id, 'vin', comp.id, 'gnd', 3300);
+          R(`${comp.id}:sda`, comp.id, 'sda', comp.id, 'vin', 4700);
+          R(`${comp.id}:scl`, comp.id, 'scl', comp.id, 'vin', 4700);
+          break;
+        }
         case 'breadboard-half':
           break;
         default: {
@@ -919,11 +1332,25 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
     result = solveMna(nodeCount, stamps.resistors, stamps.sources);
     let changed = false;
     for (const comp of env.components) {
+      if (comp.defId === 'rgb-led') {
+        const vCathode = voltageOfRoot(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'cathode'));
+        for (const [pinId, vf] of [['red', 2.0], ['green', 2.2], ['blue', 3.2]] as Array<[string, number]>) {
+          const v = voltageOfRoot(result, netIndexByRoot, referenceRoot, rootOf(comp.id, pinId));
+          const duty = pwmDutyForRoot(s, env, rootOf, rootOf(comp.id, pinId));
+          const shouldBeOn = v - vCathode > vf * 0.85 || (duty !== null && duty > 0.03 && v - vCathode > 0.3);
+          if (shouldBeOn !== Boolean(ledOn.get(`${comp.id}:${pinId}`))) {
+            ledOn.set(`${comp.id}:${pinId}`, shouldBeOn);
+            changed = true;
+          }
+        }
+        continue;
+      }
       if (comp.defId !== 'led-5mm') continue;
       const vAnode = voltageOfRoot(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'anode'));
       const vCathode = voltageOfRoot(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'cathode'));
       const vf = ledForwardVoltage(String(comp.properties?.color || 'Red'));
-      const shouldBeOn = vAnode - vCathode > vf * 0.85;
+      const duty = pwmDutyForRoot(s, env, rootOf, rootOf(comp.id, 'anode'));
+      const shouldBeOn = vAnode - vCathode > vf * 0.85 || (duty !== null && duty > 0.03 && vAnode - vCathode > 0.3);
       if (shouldBeOn !== Boolean(ledOn.get(comp.id))) {
         ledOn.set(comp.id, shouldBeOn);
         changed = true;
@@ -985,7 +1412,24 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           state.isBurnedOut = true;
           state.burnoutReason = 'LED reverse voltage exceeds 5V';
         }
-        state.customMetrics = { currentMa: Math.round(current * 1000 * 10) / 10 };
+        state.customMetrics = { currentMa: Math.round(current * 1000 * 10) / 10, color: String(p.color || 'Red'), forwardVoltage: ledForwardVoltage(String(p.color || 'Red')) };
+        break;
+      }
+      case 'rgb-led': {
+        const chCurrent = (pinId: string) => ledOn.get(`${comp.id}:${pinId}`) ? Math.max(0, branchCurrent(`${comp.id}:${pinId}`)) : 0;
+        const rI = chCurrent('red'); const gI = chCurrent('green'); const bI = chCurrent('blue');
+        const scale = (i: number) => Math.round(clamp(i / 0.015, 0, 1) * 255);
+        state.voltageDrop = Math.max(pinVoltage(comp.id, 'red'), pinVoltage(comp.id, 'green'), pinVoltage(comp.id, 'blue')) - pinVoltage(comp.id, 'cathode');
+        state.currentAmps = rI + gI + bI;
+        state.isPowered = state.currentAmps > 0.0005;
+        state.operatingRatio = clamp(Math.max(rI, gI, bI) / 0.015, 0, 1.5);
+        state.customMetrics = {
+          redMa: Math.round(rI * 1000 * 10) / 10,
+          greenMa: Math.round(gI * 1000 * 10) / 10,
+          blueMa: Math.round(bI * 1000 * 10) / 10,
+          mixedColor: `rgb(${scale(rI)},${scale(gI)},${scale(bI)})`,
+          redLevel: scale(rI), greenLevel: scale(gI), blueLevel: scale(bI),
+        };
         break;
       }
       case 'resistor-220':
@@ -1263,6 +1707,253 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         if (vin > 0.5 && vin < 6.5) warnings.push(`LM7805 input ${vin.toFixed(1)}V is below ~7V — output will sag below 5V`);
         break;
       }
+
+      case 'joystick-module': {
+        const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
+        state.voltageDrop = v;
+        state.isPowered = v >= 3;
+        state.operatingRatio = state.isPowered ? 1 : 0;
+        state.customMetrics = {
+          joyX: Math.round(clamp(Number(p.sensorValue ?? 512), 0, 1023)),
+          joyY: Math.round(clamp(Number(p.joyY ?? 512), 0, 1023)),
+          xVoltage: Math.round(pinVoltage(comp.id, 'vrx') * 100) / 100,
+          yVoltage: Math.round(pinVoltage(comp.id, 'vry') * 100) / 100,
+          pressed: p.joyPressed ? 'yes' : 'no',
+        };
+        break;
+      }
+      case 'on-off-switch': {
+        const current = p.switchOn ? Math.abs(branchCurrent(comp.id)) : 0;
+        state.voltageDrop = pinVoltage(comp.id, 'pin-a') - pinVoltage(comp.id, 'pin-b');
+        state.currentAmps = current;
+        state.isPowered = Boolean(p.switchOn);
+        state.operatingRatio = p.switchOn ? 1 : 0;
+        state.customMetrics = { state: p.switchOn ? 'ON' : 'OFF', currentMa: Math.round(current * 1000 * 10) / 10 };
+        break;
+      }
+      case 'water-level-sensor': {
+        const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
+        const level = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 40, 0, 100);
+        state.voltageDrop = v;
+        state.isPowered = v >= 3;
+        state.operatingRatio = state.isPowered ? level / 100 : 0;
+        state.customMetrics = {
+          levelPercent: level,
+          sigVoltage: Math.round(pinVoltage(comp.id, 'sig') * 100) / 100,
+          adc: Math.round(clamp(pinVoltage(comp.id, 'sig') / 5, 0, 1) * 1023),
+          digitalOut: state.isPowered && level >= 50 ? 'HIGH' : 'LOW',
+        };
+        break;
+      }
+      case 'color-sensor-tcs3200': {
+        const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
+        const lvl = (pinId: string) => pinVoltage(comp.id, pinId) - pinVoltage(comp.id, 'gnd') > 2.5;
+        const freq = state.isPowered || v >= 3 ? colorFrequencyHz(p, lvl('s0'), lvl('s1'), lvl('s2'), lvl('s3')) : 0;
+        const ch = colorChannels(p);
+        state.voltageDrop = v;
+        state.isPowered = v >= 3;
+        state.operatingRatio = state.isPowered ? 1 : 0;
+        state.customMetrics = {
+          red: ch.r, green: ch.g, blue: ch.b,
+          targetColor: `rgb(${ch.r},${ch.g},${ch.b})`,
+          frequencyHz: Math.round(state.isPowered ? freq : 0),
+          pulseUs: state.isPowered && freq > 0 ? Math.round(500000 / freq) : 0,
+          ledOn: state.isPowered && (lvl('led') || rootOf(comp.id, 'led') === rootOf(comp.id, 'vcc')) ? 'yes' : 'no',
+        };
+        break;
+      }
+      case 'rfid-rc522': {
+        const v33 = pinVoltage(comp.id, 'vcc33') - pinVoltage(comp.id, 'gnd');
+        const card = rfidSelectedCard(p);
+        state.voltageDrop = v33;
+        state.isPowered = v33 >= 2.7 && v33 <= 3.6;
+        state.operatingRatio = state.isPowered ? 1 : 0;
+        if (v33 > 3.6) warnings.push('RC522 is 3.3V only — feeding it 5V can damage the reader; wire 3.3V pin');
+        state.customMetrics = {
+          supplyVoltage: Math.round(v33 * 100) / 100,
+          cardPresent: p.cardPresent ? 'yes' : 'no',
+          selectedUid: card ? card.uid : '',
+          cardShape: card?.shape || 'card',
+          tapCounter: Number(p.tapCounter ?? 0),
+        };
+        break;
+      }
+      case 'solar-panel-5v': {
+        const sun = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 80, 0, 100);
+        const v = pinVoltage(comp.id, 'pos') - pinVoltage(comp.id, 'neg');
+        const current = Math.abs(branchCurrent(`${comp.id}:panel`));
+        state.voltageDrop = v;
+        state.currentAmps = current;
+        state.powerWatts = Math.abs(v * current);
+        state.isPowered = sun > 0 && v > 0.3;
+        state.operatingRatio = sun / 100;
+        state.customMetrics = {
+          sunlightPercent: sun,
+          panelVoltage: Math.round(v * 100) / 100,
+          currentMa: Math.round(current * 1000),
+        };
+        break;
+      }
+      case 'l298n-driver': {
+        const vs = pinVoltage(comp.id, 'vs') - pinVoltage(comp.id, 'gnd');
+        const logicV = pinVoltage(comp.id, 'vcc5') - pinVoltage(comp.id, 'gnd');
+        const outA = pinVoltage(comp.id, 'out1') - pinVoltage(comp.id, 'out2');
+        const outB = pinVoltage(comp.id, 'out3') - pinVoltage(comp.id, 'out4');
+        state.voltageDrop = vs;
+        state.isPowered = vs >= 3 && (logicV >= 3.5 || vs >= 6);
+        state.operatingRatio = clamp(Math.max(Math.abs(outA), Math.abs(outB)) / Math.max(vs, 1), 0, 1);
+        state.customMetrics = {
+          vsVoltage: Math.round(vs * 100) / 100,
+          motorAVoltage: Math.round(outA * 100) / 100,
+          motorBVoltage: Math.round(outB * 100) / 100,
+          motorADirection: outA > 0.5 ? 'FORWARD' : outA < -0.5 ? 'REVERSE' : 'STOP',
+          motorBDirection: outB > 0.5 ? 'FORWARD' : outB < -0.5 ? 'REVERSE' : 'STOP',
+        };
+        if (vs > 0.5 && vs < 3) warnings.push('L298N VS motor supply is too low — use a separate battery (e.g. 9V)');
+        break;
+      }
+
+      case 'flex-sensor': {
+        const ohms = flexResistanceOhms(Number(p.sensorValue ?? 0));
+        state.voltageDrop = pinVoltage(comp.id, 'pin-a') - pinVoltage(comp.id, 'pin-b');
+        state.currentAmps = Math.abs(branchCurrent(comp.id));
+        state.isPowered = Math.abs(state.voltageDrop) > 0.05;
+        state.operatingRatio = clamp(Number(p.sensorValue ?? 0) / 90, 0, 1);
+        state.customMetrics = {
+          bendDeg: Math.round(clamp(Number(p.sensorValue ?? 0), 0, 90)),
+          resistanceOhms: Math.round(ohms),
+          resistanceKohm: Math.round(ohms / 100) / 10,
+        };
+        break;
+      }
+      case 'dfplayer-mini': {
+        const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
+        const speaker = env.components.find((c) => c.defId === 'speaker' &&
+          ((rootOf(comp.id, 'spk1') === rootOf(c.id, 'pos') && rootOf(comp.id, 'spk2') === rootOf(c.id, 'neg')) ||
+           (rootOf(comp.id, 'spk1') === rootOf(c.id, 'neg') && rootOf(comp.id, 'spk2') === rootOf(c.id, 'pos'))));
+        const st = session.dfByComp.get(comp.id);
+        state.voltageDrop = v;
+        state.isPowered = v >= 3;
+        const audible = Boolean(state.isPowered && speaker && st?.playing && !st?.paused);
+        state.operatingRatio = audible ? 1 : 0;
+        state.customMetrics = {
+          track: st?.track ?? 1,
+          folder: st?.folder ?? 1,
+          volume: st?.volume ?? 20,
+          playing: audible ? 'yes' : 'no',
+          paused: st?.paused ? 'yes' : 'no',
+          speakerConnected: speaker ? 'yes' : 'no',
+          nonce: st?.nonce ?? 0,
+        };
+        break;
+      }
+      case 'speaker': {
+        const player = env.components.find((c) => c.defId === 'dfplayer-mini' &&
+          ((rootOf(c.id, 'spk1') === rootOf(comp.id, 'pos') && rootOf(c.id, 'spk2') === rootOf(comp.id, 'neg')) ||
+           (rootOf(c.id, 'spk1') === rootOf(comp.id, 'neg') && rootOf(c.id, 'spk2') === rootOf(comp.id, 'pos'))));
+        const pst = player ? session.dfByComp.get(player.id) : undefined;
+        const playerPowered = player ? pinVoltage(player.id, 'vcc') - pinVoltage(player.id, 'gnd') >= 3 : false;
+        const sounding = Boolean(player && playerPowered && pst?.playing && !pst?.paused);
+        state.voltageDrop = pinVoltage(comp.id, 'pos') - pinVoltage(comp.id, 'neg');
+        state.isPowered = sounding;
+        state.operatingRatio = sounding ? clamp((pst?.volume ?? 20) / 30, 0.1, 1) : 0;
+        state.customMetrics = { sounding: sounding ? 'yes' : 'no', track: pst?.track ?? 0, volume: pst?.volume ?? 0 };
+        break;
+      }
+
+      case 'keypad-4x4': {
+        const key = String(p.pressedKey || '');
+        state.isPowered = Boolean(key);
+        state.operatingRatio = key ? 1 : 0;
+        state.customMetrics = { pressedKey: key, pressCounter: Number(p.pressCounter ?? 0) };
+        break;
+      }
+
+      case 'ir-obstacle-sensor': {
+        const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
+        const dist = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 18, 0, 200);
+        const range = clamp(Number.isFinite(Number(p.detectRangeCm)) ? Number(p.detectRangeCm) : 30, 1, 200);
+        const detected = v >= 3 && dist <= range;
+        state.voltageDrop = v;
+        state.isPowered = v >= 3;
+        state.operatingRatio = detected ? 1 : 0;
+        state.customMetrics = {
+          obstacleCm: dist, rangeCm: range,
+          detected: detected ? 'yes' : 'no',
+          outState: !state.isPowered ? 'OFF' : detected ? 'LOW' : 'HIGH',
+        };
+        break;
+      }
+      case 'flame-sensor': {
+        const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
+        const dist = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 25, 0, 200);
+        const range = clamp(Number.isFinite(Number(p.detectRangeCm)) ? Number(p.detectRangeCm) : 50, 1, 200);
+        const detected = v >= 3 && dist <= range;
+        const intensity = detected ? clamp(1 - dist / range, 0, 1) : 0;
+        state.voltageDrop = v;
+        state.isPowered = v >= 3;
+        state.operatingRatio = intensity;
+        state.customMetrics = {
+          flameCm: dist, rangeCm: range,
+          detected: detected ? 'yes' : 'no',
+          aoVoltage: Math.round(pinVoltage(comp.id, 'ao') * 100) / 100,
+          adc: Math.round(clamp(pinVoltage(comp.id, 'ao') / 5, 0, 1) * 1023),
+          doState: !state.isPowered ? 'OFF' : detected ? 'LOW' : 'HIGH',
+        };
+        break;
+      }
+      case 'water-pump': {
+        const v = pinVoltage(comp.id, 'pos') - pinVoltage(comp.id, 'neg');
+        const flow = clamp(v / 3.5, 0, 1.2);
+        const prevTank = session.tankLevelByComp.get(comp.id) ?? 15;
+        // Tank fills while pumping (faster with more flow), drains very slowly.
+        const nextTank = clamp(prevTank + (flow > 0.05 ? flow * stepMs / 120 : -stepMs / 4000), 0, 100);
+        session.tankLevelByComp.set(comp.id, nextTank);
+        state.voltageDrop = v;
+        state.currentAmps = Math.abs(branchCurrent(comp.id));
+        state.isPowered = flow > 0.05;
+        state.operatingRatio = flow;
+        state.customMetrics = {
+          flowPercent: Math.round(flow * 100),
+          tankPercent: Math.round(nextTank),
+          pumping: flow > 0.05 ? 'yes' : 'no',
+        };
+        break;
+      }
+
+      case 'sound-sensor-ky038': {
+        const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
+        const level = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 20, 0, 100);
+        const threshold = clamp(Number.isFinite(Number(p.soundThreshold)) ? Number(p.soundThreshold) : 60, 0, 100);
+        const triggered = v >= 3 && level >= threshold;
+        state.voltageDrop = v;
+        state.isPowered = v >= 3;
+        state.operatingRatio = level / 100;
+        state.customMetrics = {
+          soundPercent: level, thresholdPercent: threshold,
+          triggered: triggered ? 'yes' : 'no',
+          aoVoltage: Math.round(pinVoltage(comp.id, 'ao') * 100) / 100,
+          adc: Math.round(clamp(pinVoltage(comp.id, 'ao') / 5, 0, 1) * 1023),
+          doState: !state.isPowered ? 'OFF' : triggered ? 'HIGH' : 'LOW',
+        };
+        break;
+      }
+
+      case 'max30102-oximeter': {
+        const v = pinVoltage(comp.id, 'vin') - pinVoltage(comp.id, 'gnd');
+        const bpm = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 72, 20, 220);
+        const spo2 = clamp(Number.isFinite(Number(p.spo2)) ? Number(p.spo2) : 98, 50, 100);
+        const finger = p.fingerPresent !== false;
+        state.voltageDrop = v;
+        state.isPowered = v >= 3 && v <= 5.6;
+        state.operatingRatio = state.isPowered && finger ? clamp(bpm / 180, 0, 1) : 0;
+        state.customMetrics = {
+          bpm: Math.round(bpm), spo2: Math.round(spo2),
+          fingerPresent: finger ? 'yes' : 'no',
+          irValue: state.isPowered && finger ? 65000 : 1200,
+        };
+        break;
+      }
       case 'breadboard-half': {
         const railV = pinVoltage(comp.id, 'rail-top-pos') - pinVoltage(comp.id, 'rail-top-neg');
         state.voltageDrop = railV;
@@ -1482,6 +2173,15 @@ function computeAvometer(
   }
   if (mode === 'ammeter') {
     const amps = branchCurrent(avoComp.id);
+    // Ammeter across a supply (parallel) = near short: fuse-blow warning,
+    // educationally capped display instead of pretending it is fine.
+    if (Math.abs(amps) > 2) {
+      base.value = amps;
+      base.isOverload = true;
+      base.displayString = 'FUSE! >2A';
+      base.unit = 'A';
+      return base;
+    }
     base.value = amps;
     base.isReversedPolarity = amps < 0;
     base.displayString = Math.abs(amps) >= 1 ? `${amps.toFixed(2)} A` : `${(amps * 1000).toFixed(1)} mA`;
@@ -1497,10 +2197,10 @@ function computeAvometer(
     const a = rootOf(comp.id, 'pin-a');
     const b = rootOf(comp.id, 'pin-b');
     if ((a === redRoot && b === blackRoot) || (a === blackRoot && b === redRoot)) {
-      const ohms = parseResistance(comp.properties?.resistance, comp.defId === 'resistor-220' ? 220 : 10000);
+      const ohms = resistanceOhms(comp.properties || {}, comp.defId === 'resistor-220' ? 220 : 10000);
       base.value = ohms;
-      base.displayString = ohms >= 1000 ? `${(ohms / 1000).toFixed(2)} kΩ` : `${ohms.toFixed(0)} Ω`;
-      base.unit = ohms >= 1000 ? 'kΩ' : 'Ω';
+      base.displayString = ohms >= 1e6 ? `${(ohms / 1e6).toFixed(2)} MΩ` : ohms >= 1000 ? `${(ohms / 1000).toFixed(2)} kΩ` : `${ohms.toFixed(0)} Ω`;
+      base.unit = ohms >= 1e6 ? 'MΩ' : ohms >= 1000 ? 'kΩ' : 'Ω';
       return base;
     }
   }
