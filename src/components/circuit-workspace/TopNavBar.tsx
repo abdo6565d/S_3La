@@ -32,7 +32,7 @@ interface TopNavBarProps {
   onOpenDhtDiagnostics?: () => void;
   onSwitchView?: () => void;
   activeView?: 'canvas' | 'guide';
-  onNavigateTab?: (tab: 'circuit-workspace' | 'admin-components' | 'admin-accounts' | 'wiring' | 'saved' | 'context' | 'activity') => void;
+  onNavigateTab?: (tab: 'circuit-workspace' | 'admin-accounts' | 'wiring' | 'saved' | 'context' | 'activity') => void;
   isLeftSidebarOpen?: boolean;
   isRightSidebarOpen?: boolean;
   onToggleLeftSidebar?: () => void;
@@ -139,16 +139,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               >
                 <span>Circuit Workspace</span>
                 <span className="text-[9px] bg-[#ff5a00]/15 px-1 py-0.2 rounded font-mono">Canvas</span>
-              </button>
-              <button
-                onClick={() => onNavigateTab('admin-components')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[#16324a] hover:text-[#16324a] hover:bg-slate-100"
-              >
-                <span className="flex items-center gap-1.5 font-bold">
-                  <Shield className="w-3.5 h-3.5 text-[#1e4565]" />
-                  Admin Studio
-                </span>
-                <span className="text-[9px] bg-[#16324a]/10 text-[#16324a] px-1 py-0.2 rounded font-mono font-bold">NEW</span>
               </button>
               <button
                 onClick={() => onNavigateTab('wiring')}
@@ -484,18 +474,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <span className="text-[10px] bg-[#ff5a00]/10 text-[#16324a] px-1.5 py-0.2 rounded font-mono font-bold">
               LIVE
             </span>
-          </button>
-        )}
-
-        {/* Direct Admin Component Studio Launcher */}
-        {onNavigateTab && (
-          <button
-            onClick={() => onNavigateTab('admin-components')}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-[#16324a] hover:text-[#16324a] text-xs font-semibold transition-all shadow-xs cursor-pointer"
-            title="Open Admin Component Creator & Pin Mapping Dashboard"
-          >
-            <Shield className="w-3.5 h-3.5 text-[#1e4565]" />
-            <span className="hidden xl:inline">Admin Studio</span>
           </button>
         )}
 
