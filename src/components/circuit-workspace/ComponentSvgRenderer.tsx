@@ -1716,46 +1716,53 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     }
 
     case 'flex-sensor': {
-      // Vertical strip (like a finger standing up); increasing bend angle
-      // folds the tip DOWN over the strip — not sideways — so the angle
-      // reads clearly. Pins stay at the base (14,68)/(38,68).
+      // Long yellow striped strip (the real Spectra-Symbol style part)
+      // standing vertical like a finger; increasing bend angle folds the
+      // tip DOWN over the strip — not sideways — so the angle reads
+      // clearly. Pins stay at the base (14,128)/(38,128).
       const bend = Math.min(90, Math.max(0, Number(props.sensorValue ?? 0)));
       const t = bend / 90;
       const kohm = metrics.resistanceKohm ?? Math.round((10 + t * 30) * 10) / 10;
-      // Centreline: base (26,46) up to tip; tip swings forward (+x) and
-      // down as bend grows: 0deg -> (26,8) straight up, 90deg -> (92,40).
-      const tipX = 26 + Math.sin(t * Math.PI / 2) * 54;
-      const tipY = 8 + (1 - Math.cos(t * Math.PI / 2)) * 40;
-      const c1x = 26 + t * 6, c1y = 24;
-      const c2x = 26 + Math.sin(t * Math.PI / 2) * 30, c2y = 8 + t * 10;
-      const centre = `M26 46 C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tipX} ${tipY}`;
-      // Stripes across the strip along the bend (approx. positions).
-      const stripes = [0.25, 0.45, 0.65, 0.85].map((f) => {
-        const x = 26 + Math.sin(t * Math.PI / 2) * 54 * f * f;
-        const y = 46 - (46 - tipY) * f - Math.sin(f * Math.PI) * (1 - t) * 2;
-        return { x, y, rot: t * 80 * f };
-      });
+      // Centreline cubic: base (26,102) up to tip; tip swings forward (+x)
+      // and down as bend grows: 0deg -> (26,14) straight up (88 long),
+      // 90deg -> (104,76) folded down over the strip.
+      const p0 = { x: 26, y: 102 };
+      const p1 = { x: 26 + t * 10, y: 58 };
+      const p2 = { x: 26 + Math.sin(t * Math.PI / 2) * 52, y: 14 + t * 16 };
+      const p3 = { x: 26 + Math.sin(t * Math.PI / 2) * 78, y: 14 + (1 - Math.cos(t * Math.PI / 2)) * 62 };
+      const centre = `M${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+      // Stripes across the strip, placed on the actual curve with the
+      // local tangent so they stay perpendicular while it bends.
+      const onCurve = (f: number) => {
+        const u = 1 - f;
+        const x = u*u*u*p0.x + 3*u*u*f*p1.x + 3*u*f*f*p2.x + f*f*f*p3.x;
+        const y = u*u*u*p0.y + 3*u*u*f*p1.y + 3*u*f*f*p2.y + f*f*f*p3.y;
+        const dx = 3*u*u*(p1.x-p0.x) + 6*u*f*(p2.x-p1.x) + 3*f*f*(p3.x-p2.x);
+        const dy = 3*u*u*(p1.y-p0.y) + 6*u*f*(p2.y-p1.y) + 3*f*f*(p3.y-p2.y);
+        return { x, y, ang: Math.atan2(dy, dx) * 180 / Math.PI };
+      };
+      const stripes = [0.16, 0.3, 0.44, 0.58, 0.72, 0.86].map(onCurve);
       art = (
         <svg {...svgProps}>
           {defs}
-          <path d="M14 68 V46 M38 68 V46" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
-          {hole(14, 68, 2.2)}{hole(38, 68, 2.2)}
+          <path d="M14 128 V110 M38 128 V110" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
+          {hole(14, 128, 2.2)}{hole(38, 128, 2.2)}
           {/* base block the strip grows from */}
-          <rect x="8" y="42" width="36" height="10" rx="2" fill="#94a3b8" stroke="#64748b" strokeWidth="1.2" />
-          {/* the strip itself: thick centreline = vertical finger folding down */}
-          <path d={centre} fill="none" stroke="#64748b" strokeWidth="25" strokeLinecap="round" />
-          <path d={centre} fill="none" stroke="#cbd5e1" strokeWidth="21" strokeLinecap="round" />
-          <path d={centre} fill="none" stroke="#e2e8f0" strokeWidth="9" strokeLinecap="round" opacity="0.85" />
+          <rect x="8" y="100" width="36" height="12" rx="2" fill="#94a3b8" stroke="#64748b" strokeWidth="1.2" />
+          {/* yellow striped strip: dark edge, yellow body, pale centre track */}
+          <path d={centre} fill="none" stroke="#92400e" strokeWidth="26" strokeLinecap="round" />
+          <path d={centre} fill="none" stroke="#f5b301" strokeWidth="22" strokeLinecap="round" />
+          <path d={centre} fill="none" stroke="#fde68a" strokeWidth="8" strokeLinecap="round" opacity="0.9" />
           {stripes.map((st, i) => (
-            <line key={i} x1={st.x - 8} y1={st.y} x2={st.x + 8} y2={st.y} stroke="#475569" strokeWidth="2.4" opacity="0.75"
-              transform={`rotate(${st.rot} ${st.x} ${st.y})`} />
+            <line key={i} x1={st.x - 10} y1={st.y} x2={st.x + 10} y2={st.y} stroke="#78350f" strokeWidth="3" opacity="0.85"
+              transform={`rotate(${st.ang + 90} ${st.x} ${st.y})`} />
           ))}
           {/* bend direction arrow */}
           {bend > 2 && (
-            <path d={`M52 12 A 34 34 0 0 1 ${52 + t * 30} ${12 + t * 26}`} fill="none" stroke={ORANGE} strokeWidth="2" strokeDasharray="4 3" />
+            <path d={`M56 16 A 44 44 0 0 1 ${56 + t * 44} ${16 + t * 40}`} fill="none" stroke={ORANGE} strokeWidth="2" strokeDasharray="4 3" />
           )}
-          {silk(95, 72, `FLEX ${Math.round(bend)}° · ${kohm}kΩ`, 7.5, 'middle', '#33506b')}
-          {silk(26, 78, bend === 0 ? 'STRAIGHT' : 'BENDING ↓', 5.6, 'middle', '#64748b')}
+          {silk(98, 132, `FLEX ${Math.round(bend)}° · ${kohm}kΩ`, 7.5, 'middle', '#33506b')}
+          {silk(26, 140, bend === 0 ? 'STRAIGHT' : 'BENDING ↓', 5.6, 'middle', '#64748b')}
         </svg>
       );
       break;
@@ -1867,7 +1874,12 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     case 'ir-obstacle-sensor': {
       const dist = Number(props.sensorValue ?? 18);
       const range = Number(props.detectRangeCm ?? 30);
-      const detected = metrics.detected === 'yes';
+      // TEST lamp previews the threshold straight from the sliders, so it
+      // lights the moment the obstacle enters the range even before VCC/GND
+      // are wired or the code runs. The engine's OUT state (LOW) still
+      // requires real power; the caption below says so when unpowered.
+      const detected = dist <= range;
+      const outLive = metrics.outState === 'LOW' || metrics.outState === 'HIGH';
       const coneLen = 34 + (range / 50) * 62;
       const obstacleX = 58 + Math.min(1, dist / 80) * 62;
       art = (
@@ -1897,7 +1909,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           {([[30, 'VCC'], [52, 'GND'], [74, 'OUT']] as Array<[number, string]>).map(([x, label]) => (
             <g key={label}><line x1={x} y1="88" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 86, label, 5.4)}</g>
           ))}
-          {silk(65, 109, detected ? `OBSTACLE ${dist}cm · OUT LOW` : `CLEAR ${dist}cm · OUT HIGH`, 6, 'middle', '#33506b')}
+          {silk(65, 109, !outLive ? (detected ? `OBSTACLE ${dist}cm · wire VCC+GND` : `CLEAR ${dist}cm · wire VCC+GND`) : detected ? `OBSTACLE ${dist}cm · OUT LOW` : `CLEAR ${dist}cm · OUT HIGH`, 6, 'middle', '#33506b')}
         </svg>
       );
       break;
@@ -1906,7 +1918,11 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     case 'flame-sensor': {
       const dist = Number(props.sensorValue ?? 25);
       const range = Number(props.detectRangeCm ?? 50);
-      const detected = metrics.detected === 'yes';
+      // Same threshold preview as the IR module: lamp follows the sliders
+      // immediately; DO/AO only go live once VCC/GND are wired.
+      const detected = dist <= range;
+      const doLive = metrics.doState === 'LOW' || metrics.doState === 'HIGH';
+      const aoPreview = (0.2 + (detected ? Math.max(0, 1 - dist / range) : 0) * 4.3).toFixed(2);
       const coneLen = 34 + (range / 100) * 62;
       const flameX = 62 + Math.min(1, dist / 100) * 56;
       art = (
@@ -1933,7 +1949,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           {([[30, 'VCC'], [52, 'GND'], [74, 'DO'], [96, 'AO']] as Array<[number, string]>).map(([x, label]) => (
             <g key={label}><line x1={x} y1="98" x2={x} y2="111" stroke={GOLD} strokeWidth="2.2" />{hole(x, 110, 2)}{silk(x, 96, label, 5.4)}</g>
           ))}
-          {silk(65, 119, detected ? `FLAME ${dist}cm · AO ${metrics.aoVoltage ?? ''}V` : `NO FLAME ${dist}cm`, 6, 'middle', '#33506b')}
+          {silk(65, 119, !doLive ? (detected ? `FLAME ${dist}cm · wire VCC+GND` : `NO FLAME ${dist}cm · wire VCC+GND`) : detected ? `FLAME ${dist}cm · AO ${metrics.aoVoltage ?? aoPreview}V` : `NO FLAME ${dist}cm`, 6, 'middle', '#33506b')}
         </svg>
       );
       break;
@@ -1981,8 +1997,14 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
 
 
     case 'sound-sensor-ky038': {
-      const level = Number(props.sensorValue ?? 20);
-      const triggered = metrics.triggered === 'yes';
+      const level = Math.min(100, Math.max(0, Number(props.sensorValue ?? 20)));
+      const threshold = Math.min(100, Math.max(0, Number(props.soundThreshold ?? 60)));
+      // Same threshold preview as IR/flame: TEST lamp + level bar follow
+      // the sliders/mic immediately; DO only goes live with VCC+GND wired.
+      const triggered = level >= threshold;
+      const doLive = metrics.doState === 'HIGH' || metrics.doState === 'LOW';
+      const barX = 10, barW = 100, barY = 116;
+      const thrX = barX + (threshold / 100) * barW;
       art = (
         <svg {...svgProps}>
           {defs}
@@ -2001,20 +2023,34 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             return <circle key={deg} cx={34 + Math.cos(a) * 5} cy={42 + Math.sin(a) * 5} r="1.3" fill="#94a3b8" />;
           })}
           {silk(34, 64, 'MIC', 5.4)}
-          {/* threshold pot + trigger LED */}
+          {/* threshold pot (pointer follows the threshold slider) */}
           <rect x="56" y="56" width="18" height="18" rx="2" fill="#2563eb" stroke="#172554" />
           <circle cx="65" cy="65" r="5" fill="#dbeafe" stroke="#172554" />
-          <circle cx="65" cy="34" r="4" fill={triggered ? '#22c55e' : '#14532d'} className={triggered ? 'animate-pulse' : undefined} />
-          {silk(65, 46, 'DO', 5)}
+          <line x1="65" y1="65" x2={65 + Math.cos((threshold / 100) * 4 - 2) * 4} y2={65 + Math.sin((threshold / 100) * 4 - 2) * 4} stroke="#172554" strokeWidth="1.6" />
+          {silk(65, 82, 'THR', 4.6)}
+          {/* TEST lamp: lights when sound level reaches the threshold */}
+          {triggered && <circle cx="65" cy="32" r="9" fill="#22c55e" opacity="0.35" className="animate-pulse" />}
+          <circle cx="65" cy="32" r="4.6" fill={triggered ? '#22c55e' : '#14532d'} stroke={triggered ? '#bbf7d0' : '#052e16'} strokeWidth="1.2" className={triggered ? 'animate-pulse' : undefined} />
+          {silk(65, 44, 'TEST', 4.6)}
+          {silk(65, 50, triggered ? '● LOUD' : '○ quiet', 4.8, 'middle', triggered ? '#15803d' : '#64748b')}
           {([[24, 'VCC'], [44, 'GND'], [64, 'DO'], [84, 'AO']] as Array<[number, string]>).map(([x, label]) => (
             <g key={label}><line x1={x} y1="88" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 86, label, 5.4)}</g>
           ))}
-          {silk(60, 109, triggered ? `SOUND ${Math.round(level)}% · DO HIGH` : `SOUND ${Math.round(level)}%`, 6.5, 'middle', '#33506b')}
+          {/* live sound-level bar with the threshold marked on it */}
+          {silk(barX, barY - 3, `LEVEL ${Math.round(level)}%`, 5.4, 'start', '#33506b')}
+          {silk(thrX, barY - 3, `THR ${Math.round(threshold)}%`, 5.4, 'middle', '#b91c1c')}
+          <rect x={barX} y={barY} width={barW} height="9" rx="3" fill="#0b1220" stroke="#33506b" strokeWidth="1" />
+          <rect x={barX + 1} y={barY + 1} width={Math.max(0, (level / 100) * barW - 2)} height="7" rx="2"
+            fill={triggered ? '#f97316' : '#38bdf8'} />
+          <line x1={thrX} y1={barY - 2} x2={thrX} y2={barY + 11} stroke="#ef4444" strokeWidth="2" />
+          <path d={`M${thrX - 3.5} ${barY + 14} L${thrX + 3.5} ${barY + 14} L${thrX} ${barY + 10.5} Z`} fill="#ef4444" />
+          {silk(60, barY + 24, !doLive
+            ? (triggered ? 'LOUD · wire VCC+GND' : 'quiet · wire VCC+GND')
+            : triggered ? 'LOUD! · DO HIGH' : 'quiet · DO LOW', 6.5, 'middle', triggered ? '#c2410c' : '#33506b')}
         </svg>
       );
       break;
     }
-
 
     case 'max30102-oximeter': {
       const bpm = Number(metrics.bpm ?? props.sensorValue ?? 72);

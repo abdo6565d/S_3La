@@ -492,7 +492,7 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     name: 'Bend Sensor (Flex)',
     category: 'sensors',
     description: 'Bend strip variable resistor: ~10kΩ straight, rising to ~40kΩ fully bent. Use in a voltage divider and read with analogRead.',
-    width: 150, height: 80,
+    width: 150, height: 142,
     tags: ['Flex', 'Bend', 'Variable Resistor'],
     defaultProperties: {
       sensorValue: 0,
@@ -505,8 +505,8 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       }
     },
     pins: [
-      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 14, y: 68, description: 'Flex terminal A' },
-      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 38, y: 68, description: 'Flex terminal B' }
+      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 14, y: 128, description: 'Flex terminal A' },
+      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 38, y: 128, description: 'Flex terminal B' }
     ]
   },
 
@@ -588,7 +588,7 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     name: 'Sound Sensor — Microphone (KY-038)',
     category: 'sensors',
     description: 'Microphone sound module: AO analog follows sound level, DO goes HIGH when sound passes the threshold potentiometer. Use your real microphone or the slider/clap button.',
-    width: 120, height: 110,
+    width: 120, height: 146,
     tags: ['KY-038', 'Sound', 'Microphone', 'Clap'],
     defaultProperties: {
       sensorValue: 20, soundThreshold: 60,

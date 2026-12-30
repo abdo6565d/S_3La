@@ -1138,8 +1138,18 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         }
         case 'avometer-dmm': {
           const mode = env.avometerConfig?.mode || p.mode || 'voltmeter';
-          if (mode === 'voltmeter') R(comp.id, comp.id, 'probe-v-omega', comp.id, 'probe-com', 10_000_000);
-          else if (mode === 'ammeter') R(comp.id, comp.id, 'probe-10a', comp.id, 'probe-com', 0.1);
+          // The red lead measures from whichever red jack it is actually
+          // wired into. Requiring the lead to move to the 10A jack before
+          // current flows left the circuit open (0.0 mA, load dark) for
+          // anyone who switched the dial with the lead still in V/Ω.
+          const wiredJack = (pin: string) => env.wires.some((w) =>
+            (w.fromComponentId === comp.id && w.fromPinId === pin) ||
+            (w.toComponentId === comp.id && w.toPinId === pin));
+          const redJack = mode === 'ammeter'
+            ? (wiredJack('probe-10a') ? 'probe-10a' : 'probe-v-omega')
+            : (wiredJack('probe-v-omega') ? 'probe-v-omega' : 'probe-10a');
+          if (mode === 'voltmeter') R(comp.id, comp.id, redJack, comp.id, 'probe-com', 10_000_000);
+          else if (mode === 'ammeter') R(comp.id, comp.id, redJack, comp.id, 'probe-com', 0.1);
           break;
         }
 

@@ -710,9 +710,9 @@ while True:
                       <div className="text-amber-400 font-semibold flex items-center gap-1">
                         <span>Terminal Probes Instructions:</span>
                       </div>
-                      <p>• <strong>Red Probe (V/Ω Jack)</strong>: Wire to node under test / higher potential.</p>
+                      <p>• <strong>Red Probe</strong>: Wire from either red jack (V/Ω or 10A) — both measure in the simulator.</p>
                       <p>• <strong>Black Probe (COM Jack)</strong>: Wire to ground reference or return path.</p>
-                      <p>• <strong>Current (10A Jack)</strong>: Place in series into a circuit loop branch.</p>
+                      <p>• <strong>Current (mA)</strong>: Break the loop and put the meter <strong>in series</strong> with the load (e.g. 5V → meter → resistor → LED → GND). Across a supply it warns FUSE.</p>
                     </div>
                   </div>
                 )}
