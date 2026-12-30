@@ -36,6 +36,25 @@ import { serialBridge } from '../../lib/serialCommunicationBridge';
 import { buzzerAudio } from '../../lib/buzzerAudio';
 import { dfSoundUrl } from '../../lib/dfSounds';
 
+// The library now has ONE Resistor (value editable on the canvas). Old
+// projects/templates used resistor-220 / resistor-10k: migrate them to the
+// single defId on load, keeping their saved value, so nothing is dropped.
+const migrateLegacyResistor = (c: PlacedComponent): PlacedComponent => {
+  if (c.defId !== 'resistor-220' && c.defId !== 'resistor-10k') return c;
+  const is10k = c.defId === 'resistor-10k';
+  return {
+    ...c,
+    defId: 'resistor',
+    name: 'Resistor',
+    properties: {
+      resistance: is10k ? '10kΩ' : '220Ω',
+      resistanceValue: is10k ? 10 : 220,
+      resistanceUnit: is10k ? 'kΩ' : 'Ω',
+      ...(c.properties || {}),
+    },
+  };
+};
+
 export const CircuitWorkspace: React.FC = () => {
   // Project Title
   const [projectTitle, setProjectTitle] = useState(() => {
@@ -96,8 +115,8 @@ export const CircuitWorkspace: React.FC = () => {
         },
         {
           id: 'comp-res-1',
-          defId: 'resistor-220',
-          name: '220Ω Resistor',
+          defId: 'resistor',
+          name: 'Resistor',
           category: 'basic',
           x: 230,
           y: 260,
@@ -125,7 +144,7 @@ export const CircuitWorkspace: React.FC = () => {
     // Custom components were removed: drop any legacy custom part (and its
     // wires) from a saved canvas instead of breaking the project.
     const knownDefIds = new Set(WORKSPACE_COMPONENTS.map(c => c.id));
-    const keptComps = comps.filter(c => knownDefIds.has(c.defId));
+    const keptComps = comps.map(migrateLegacyResistor).filter(c => knownDefIds.has(c.defId));
     const keptIds = new Set(keptComps.map(c => c.id));
     const keptWires = wrs.filter(w => keptIds.has(w.fromComponentId) && keptIds.has(w.toComponentId));
     return [{ placedComponents: keptComps, wires: keptWires }];
@@ -451,6 +470,7 @@ void loop() {
   const handleOpenProject = useCallback((record: ProjectRecord) => {
     const knownDefIds = new Set(WORKSPACE_COMPONENTS.map(c => c.id));
     const comps = (record.data.components || [])
+      .map(migrateLegacyResistor)
       .filter(c => knownDefIds.has(c.defId))
       .map(c => ({ ...c, properties: { ...(definitionsMap[c.defId]?.defaultProperties || {}), ...c.properties } }));
     const keptIds = new Set(comps.map(c => c.id));

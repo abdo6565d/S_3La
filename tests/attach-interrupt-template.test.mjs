@@ -37,9 +37,14 @@ check('template ships a ready circuit', !!tmpl.circuit?.components?.length && !!
 const comps = tmpl.circuit.components;
 const wires = tmpl.circuit.wires;
 const byDef = (defId) => comps.find((c) => c.defId === defId);
-for (const defId of ['arduino-uno', 'push-button', 'resistor-10k', 'resistor-220', 'led-5mm']) {
+// One Resistor in the library now; templates place it with a preset value.
+const resistorByOhms = (v, u) => comps.find((c) => c.defId === 'resistor' &&
+  c.properties?.resistanceValue === v && c.properties?.resistanceUnit === u);
+for (const defId of ['arduino-uno', 'push-button', 'resistor', 'led-5mm']) {
   check(`circuit places ${defId}`, !!byDef(defId));
 }
+check('circuit places a 10kΩ resistor', !!resistorByOhms(10, 'kΩ'));
+check('circuit places a 220Ω resistor', !!resistorByOhms(220, 'Ω'));
 const defs = new Map(WORKSPACE_COMPONENTS.map((c) => [c.id, c]));
 check('every placed defId exists in catalog', comps.every((c) => defs.has(c.defId)));
 check('every wire endpoint pin exists on its component', wires.every((w) => {
@@ -50,8 +55,10 @@ check('every wire endpoint pin exists on its component', wires.every((w) => {
     defs.get(to.defId).pins.some((p) => p.id === w.toPinId);
 }));
 const wired = (aDef, aPin, bDef, bPin) => wires.some((w) => {
-  const a = byDef(aDef).id;
-  const b = byDef(bDef).id;
+  const a = (aDef === 'resistor-10k' ? resistorByOhms(10, 'kΩ')
+    : aDef === 'resistor-220' ? resistorByOhms(220, 'Ω') : byDef(aDef)).id;
+  const b = (bDef === 'resistor-10k' ? resistorByOhms(10, 'kΩ')
+    : bDef === 'resistor-220' ? resistorByOhms(220, 'Ω') : byDef(bDef)).id;
   return (w.fromComponentId === a && w.fromPinId === aPin && w.toComponentId === b && w.toPinId === bPin) ||
     (w.fromComponentId === b && w.fromPinId === bPin && w.toComponentId === a && w.toPinId === aPin);
 });

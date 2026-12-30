@@ -39,7 +39,7 @@ console.log('LED + resistor inserted on breadboard, no wires to them');
   const board = comp('bb', 'breadboard-half', 0, 0);
   const uno = comp('uno', 'arduino-uno', -400, 0);
   // Resistor: pin-a in e5 (72,100), pin-b in e14 (153,100).
-  const res = comp('r', 'resistor-220', 72 - 9.5, 100 - 22, { resistanceValue: 220, resistanceUnit: 'Ω' });
+  const res = comp('r', 'resistor', 72 - 9.5, 100 - 22, { resistanceValue: 220, resistanceUnit: 'Ω' });
   // LED: anode in e14 (153,100) sharing resistor-b column; cathode in d17 (180,89).
   const led = comp('led', 'led-5mm', 153 - 26.5, 100 - 80, { color: 'Red' });
   const conns = legHoleConnections([board, res, led]);

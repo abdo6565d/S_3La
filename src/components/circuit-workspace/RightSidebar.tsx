@@ -718,9 +718,9 @@ while True:
                 )}
 
                 {/* Resistor Properties: numeric value + unit, bands follow */}
-                {(selectedComponent.defId === 'resistor-220' || selectedComponent.defId === 'resistor-10k' || selectedComponent.defId === 'potentiometer') && (() => {
+                {(selectedComponent.defId === 'resistor' || selectedComponent.defId === 'resistor-220' || selectedComponent.defId === 'resistor-10k' || selectedComponent.defId === 'potentiometer') && (() => {
                   const props = selectedComponent.properties;
-                  const ohms = resistanceOhmsFromProps(props, selectedComponent.defId === 'resistor-220' ? 220 : 10000);
+                  const ohms = resistanceOhmsFromProps(props, selectedComponent.defId === 'resistor-10k' ? 10000 : 220);
                   const bands = resistorBands(ohms);
                   const setValue = (value: number, unit: string) => {
                     const mult = unit.startsWith('M') ? 1_000_000 : unit.startsWith('k') ? 1000 : 1;
@@ -728,8 +728,8 @@ while True:
                     onUpdateComponentProperty(selectedComponent.id, 'resistanceUnit', unit);
                     onUpdateComponentProperty(selectedComponent.id, 'resistance', formatResistance(value * mult));
                   };
-                  const curValue = Number(props.resistanceValue ?? (selectedComponent.defId === 'resistor-220' ? 220 : 10));
-                  const curUnit = String(props.resistanceUnit ?? (selectedComponent.defId === 'resistor-220' ? 'Ω' : 'kΩ'));
+                  const curValue = Number(props.resistanceValue ?? (selectedComponent.defId === 'resistor-10k' ? 10 : 220));
+                  const curUnit = String(props.resistanceUnit ?? (selectedComponent.defId === 'resistor-10k' ? 'kΩ' : 'Ω'));
                   return (
                     <div className="space-y-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
                       <label className="block text-xs font-semibold text-slate-300">{selectedComponent.defId === 'potentiometer' ? 'Potentiometer Total Value' : 'Resistance Value'}</label>

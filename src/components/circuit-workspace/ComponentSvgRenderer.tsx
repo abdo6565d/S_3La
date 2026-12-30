@@ -1145,6 +1145,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
       break;
     }
 
+    case 'resistor':
     case 'resistor-220':
     case 'resistor-10k': {
       // Catalog pins: (10,22) and (90,22). Real band codes:

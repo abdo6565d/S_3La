@@ -1559,7 +1559,7 @@ function pwmDutyForRoot(session: Session, env: SimulationEnvironmentInput, rootO
     if (mcuRoot === targetRoot) return rt.pwmValue / 255;
     // Trace through a series resistor (LED anode - resistor - PWM pin).
     for (const c of env.components) {
-      if (c.defId !== 'resistor-220' && c.defId !== 'resistor-10k') continue;
+      if (c.defId !== 'resistor' && c.defId !== 'resistor-220' && c.defId !== 'resistor-10k') continue;
       const a = rootOfFn(c.id, 'pin-a'); const b = rootOfFn(c.id, 'pin-b');
       if ((a === targetRoot && b === mcuRoot) || (b === targetRoot && a === mcuRoot)) return rt.pwmValue / 255;
     }
@@ -1947,9 +1947,10 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           R(`${comp.id}:load`, comp.id, 'in', comp.id, 'gnd', 100000);
           break;
         }
+        case 'resistor':
         case 'resistor-220':
         case 'resistor-10k': {
-          const ohms = resistanceOhms(p, comp.defId === 'resistor-220' ? 220 : 10000);
+          const ohms = resistanceOhms(p, comp.defId === 'resistor-10k' ? 10000 : 220);
           R(comp.id, comp.id, 'pin-a', comp.id, 'pin-b', ohms);
           break;
         }
@@ -2427,6 +2428,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         };
         break;
       }
+      case 'resistor':
       case 'resistor-220':
       case 'resistor-10k': {
         const v = pinVoltage(comp.id, 'pin-a') - pinVoltage(comp.id, 'pin-b');
@@ -3413,11 +3415,11 @@ function computeAvometer(
   const redRoot = rootOf(red!.targetCompId!, red!.targetPinId!);
   const blackRoot = rootOf(black!.targetCompId!, black!.targetPinId!);
   for (const comp of env.components) {
-    if (comp.defId !== 'resistor-220' && comp.defId !== 'resistor-10k') continue;
+    if (comp.defId !== 'resistor' && comp.defId !== 'resistor-220' && comp.defId !== 'resistor-10k') continue;
     const a = rootOf(comp.id, 'pin-a');
     const b = rootOf(comp.id, 'pin-b');
     if ((a === redRoot && b === blackRoot) || (a === blackRoot && b === redRoot)) {
-      const ohms = resistanceOhms(comp.properties || {}, comp.defId === 'resistor-220' ? 220 : 10000);
+      const ohms = resistanceOhms(comp.properties || {}, comp.defId === 'resistor-10k' ? 10000 : 220);
       base.value = ohms;
       base.displayString = ohms >= 1e6 ? `${(ohms / 1e6).toFixed(2)} MΩ` : ohms >= 1000 ? `${(ohms / 1000).toFixed(2)} kΩ` : `${ohms.toFixed(0)} Ω`;
       base.unit = ohms >= 1e6 ? 'MΩ' : ohms >= 1000 ? 'kΩ' : 'Ω';

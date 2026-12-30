@@ -20,9 +20,7 @@ export interface LegDef {
 export const LEG_DEFS: Record<string, LegDef> = {
   'led-5mm': { width: 80, height: 90, pins: [
     { id: 'anode', x: 26.5, y: 80 }, { id: 'cathode', x: 53.5, y: 69 }] },
-  'resistor-220': { width: 100, height: 45, pins: [
-    { id: 'pin-a', x: 9.5, y: 22 }, { id: 'pin-b', x: 90.5, y: 22 }] },
-  'resistor-10k': { width: 100, height: 45, pins: [
+  'resistor': { width: 100, height: 45, pins: [
     { id: 'pin-a', x: 9.5, y: 22 }, { id: 'pin-b', x: 90.5, y: 22 }] },
   'piezo-buzzer': { width: 80, height: 80, pins: [
     { id: 'pos', x: 26.5, y: 68 }, { id: 'gnd', x: 53.5, y: 68 }] },

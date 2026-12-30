@@ -134,13 +134,13 @@ export const QuickControlsOverlay: React.FC<Props> = ({ comp, elementState, onUp
       onUpdateComponentProperty={onUpdateComponentProperty} />;
   }
 
-  if (comp.defId === 'resistor-220' || comp.defId === 'resistor-10k') {
+  if (comp.defId === 'resistor' || comp.defId === 'resistor-220' || comp.defId === 'resistor-10k') {
     const isPot = comp.defId === 'potentiometer';
-    const fallback = comp.defId === 'resistor-220' ? 220 : 10000;
+    const fallback = comp.defId === 'resistor-10k' ? 10000 : 220;
     const ohms = resistanceOhmsFromProps(comp.properties, fallback);
     const bands = resistorBands(ohms);
-    const curValue = Number(comp.properties.resistanceValue ?? (comp.defId === 'resistor-220' ? 220 : 10));
-    const curUnit = String(comp.properties.resistanceUnit ?? (comp.defId === 'resistor-220' ? 'Ω' : 'kΩ'));
+    const curValue = Number(comp.properties.resistanceValue ?? (comp.defId === 'resistor-10k' ? 10 : 220));
+    const curUnit = String(comp.properties.resistanceUnit ?? (comp.defId === 'resistor-10k' ? 'kΩ' : 'Ω'));
     const setValue = (value: number, unit: string) => {
       const mult = unit.startsWith('M') ? 1_000_000 : unit.startsWith('k') ? 1000 : 1;
       set('resistanceValue', value);

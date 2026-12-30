@@ -927,33 +927,16 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
 
   // --- 4. BASIC COMPONENTS ---
   {
-    id: 'resistor-220',
-    name: 'Resistor (220Ω)',
+    id: 'resistor',
+    name: 'Resistor',
     category: 'basic',
-    description: 'Current limiting axial carbon film resistor with color code bands.',
+    description: 'Axial carbon film resistor with color code bands. Drop it on the canvas, then set any value you like (Ω/kΩ/MΩ).',
     width: 100,
     height: 45,
-    tags: ['Resistor', '220', 'Current Limiter', 'Passive'],
+    tags: ['Resistor', 'Passive', 'Current Limiter', 'Pull-up', 'Pull-down'],
     defaultProperties: {
       resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω',
       bands: ['Red', 'Red', 'Brown', 'Gold']
-    },
-    pins: [
-      { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 9.5, y: 22, description: 'Resistor Lead A' },
-      { id: 'pin-b', name: 'Terminal B', label: 'B', type: 'signal', x: 90.5, y: 22, description: 'Resistor Lead B' }
-    ]
-  },
-  {
-    id: 'resistor-10k',
-    name: 'Resistor (10kΩ)',
-    category: 'basic',
-    description: 'Pull-up / pull-down resistor for sensor circuits and buttons.',
-    width: 100,
-    height: 45,
-    tags: ['Resistor', '10k', 'Pull-up', 'Passive'],
-    defaultProperties: {
-      resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ',
-      bands: ['Brown', 'Black', 'Orange', 'Gold']
     },
     pins: [
       { id: 'pin-a', name: 'Terminal A', label: 'A', type: 'signal', x: 9.5, y: 22, description: 'Resistor Lead A' },
@@ -1468,8 +1451,8 @@ void loop() {
       components: [
         { id: 'comp-uno-dht', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 60, y: 120, rotation: 0, properties: { operatingVoltage: '5V' } },
         { id: 'comp-dht11', defId: 'dht11-sensor', name: 'DHT11 Temp & Humidity', category: 'sensors', x: 400, y: 70, rotation: 0, properties: { sensorValue: 25, humidity: 55 } },
-        { id: 'comp-r10k-dht', defId: 'resistor-10k', name: 'Resistor (10kΩ)', category: 'basic', x: 400, y: 230, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
-        { id: 'comp-r220-dht', defId: 'resistor-220', name: 'Resistor (220Ω)', category: 'basic', x: 560, y: 230, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
+        { id: 'comp-r10k-dht', defId: 'resistor', name: 'Resistor', category: 'basic', x: 400, y: 230, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
+        { id: 'comp-r220-dht', defId: 'resistor', name: 'Resistor', category: 'basic', x: 560, y: 230, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
         { id: 'comp-led-dht', defId: 'led-5mm', name: 'LED (5mm)', category: 'output', x: 620, y: 70, rotation: 0, properties: { color: 'Red', state: 'OFF', blinkRateMs: 500 } }
       ],
       wires: [
@@ -1678,8 +1661,8 @@ void loop() {
       components: [
         { id: 'comp-uno-int', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 60, y: 120, rotation: 0, properties: { operatingVoltage: '5V' } },
         { id: 'comp-btn-int', defId: 'push-button', name: 'Tactile Push Button', category: 'basic', x: 400, y: 70, rotation: 0, properties: { isPressed: false, pullMode: 'Pull-down', sensorValue: 0 } },
-        { id: 'comp-r10k-int', defId: 'resistor-10k', name: 'Resistor (10kΩ)', category: 'basic', x: 400, y: 220, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
-        { id: 'comp-r220-int', defId: 'resistor-220', name: 'Resistor (220Ω)', category: 'basic', x: 560, y: 220, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
+        { id: 'comp-r10k-int', defId: 'resistor', name: 'Resistor', category: 'basic', x: 400, y: 220, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
+        { id: 'comp-r220-int', defId: 'resistor', name: 'Resistor', category: 'basic', x: 560, y: 220, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
         { id: 'comp-led-int', defId: 'led-5mm', name: 'LED (5mm)', category: 'output', x: 620, y: 70, rotation: 0, properties: { color: 'Red', state: 'OFF', blinkRateMs: 500 } }
       ],
       wires: [
@@ -1786,7 +1769,7 @@ void loop() {
       components: [
         { id: 'comp-uno-a', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 40, y: 110, rotation: 0, properties: { operatingVoltage: '5V' } },
         { id: 'comp-uno-b', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 430, y: 110, rotation: 0, properties: { operatingVoltage: '5V' } },
-        { id: 'comp-r220-uart', defId: 'resistor-220', name: 'Resistor (220Ω)', category: 'basic', x: 430, y: 330, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
+        { id: 'comp-r220-uart', defId: 'resistor', name: 'Resistor', category: 'basic', x: 430, y: 330, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
         { id: 'comp-led-uart', defId: 'led-5mm', name: 'LED (5mm)', category: 'output', x: 590, y: 330, rotation: 0, properties: { color: 'Red', state: 'OFF', blinkRateMs: 500 } }
       ],
       wires: [
@@ -1988,8 +1971,8 @@ void loop() {
         { id: 'comp-glove-uno', defId: 'arduino-uno', name: 'Glove Arduino', category: 'microcontrollers', x: 30, y: 30, rotation: 0, properties: { operatingVoltage: '5V' } },
         { id: 'comp-flex-speed', defId: 'flex-sensor', name: 'Flex 1 — Speed', category: 'sensors', x: 330, y: 10, rotation: 0, properties: { sensorValue: 0 } },
         { id: 'comp-flex-steer', defId: 'flex-sensor', name: 'Flex 2 — Steering', category: 'sensors', x: 520, y: 10, rotation: 0, properties: { sensorValue: 0 } },
-        { id: 'comp-r10k-speed', defId: 'resistor-10k', name: 'Resistor (10kΩ)', category: 'basic', x: 330, y: 190, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
-        { id: 'comp-r10k-steer', defId: 'resistor-10k', name: 'Resistor (10kΩ)', category: 'basic', x: 520, y: 190, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
+        { id: 'comp-r10k-speed', defId: 'resistor', name: 'Resistor', category: 'basic', x: 330, y: 190, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
+        { id: 'comp-r10k-steer', defId: 'resistor', name: 'Resistor', category: 'basic', x: 520, y: 190, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
         { id: 'comp-nrf-glove', defId: 'nrf24l01', name: 'nRF24L01 (Glove TX)', category: 'wireless', x: 30, y: 240, rotation: 0, properties: { channel: 76, pipeAddress: '00001', role: 'transmitter' } },
         { id: 'comp-car-uno', defId: 'arduino-uno', name: 'Car Arduino', category: 'microcontrollers', x: 30, y: 470, rotation: 0, properties: { operatingVoltage: '5V' } },
         { id: 'comp-nrf-car', defId: 'nrf24l01', name: 'nRF24L01 (Car RX)', category: 'wireless', x: 330, y: 470, rotation: 0, properties: { channel: 76, pipeAddress: '00001', role: 'receiver' } },

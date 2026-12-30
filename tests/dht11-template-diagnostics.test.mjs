@@ -46,8 +46,10 @@ const circuit = tmpl.circuit;
 const byDef = (defId) => circuit.components.find((c) => c.defId === defId);
 const uno = byDef('arduino-uno');
 const dht = byDef('dht11-sensor');
-const pullUp = byDef('resistor-10k');
-const ledResistor = byDef('resistor-220');
+const pullUp = circuit.components.find((c) => c.defId === 'resistor' &&
+  c.properties?.resistanceValue === 10 && c.properties?.resistanceUnit === 'kΩ');
+const ledResistor = circuit.components.find((c) => c.defId === 'resistor' &&
+  c.properties?.resistanceValue === 220 && c.properties?.resistanceUnit === 'Ω');
 const led = byDef('led-5mm');
 check('circuit places Uno + DHT11 + 10k pull-up + 220Ω + LED',
   !!(uno && dht && pullUp && ledResistor && led),

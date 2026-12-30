@@ -58,6 +58,7 @@ export const COMPONENT_3D: Record<string, Component3DSpec> = {
   'dfplayer-mini':      { l: 0.060, w: 0.045, h: 0.016, body: '#111827', accent: '#86efac', detail: 'board', label: 'DFPlayer' },
   'speaker':            { l: 0.065, w: 0.065, h: 0.035, body: '#1f2937', accent: '#c2410c', detail: 'speaker', label: 'SPK' },
   'water-pump':         { l: 0.085, w: 0.055, h: 0.060, body: '#0369a1', accent: '#38bdf8', detail: 'pump', label: 'PUMP' },
+  'resistor':           { l: 0.075, w: 0.024, h: 0.024, body: '#dcb57e', accent: '#d93a2b', detail: 'resistor', label: 'Resistor' },
   'resistor-220':       { l: 0.075, w: 0.024, h: 0.024, body: '#dcb57e', accent: '#d93a2b', detail: 'resistor', label: '220Ω' },
   'resistor-10k':       { l: 0.075, w: 0.024, h: 0.024, body: '#dcb57e', accent: '#92400e', detail: 'resistor', label: '10kΩ' },
   'push-button':        { l: 0.045, w: 0.045, h: 0.028, body: '#1c1c1e', accent: '#d93a2b', detail: 'button', label: 'BTN' },

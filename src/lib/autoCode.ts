@@ -33,6 +33,7 @@ const MCU_DEF_IDS = new Set(['arduino-uno', 'esp32-devkit']);
 /** Component pins that are electrically tied together inside the part. */
 function internalTies(defId: string): [string, string][] {
   switch (defId) {
+    case 'resistor':
     case 'resistor-220':
     case 'resistor-10k':
       return [['pin-a', 'pin-b']];
