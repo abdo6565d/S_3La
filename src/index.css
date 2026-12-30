@@ -5,12 +5,12 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   
-  --color-lab-bg: #0a0a0c;
-  --color-lab-card: #16161a;
-  --color-lab-accent: #f97316;
-  --color-lab-border: #2d2d35;
-  --color-lab-text: #e4e4e7;
-  --color-lab-muted: #c4c4ce;
+  --color-lab-bg: #04081f;
+  --color-lab-card: #0a1230;
+  --color-lab-accent: #ff6a00;
+  --color-lab-border: #22335f;
+  --color-lab-text: #eef2ff;
+  --color-lab-muted: #aebadd;
 }
 
 @layer base {
@@ -44,11 +44,11 @@
    top bar and the realistic component SVGs; nothing else on the site
    depends on these, so the palette is easy to retune in one place. */
 :root {
-  --mindivora-navy: #16324a;
-  --mindivora-navy-deep: #0c2236;
-  --mindivora-navy-soft: #e9f1f7;
+  --mindivora-navy: #0a1a3f;
+  --mindivora-navy-deep: #050f2d;
+  --mindivora-navy-soft: #12265c;
   --mindivora-orange: #ff5a00;
-  --mindivora-orange-soft: #fff1e7;
+  --mindivora-orange-soft: #2a1608;
 }
 
 /* Spinning fan / motor rotor inside an SVG group. transform-box makes the
