@@ -1125,7 +1125,15 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 // No card/frame around the component: it sits on the canvas
                 // as-is, pins protruding, wires leaving the pins directly.
                 "absolute select-none group bg-transparent border-none shadow-none",
-                isSelected ? "outline outline-2 outline-[#ff5a00] outline-offset-4 z-20" : "z-10"
+                // Layering: a breadboard is the bench surface, so it sits BEHIND
+                // everything (z-[5], selected z-[6]). Every real component sits
+                // in FRONT of the breadboard body, its hole hit-targets (z-30)
+                // and the wires (z-25) at z-[32] (selected z-[33]) — clicking a
+                // part placed on top of a breadboard grabs the part itself,
+                // never a hole through it.
+                isBreadboard(comp.defId)
+                  ? (isSelected ? "outline outline-2 outline-[#ff5a00] outline-offset-4 z-[6]" : "z-[5]")
+                  : (isSelected ? "outline outline-2 outline-[#ff5a00] outline-offset-4 z-[33]" : "z-[32]")
               )}
               style={{
                 left: comp.x,
@@ -1528,7 +1536,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                     onMouseEnter={() => setHoveredPin({ compId: comp.id, pinId: pin.id })}
                     onMouseLeave={() => setHoveredPin(null)}
                     className={cn(
-                      "absolute -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer z-30 transition-transform group/pin",
+                      "absolute -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer z-[35] transition-transform group/pin",
                       pinColorMap[pin.type] || 'bg-sky-400 border-sky-600',
                       isMagnetLocked ? "w-5 h-5 scale-150 ring-4 ring-emerald-400 bg-emerald-400/30 animate-pulse border-2" :
                       isHovered || isOrigin ? "w-4 h-4 scale-125 ring-4 ring-sky-400/50 bg-sky-400/20 border-2" : "w-3 h-3 hover:scale-150 border-2 bg-transparent"
