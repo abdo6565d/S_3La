@@ -14,9 +14,16 @@ One codebase, two targets:
   (`electron/splash.html` + `splash.webm`, 3 seconds), then shows the app.
 - App icon is the Spark Bot face (`build/icon.png`, generated).
 - **Auto-update:** `electron-updater` checks GitHub Releases of
-  `abdo6565d/Steam-Lab` on launch (and every 4 hours), downloads new
-  versions in the background, and offers restart-to-install; otherwise
-  the update installs when the app closes.
+  `abdo6565d/Steam-Lab` on launch (and every 4 hours) and asks the user
+  before downloading or installing anything; nothing updates silently.
+- **Private device counter (host only):** installed builds send a silent
+  ping on launch with only a random device id (kept in `userData`) and
+  the app version, so the host can see total installs (first launch) and
+  devices active in the last 7/30 days. Users see nothing in the app and
+  no personal data is sent. One-time setup: run
+  `supabase/steamivora-device-stats.sql` in the Mindivora Supabase
+  project's SQL Editor; the numbers then appear in the Mindivora admin
+  under إحصائيات الموقع (admin account only).
 - External links open in the system browser. Single-instance lock.
 
 ## Binary assets in the repo

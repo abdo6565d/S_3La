@@ -3,6 +3,7 @@
 // with VITE_BASE=./ VITE_DESKTOP=1 (relative paths, no 2D/3D switch).
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const path = require('path');
+const { pingDevice } = require('./device-stats.cjs');
 
 const SPLASH_MS = 3300; // approved transparent reveal animation is 3s
 let mainWindow = null;
@@ -106,6 +107,10 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    // Silent host-only install/active counter; nothing is shown to users.
+    if (app.isPackaged) {
+      void pingDevice({ userDataDir: app.getPath('userData'), appVersion: app.getVersion() });
+    }
     createSplash();
     createMain();
     const started = Date.now();
