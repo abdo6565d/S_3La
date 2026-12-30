@@ -1,33 +1,86 @@
 {
-  "name": "steam-lab",
+  "name": "steamivora",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "test": "node tests/sim-engine.test.mjs && node tests/blocks-codegen.test.mjs && node tests/auto-code.test.mjs && node tests/catalog-audit.test.mjs && node tests/interrupts-dht.test.mjs && node tests/pir-range.test.mjs && node tests/buzzer-audio.test.mjs && node tests/new-components.test.mjs && node tests/attach-interrupt-template.test.mjs && node tests/dht11-template-diagnostics.test.mjs && node tests/ux-fixes.test.mjs && node tests/ir-flame-avometer-flex.test.mjs && node tests/workspace-ux.test.mjs && node tests/console-df-button-led.test.mjs && node tests/breadboard-insert.test.mjs && node tests/avometer-independence.test.mjs && node tests/sensor-output-voltage.test.mjs && node tests/multi-arduino.test.mjs && node tests/wireless-glove.test.mjs && node tests/gy87-uno.test.mjs && node tests/line-follower-3d.test.mjs && node tests/world-3d.test.mjs && node tests/accessibility.test.mjs"
+    "test": "node tests/sim-engine.test.mjs && node tests/blocks-codegen.test.mjs && node tests/auto-code.test.mjs && node tests/catalog-audit.test.mjs && node tests/interrupts-dht.test.mjs && node tests/pir-range.test.mjs && node tests/buzzer-audio.test.mjs && node tests/new-components.test.mjs && node tests/attach-interrupt-template.test.mjs && node tests/dht11-template-diagnostics.test.mjs && node tests/ux-fixes.test.mjs && node tests/ir-flame-avometer-flex.test.mjs && node tests/workspace-ux.test.mjs && node tests/console-df-button-led.test.mjs && node tests/breadboard-insert.test.mjs && node tests/avometer-independence.test.mjs && node tests/sensor-output-voltage.test.mjs && node tests/multi-arduino.test.mjs && node tests/wireless-glove.test.mjs && node tests/gy87-uno.test.mjs && node tests/line-follower-3d.test.mjs && node tests/world-3d.test.mjs && node tests/accessibility.test.mjs",
+    "build:desktop": "cross-env VITE_BASE=./ VITE_DESKTOP=1 vite build",
+    "prepare:assets": "node electron/prepare-assets.mjs",
+    "electron": "npm run prepare:assets && npm run build:desktop && electron .",
+    "dist:win": "npm run prepare:assets && npm run build:desktop && electron-builder --win --publish never",
+    "release:win": "npm run prepare:assets && npm run build:desktop && electron-builder --win --publish always"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
     "@tailwindcss/vite": "^4.1.14",
+    "@types/jszip": "^3.4.1",
+    "@types/node": "^22.14.0",
     "@vitejs/plugin-react": "^5.0.4",
+    "autoprefixer": "^10.4.21",
     "clsx": "^2.1.1",
+    "cross-env": "^10.1.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "jszip": "^3.10.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.5.0",
-    "vite": "^6.2.0"
-  },
-  "devDependencies": {
-    "@types/jszip": "^3.4.1",
-    "@types/node": "^22.14.0",
-    "autoprefixer": "^10.4.21",
     "tailwindcss": "^4.1.14",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
+  },
+  "description": "Steamivora \u2014 STEAM Lab desktop app",
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "com.mindivora.steamivora",
+    "productName": "Steamivora",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/main.cjs",
+      "electron/preload.cjs",
+      "electron/splash.html",
+      "electron/splash.webm",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Steamivora-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Steamivora"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "abdo6565d",
+        "repo": "Steam-Lab",
+        "releaseType": "release"
+      }
+    ]
   }
 }

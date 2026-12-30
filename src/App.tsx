@@ -15,16 +15,26 @@ const ModeSwitch = ({ mode, onMode }: { mode: '2d' | '3d'; onMode: (m: '2d' | '3
   </div>
 );
 
+// Desktop (Electron) build: VITE_DESKTOP=1 at build time, or the preload
+// bridge at runtime. The desktop app shows the fixed workspace with no
+// 2D/3D chooser; the web build keeps the switch.
+const IS_DESKTOP =
+  import.meta.env.VITE_DESKTOP === '1' ||
+  (typeof window !== 'undefined' &&
+    (window as unknown as { steamivoraDesktop?: { isDesktop?: boolean } })
+      .steamivoraDesktop?.isDesktop === true);
+
 export default function App() {
   const [mode, setMode] = useState<'2d' | '3d'>('2d');
+  const effectiveMode = IS_DESKTOP ? '2d' : mode;
 
   return (
     <TimerProvider>
-      {mode === '2d'
+      {effectiveMode === '2d'
         ? <h1 className="sr-only">STEAM Lab — 2D Circuit Workspace</h1>
         : <h1 className="sr-only">STEAM Lab — 3D Lab</h1>}
-      <ModeSwitch mode={mode} onMode={setMode} />
-      {mode === '2d' ? <CircuitWorkspace /> : <LineFollower3D />}
+      {!IS_DESKTOP && <ModeSwitch mode={mode} onMode={setMode} />}
+      {effectiveMode === '2d' ? <CircuitWorkspace /> : <LineFollower3D />}
       <FloatingTimer />
     </TimerProvider>
   );
