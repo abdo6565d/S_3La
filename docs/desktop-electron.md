@@ -43,3 +43,70 @@ icon are stored as base64 text in `electron/assets/*.b64`.
 Note: the installer is not code-signed, so Windows SmartScreen may show
 "Windows protected your PC" on first run — choose **More info → Run
 anyway**. Code signing needs a paid certificate and can be added later.
+
+## One-time step: add the release workflow file
+
+The GitHub integration used to publish this repo cannot write files
+under `.github/workflows/` (GitHub returns 403), so the workflow below
+must be added once by the repo owner: on github.com open the repo →
+**Add file → Create new file**, name it
+`.github/workflows/desktop-release.yml`, paste this content, commit.
+After that, pushing a `v<version>` tag (Releases → Draft a new release
+→ create tag `v1.0.0`) builds and publishes the installer automatically,
+and **Actions → Build Steamivora Windows installer → Run workflow**
+builds a downloadable installer artifact any time.
+
+```yaml
+name: Build Steamivora Windows installer
+
+# Push a version tag (v1.0.0, v1.0.1, ...) to build the Windows installer
+# and publish it to GitHub Releases. Installed copies of Steamivora check
+# Releases on launch and auto-update from there.
+# workflow_dispatch builds the installer as a downloadable artifact only.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare desktop assets (splash + icon)
+        run: npm run prepare:assets
+
+      - name: Build desktop bundle (relative paths, no 2D/3D switch)
+        run: npm run build:desktop
+
+      - name: Build installer and publish to GitHub Releases (tag builds)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build installer only (manual runs)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: npx electron-builder --win --publish never
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Steamivora-Windows-Installer
+          path: release/*.exe
+          if-no-files-found: error
+```
