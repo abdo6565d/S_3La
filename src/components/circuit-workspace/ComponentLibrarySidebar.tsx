@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   Search, ChevronDown, ChevronRight, ChevronLeft, Plus,
-  Cpu, Radio, Zap, Grid, BatteryCharging, X, Sliders
+  Cpu, Radio, Zap, Grid, BatteryCharging, X, Sliders, Wifi
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ComponentDefinition, WorkspaceCategory } from '../../types/circuitWorkspace';
@@ -118,6 +118,7 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
       case 'output': return <Zap className="w-4 h-4 text-amber-400" />;
       case 'basic': return <Grid className="w-4 h-4 text-purple-400" />;
       case 'power': return <BatteryCharging className="w-4 h-4 text-rose-400" />;
+      case 'wireless': return <Wifi className="w-4 h-4 text-cyan-400" />;
     }
   };
 

@@ -1,4 +1,4 @@
-export type WorkspaceCategory = 'microcontrollers' | 'sensors' | 'output' | 'basic' | 'power';
+export type WorkspaceCategory = 'microcontrollers' | 'sensors' | 'output' | 'basic' | 'power' | 'wireless';
 
 export interface ComponentPin {
   id: string;

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { 
   Play, Square, Save, Settings, RotateCcw, ZoomIn, ZoomOut, Maximize2, Minimize2,
   Check, Sparkles, Grid, Eye, Code, Sliders, AlertCircle, Keyboard, Shield, BookOpen,
-  PanelLeft, PanelRight, Sun, Moon, Undo2, Redo2, LogIn, LogOut, User as UserIcon, Activity
+  PanelLeft, PanelRight, Sun, Moon, Undo2, Redo2, LogIn, LogOut, User as UserIcon, Activity, FolderOpen
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { UserAccount } from '../../types/auth';
@@ -48,6 +48,7 @@ interface TopNavBarProps {
   onOpenSignIn?: () => void;
   onSignOut?: () => void;
   onOpenAdminAccounts?: () => void;
+  onOpenProjects?: () => void;
 }
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({
@@ -89,7 +90,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   currentUser,
   onOpenSignIn,
   onSignOut,
-  onOpenAdminAccounts
+  onOpenAdminAccounts,
+  onOpenProjects
 }) => {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [tempTitle, setTempTitle] = useState(projectTitle);
@@ -392,6 +394,18 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
       {/* Right: Actions (Save, Compile/Run Simulation, Settings) */}
       <div className="flex items-center gap-2.5">
+        {/* Saved projects library (save / search / open / delete) */}
+        {onOpenProjects && (
+          <button
+            onClick={onOpenProjects}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16324a] hover:bg-[#1e4565] border border-[#16324a] text-white text-xs font-bold transition-all shadow-sm"
+            title="My saved projects: save this circuit, search, open or delete projects"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-[#ffb37a]" />
+            <span>Projects</span>
+          </button>
+        )}
+
         {/* Save Button */}
         <button
           onClick={onSave}

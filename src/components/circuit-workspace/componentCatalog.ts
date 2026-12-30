@@ -7,6 +7,7 @@ export const COMPONENT_CATEGORIES: { id: WorkspaceCategory; name: string; descri
   { id: 'output', name: 'Output & Actuators', description: 'LEDs, motors, buzzers, screens & relays' },
   { id: 'basic', name: 'Basic Components', description: 'Breadboards, resistors, capacitors & switches' },
   { id: 'power', name: 'Power & Regulators', description: 'Batteries, DC sources & 5V regulators' },
+  { id: 'wireless', name: 'Wireless', description: 'nRF24L01 radio & HC-05 Bluetooth modules' },
 ];
 
 export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
@@ -25,30 +26,37 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       operatingVoltage: '5V'
     },
     pins: [
-      // Top header: Digital pins D0-D13, GND, AREF
-      { id: 'd0', name: 'D0 (RX)', label: 'D0', type: 'digital', x: 75, y: 14, description: 'Digital Pin 0 / Serial RX' },
-      { id: 'd1', name: 'D1 (TX)', label: 'D1', type: 'digital', x: 86, y: 14, description: 'Digital Pin 1 / Serial TX' },
-      { id: 'd2', name: 'D2', label: 'D2', type: 'digital', x: 97, y: 14, description: 'Digital Pin 2' },
-      { id: 'd3', name: 'D3 (~)', label: 'D3', type: 'digital', x: 108, y: 14, description: 'Digital Pin 3 (PWM)' },
-      { id: 'd4', name: 'D4', label: 'D4', type: 'digital', x: 119, y: 14, description: 'Digital Pin 4' },
-      { id: 'd5', name: 'D5 (~)', label: 'D5', type: 'digital', x: 130, y: 14, description: 'Digital Pin 5 (PWM)' },
-      { id: 'd6', name: 'D6 (~)', label: 'D6', type: 'digital', x: 141, y: 14, description: 'Digital Pin 6 (PWM)' },
-      { id: 'd7', name: 'D7', label: 'D7', type: 'digital', x: 152, y: 14, description: 'Digital Pin 7' },
-      { id: 'd8', name: 'D8', label: 'D8', type: 'digital', x: 165, y: 14, description: 'Digital Pin 8' },
-      { id: 'd9', name: 'D9 (~)', label: 'D9', type: 'digital', x: 176, y: 14, description: 'Digital Pin 9 (PWM)' },
-      { id: 'd10', name: 'D10 (~)', label: 'D10', type: 'digital', x: 187, y: 14, description: 'Digital Pin 10 (PWM/SS)' },
-      { id: 'd11', name: 'D11 (~)', label: 'D11', type: 'digital', x: 198, y: 14, description: 'Digital Pin 11 (PWM/MOSI)' },
-      { id: 'd12', name: 'D12', label: 'D12', type: 'digital', x: 209, y: 14, description: 'Digital Pin 12 (MISO)' },
-      { id: 'd13', name: 'D13', label: 'D13', type: 'digital', x: 220, y: 14, description: 'Digital Pin 13 (SCK/Built-in LED)' },
-      { id: 'gnd-top', name: 'GND', label: 'GND', type: 'gnd', x: 231, y: 14, description: 'Ground' },
-      
-      // Bottom header: Power and Analog
-      { id: 'vin', name: 'VIN', label: 'VIN', type: 'power', x: 80, y: 148, description: 'Voltage In (7-12V)' },
-      { id: 'gnd-1', name: 'GND 1', label: 'GND', type: 'gnd', x: 92, y: 148, description: 'Ground' },
-      { id: 'gnd-2', name: 'GND 2', label: 'GND', type: 'gnd', x: 104, y: 148, description: 'Ground' },
-      { id: '5v', name: '5V', label: '5V', type: 'power', x: 116, y: 148, description: '5V Regulated Output' },
-      { id: '3v3', name: '3.3V', label: '3.3V', type: 'power', x: 128, y: 148, description: '3.3V Regulated Output' },
-      { id: 'reset', name: 'RESET', label: 'RST', type: 'signal', x: 140, y: 148, description: 'Reset Pin' },
+      // Real Uno R3 header order (pin IDs never change, only x/y, so
+      // old projects keep working): top row left->right is
+      // SCL SDA AREF GND D13 D12 ... D1 D0 (D0 on the far right),
+      // bottom row left->right is IOREF RESET 3.3V 5V GND GND VIN
+      // then the analog header A0..A5.
+      { id: 'scl', name: 'SCL (A5)', label: 'SCL', type: 'digital', x: 68, y: 14, description: 'I2C clock (same net as A5)' },
+      { id: 'sda', name: 'SDA (A4)', label: 'SDA', type: 'digital', x: 77.9, y: 14, description: 'I2C data (same net as A4)' },
+      { id: 'aref', name: 'AREF', label: 'AREF', type: 'analog', x: 87.8, y: 14, description: 'Analog reference input (analogReference(EXTERNAL))' },
+      { id: 'gnd-top', name: 'GND', label: 'GND', type: 'gnd', x: 97.6, y: 14, description: 'Ground' },
+      { id: 'd13', name: 'D13', label: 'D13', type: 'digital', x: 107.5, y: 14, description: 'Digital Pin 13 (SCK/Built-in LED)' },
+      { id: 'd12', name: 'D12', label: 'D12', type: 'digital', x: 117.4, y: 14, description: 'Digital Pin 12 (MISO)' },
+      { id: 'd11', name: 'D11 (~)', label: 'D11', type: 'digital', x: 127.3, y: 14, description: 'Digital Pin 11 (PWM/MOSI)' },
+      { id: 'd10', name: 'D10 (~)', label: 'D10', type: 'digital', x: 137.1, y: 14, description: 'Digital Pin 10 (PWM/SS)' },
+      { id: 'd9', name: 'D9 (~)', label: 'D9', type: 'digital', x: 147, y: 14, description: 'Digital Pin 9 (PWM)' },
+      { id: 'd8', name: 'D8', label: 'D8', type: 'digital', x: 156.9, y: 14, description: 'Digital Pin 8' },
+      { id: 'd7', name: 'D7', label: 'D7', type: 'digital', x: 166.8, y: 14, description: 'Digital Pin 7' },
+      { id: 'd6', name: 'D6 (~)', label: 'D6', type: 'digital', x: 176.6, y: 14, description: 'Digital Pin 6 (PWM)' },
+      { id: 'd5', name: 'D5 (~)', label: 'D5', type: 'digital', x: 186.5, y: 14, description: 'Digital Pin 5 (PWM)' },
+      { id: 'd4', name: 'D4', label: 'D4', type: 'digital', x: 196.4, y: 14, description: 'Digital Pin 4' },
+      { id: 'd3', name: 'D3 (~)', label: 'D3', type: 'digital', x: 206.3, y: 14, description: 'Digital Pin 3 (PWM)' },
+      { id: 'd2', name: 'D2', label: 'D2', type: 'digital', x: 216.1, y: 14, description: 'Digital Pin 2' },
+      { id: 'd1', name: 'D1 (TX)', label: 'D1', type: 'digital', x: 226, y: 14, description: 'Digital Pin 1 / Serial TX' },
+      { id: 'd0', name: 'D0 (RX)', label: 'D0', type: 'digital', x: 235.9, y: 14, description: 'Digital Pin 0 / Serial RX' },
+      // Bottom header: Power (IOREF..VIN) then Analog A0..A5
+      { id: 'ioref', name: 'IOREF', label: 'IOREF', type: 'power', x: 68, y: 148, description: 'I/O reference voltage (5V on Uno)' },
+      { id: 'reset', name: 'RESET', label: 'RESET', type: 'signal', x: 80, y: 148, description: 'Reset Pin (LOW resets the board)' },
+      { id: '3v3', name: '3.3V', label: '3.3V', type: 'power', x: 92, y: 148, description: '3.3V Regulated Output' },
+      { id: '5v', name: '5V', label: '5V', type: 'power', x: 104, y: 148, description: '5V Regulated Output' },
+      { id: 'gnd-1', name: 'GND 1', label: 'GND', type: 'gnd', x: 116, y: 148, description: 'Ground' },
+      { id: 'gnd-2', name: 'GND 2', label: 'GND', type: 'gnd', x: 128, y: 148, description: 'Ground' },
+      { id: 'vin', name: 'VIN', label: 'VIN', type: 'power', x: 140, y: 148, description: 'Voltage In (7-12V)' },
       { id: 'a0', name: 'A0', label: 'A0', type: 'analog', x: 165, y: 148, description: 'Analog Input 0' },
       { id: 'a1', name: 'A1', label: 'A1', type: 'analog', x: 176, y: 148, description: 'Analog Input 1' },
       { id: 'a2', name: 'A2', label: 'A2', type: 'analog', x: 187, y: 148, description: 'Analog Input 2' },
@@ -636,6 +644,81 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       { id: 'sda', name: 'SDA (A4)', label: 'SDA', type: 'digital', x: 64, y: 110, description: 'I2C data (A4)' },
       { id: 'scl', name: 'SCL (A5)', label: 'SCL', type: 'digital', x: 84, y: 110, description: 'I2C clock (A5)' },
       { id: 'int', name: 'INT', label: 'INT', type: 'digital', x: 104, y: 110, description: 'Interrupt (optional)' }
+    ]
+  },
+
+  {
+    id: 'gy87-imu',
+    name: 'GY-87 IMU 10-DOF (MPU6050+HMC5883L+BMP180)',
+    category: 'sensors',
+    description: 'All-in-one motion module (I2C): MPU6050 gyroscope + accelerometer, HMC5883L compass and BMP180 pressure/temperature on one board. Wire VCC_IN->5V (or 3V3->3.3V), GND->GND, SDA->A4, SCL->A5, then click the module and drag/tilt it: pitch, roll, yaw, height and temperature sliders drive the real readings. Libraries: Adafruit_MPU6050 getEvent() (m/s2 + rad/s), HMC5883L getHeading() (degrees), Adafruit_BMP085 readPressure()/readTemperature()/readAltitude(). No wiring or no power = no readings, like the real board.',
+    width: 180, height: 140,
+    tags: ['GY-87', 'GY87', 'MPU6050', 'HMC5883L', 'BMP180', 'IMU', 'Gyroscope', 'Accelerometer', 'Compass', 'I2C', '10DOF'],
+    defaultProperties: {
+      // Physical state the student controls from the tilt panel.
+      pitchDeg: 0,
+      rollDeg: 0,
+      yawDeg: 0,
+      altitudeM: 0,
+      temperatureC: 25,
+    },
+    pins: [
+      // Real GY-87 8-pin header: VCC_IN 3V3 GND SCL SDA FSYNC INTA DRDY
+      { id: 'vcc', name: 'VCC_IN (5V)', label: 'VCC_IN', type: 'power', x: 18, y: 122, description: 'Module supply in (5V, onboard regulator)' },
+      { id: 'v33', name: '3V3', label: '3V3', type: 'power', x: 39, y: 122, description: '3.3V supply in (alternative to VCC_IN)' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 60, y: 122, description: 'Ground (join Arduino GND)' },
+      { id: 'scl', name: 'SCL (A5)', label: 'SCL', type: 'digital', x: 81, y: 122, description: 'I2C clock (A5 / SCL header)' },
+      { id: 'sda', name: 'SDA (A4)', label: 'SDA', type: 'digital', x: 102, y: 122, description: 'I2C data (A4 / SDA header)' },
+      { id: 'fsync', name: 'FSYNC', label: 'FSYNC', type: 'digital', x: 123, y: 122, description: 'MPU6050 frame-sync input (usually unused)' },
+      { id: 'inta', name: 'INTA', label: 'INTA', type: 'digital', x: 144, y: 122, description: 'MPU6050 interrupt output (optional)' },
+      { id: 'drdy', name: 'DRDY', label: 'DRDY', type: 'digital', x: 165, y: 122, description: 'HMC5883L data-ready output (HIGH when powered)' }
+    ]
+  },
+
+  // --- WIRELESS ---
+  {
+    id: 'nrf24l01',
+    name: 'nRF24L01 Radio (2.4GHz)',
+    category: 'wireless',
+    description: '2.4GHz radio transceiver (SPI): two modules on the same channel + pipe address talk wirelessly with the RF24 library. VCC is 3.3V ONLY — 5V burns it! Wire CE/CSN to the pins in RF24 radio(CE, CSN), SCK=D13 MOSI=D11 MISO=D12.',
+    width: 140, height: 156,
+    tags: ['nRF24L01', 'RF24', 'Radio', 'Wireless', '2.4GHz', 'SPI'],
+    defaultProperties: {
+      channel: 76,
+      pipeAddress: '00001',
+      role: 'transmitter'
+    },
+    pins: [
+      // Real 2x4 header: GND|VCC, CE|CSN, SCK|MOSI, MISO|IRQ
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 28, y: 124, description: 'Ground (join Arduino GND)' },
+      { id: 'vcc', name: 'VCC (3.3V ONLY!)', label: 'VCC', type: 'power', x: 56, y: 124, description: '3.3V supply ONLY — 5V burns the module!' },
+      { id: 'ce', name: 'CE', label: 'CE', type: 'digital', x: 84, y: 124, description: 'Chip enable (RF24 radio(CE, CSN), e.g. D7)' },
+      { id: 'csn', name: 'CSN', label: 'CSN', type: 'digital', x: 112, y: 124, description: 'SPI chip select (e.g. D8)' },
+      { id: 'sck', name: 'SCK', label: 'SCK', type: 'digital', x: 28, y: 142, description: 'SPI clock (D13)' },
+      { id: 'mosi', name: 'MOSI', label: 'MOSI', type: 'digital', x: 56, y: 142, description: 'SPI MOSI (D11)' },
+      { id: 'miso', name: 'MISO', label: 'MISO', type: 'digital', x: 84, y: 142, description: 'SPI MISO (D12)' },
+      { id: 'irq', name: 'IRQ', label: 'IRQ', type: 'digital', x: 112, y: 142, description: 'Interrupt, active LOW when a packet waits (usually unused)' }
+    ]
+  },
+  {
+    id: 'hc05-bluetooth',
+    name: 'HC-05 Bluetooth',
+    category: 'wireless',
+    description: 'Bluetooth serial module: a master pairs with a slave by name, then bytes travel between the two Arduinos. Cross the wires: module TXD -> Arduino RX pin, module RXD -> Arduino TX pin, talk with SoftwareSerial(rx, tx). STATE goes HIGH when linked.',
+    width: 150, height: 140,
+    tags: ['HC-05', 'Bluetooth', 'Wireless', 'Serial', 'UART'],
+    defaultProperties: {
+      role: 'slave',
+      deviceName: 'HC-05',
+      pairWith: 'HC-05'
+    },
+    pins: [
+      { id: 'vcc', name: 'VCC (5V)', label: 'VCC', type: 'power', x: 20, y: 126, description: 'Supply 3.6-6V (Arduino 5V)' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 42, y: 126, description: 'Ground (join Arduino GND)' },
+      { id: 'txd', name: 'TXD', label: 'TXD', type: 'digital', x: 64, y: 126, description: 'Module TX -> Arduino RX pin (SoftwareSerial rx)' },
+      { id: 'rxd', name: 'RXD', label: 'RXD', type: 'digital', x: 86, y: 126, description: 'Module RX <- Arduino TX pin (SoftwareSerial tx)' },
+      { id: 'state', name: 'STATE', label: 'STATE', type: 'digital', x: 108, y: 126, description: 'HIGH when paired/linked, LOW while searching' },
+      { id: 'en', name: 'EN', label: 'EN', type: 'digital', x: 130, y: 126, description: 'Enable (leave unwired = on; GND = off)' }
     ]
   },
 
@@ -1715,6 +1798,244 @@ void loop() {
         { id: 'wire-uart-6', fromComponentId: 'comp-led-uart', fromPinId: 'cathode', toComponentId: 'comp-uno-b', toPinId: 'gnd-2', color: '#0f172a' }
       ]
     }
+  },
+  {
+    id: 'glove-car-nrf24',
+    title: 'Glove Car (Flex Sensors + nRF24L01 + L298N)',
+    description: 'Ready circuit placed & wired for you: bend the glove flex sensors and the car drives — flex 1 (A0) = speed, flex 2 (A1) = steering. The glove Arduino sends {speed, steer} over nRF24L01 radio (channel 76, pipe "00001", VCC on 3.3V — never 5V!); the car Arduino receives it and drives two DC motors through the L298N. Select a flex sensor and move its bend slider while simulating.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: Glove Car — GLOVE Arduino (transmitter) ---
+// WIRING (placed & wired for you when you pick this template):
+//   Flex 1 (speed): 5V -> 10k -> node -> A0, flex from node -> GND
+//   Flex 2 (steer): 5V -> 10k -> node -> A1, flex from node -> GND
+//     (bending raises flex resistance, so the node voltage rises:
+//      straight ~512, fully bent ~818 on analogRead)
+//   nRF24L01: VCC -> 3.3V (NOT 5V, it burns!), GND -> GND,
+//     CE -> D7, CSN -> D8, SCK -> D13, MOSI -> D11, MISO -> D12
+//
+// Bend flex 1 to go faster, bend flex 2 to steer. The glove sends
+// {speed, steer} by radio 10 times a second; switch to the car
+// Arduino code/Serial tabs to see the receiving side.
+
+#include <SPI.h>
+#include <RF24.h>
+
+RF24 radio(7, 8); // CE, CSN
+const byte address[6] = "00001"; // both radios must use the same pipe
+
+const int FLEX_SPEED = A0;
+const int FLEX_STEER = A1;
+
+void setup() {
+  Serial.begin(9600);
+  if (!radio.begin()) {
+    Serial.println("nRF24L01 not found - check 3.3V power and SPI wiring!");
+  }
+  radio.setChannel(76);
+  radio.setPALevel(RF24_PA_LOW);
+  radio.openWritingPipe(address);
+  radio.stopListening(); // this glove only transmits
+  Serial.println("Glove ready: bend flex 1 = speed, flex 2 = steer");
+}
+
+void loop() {
+  int speedRaw = analogRead(FLEX_SPEED);
+  int steerRaw = analogRead(FLEX_STEER);
+  int speed = map(constrain(speedRaw, 512, 818), 512, 818, 0, 255);
+  int steer = map(constrain(steerRaw, 512, 818), 512, 818, 0, 140);
+
+  int data[2];
+  data[0] = speed;
+  data[1] = steer;
+  bool ok = radio.write(&data, sizeof(data)); // true = car ACKed
+
+  Serial.print("Speed: ");
+  Serial.print(speed);
+  Serial.print("  Steer: ");
+  Serial.print(steer);
+  Serial.println(ok ? "  (sent)" : "  (NO ACK - car radio?)");
+  delay(100);
+}
+`,
+    sketches: {
+      'comp-glove-uno': `// --- STEAM Lab: Glove Car — GLOVE Arduino (transmitter) ---
+// WIRING (placed & wired for you when you pick this template):
+//   Flex 1 (speed): 5V -> 10k -> node -> A0, flex from node -> GND
+//   Flex 2 (steer): 5V -> 10k -> node -> A1, flex from node -> GND
+//     (bending raises flex resistance, so the node voltage rises:
+//      straight ~512, fully bent ~818 on analogRead)
+//   nRF24L01: VCC -> 3.3V (NOT 5V, it burns!), GND -> GND,
+//     CE -> D7, CSN -> D8, SCK -> D13, MOSI -> D11, MISO -> D12
+//
+// Bend flex 1 to go faster, bend flex 2 to steer. The glove sends
+// {speed, steer} by radio 10 times a second; switch to the car
+// Arduino code/Serial tabs to see the receiving side.
+
+#include <SPI.h>
+#include <RF24.h>
+
+RF24 radio(7, 8); // CE, CSN
+const byte address[6] = "00001"; // both radios must use the same pipe
+
+const int FLEX_SPEED = A0;
+const int FLEX_STEER = A1;
+
+void setup() {
+  Serial.begin(9600);
+  if (!radio.begin()) {
+    Serial.println("nRF24L01 not found - check 3.3V power and SPI wiring!");
+  }
+  radio.setChannel(76);
+  radio.setPALevel(RF24_PA_LOW);
+  radio.openWritingPipe(address);
+  radio.stopListening(); // this glove only transmits
+  Serial.println("Glove ready: bend flex 1 = speed, flex 2 = steer");
+}
+
+void loop() {
+  int speedRaw = analogRead(FLEX_SPEED);
+  int steerRaw = analogRead(FLEX_STEER);
+  int speed = map(constrain(speedRaw, 512, 818), 512, 818, 0, 255);
+  int steer = map(constrain(steerRaw, 512, 818), 512, 818, 0, 140);
+
+  int data[2];
+  data[0] = speed;
+  data[1] = steer;
+  bool ok = radio.write(&data, sizeof(data)); // true = car ACKed
+
+  Serial.print("Speed: ");
+  Serial.print(speed);
+  Serial.print("  Steer: ");
+  Serial.print(steer);
+  Serial.println(ok ? "  (sent)" : "  (NO ACK - car radio?)");
+  delay(100);
+}
+`,
+      'comp-car-uno': `// --- STEAM Lab: Glove Car — CAR Arduino (receiver) ---
+// WIRING (placed & wired for you when you pick this template):
+//   nRF24L01: VCC -> 3.3V (NOT 5V!), GND -> GND, CE -> D7, CSN -> D8,
+//     SCK -> D13, MOSI -> D11, MISO -> D12
+//   L298N: ENA -> D5, IN1 -> D2, IN2 -> D3 (left motor OUT1/OUT2)
+//          ENB -> D6, IN3 -> D4, IN4 -> D9 (right motor OUT3/OUT4)
+//          VS -> 9V battery +, GND -> battery - and Arduino GND,
+//          5V (logic) -> Arduino 5V
+//
+// Packets {speed, steer} arrive from the glove. Steering slows the
+// right motor and speeds the left, so the car turns. If no packet
+// arrives for a second, the car stops by itself (failsafe).
+
+#include <SPI.h>
+#include <RF24.h>
+
+RF24 radio(7, 8); // CE, CSN
+const byte address[6] = "00001"; // same pipe as the glove
+
+const int ENA = 5;  const int IN1 = 2;  const int IN2 = 3;
+const int ENB = 6;  const int IN3 = 4;  const int IN4 = 9;
+
+long lastPacketMs = 0;
+
+void driveMotor(int enPin, int inA, int inB, int speed) {
+  digitalWrite(inA, speed >= 0 ? HIGH : LOW);
+  digitalWrite(inB, speed >= 0 ? LOW : HIGH);
+  analogWrite(enPin, abs(speed));
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(ENA, OUTPUT); pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);
+  pinMode(ENB, OUTPUT); pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);
+  if (!radio.begin()) {
+    Serial.println("nRF24L01 not found - check 3.3V power and SPI wiring!");
+  }
+  radio.setChannel(76);
+  radio.setPALevel(RF24_PA_LOW);
+  radio.openReadingPipe(1, address);
+  radio.startListening(); // this car only receives
+  Serial.println("Car ready: waiting for glove packets...");
+}
+
+void loop() {
+  if (radio.available()) {
+    int data[2];
+    radio.read(&data, sizeof(data));
+    int speed = data[0];
+    int steer = data[1];
+    int leftSpeed = constrain(speed + steer, 0, 255);
+    int rightSpeed = constrain(speed - steer, 0, 255);
+    driveMotor(ENA, IN1, IN2, leftSpeed);
+    driveMotor(ENB, IN3, IN4, rightSpeed);
+    lastPacketMs = millis();
+    Serial.print("Car speed: ");
+    Serial.print(speed);
+    Serial.print("  steer: ");
+    Serial.print(steer);
+    Serial.print("  L: ");
+    Serial.print(leftSpeed);
+    Serial.print("  R: ");
+    Serial.println(rightSpeed);
+  }
+  if (millis() - lastPacketMs > 1000) {
+    driveMotor(ENA, IN1, IN2, 0); // failsafe stop
+    driveMotor(ENB, IN3, IN4, 0);
+  }
+  delay(20);
+}
+`
+    },
+    circuit: {
+      components: [
+        { id: 'comp-glove-uno', defId: 'arduino-uno', name: 'Glove Arduino', category: 'microcontrollers', x: 30, y: 30, rotation: 0, properties: { operatingVoltage: '5V' } },
+        { id: 'comp-flex-speed', defId: 'flex-sensor', name: 'Flex 1 — Speed', category: 'sensors', x: 330, y: 10, rotation: 0, properties: { sensorValue: 0 } },
+        { id: 'comp-flex-steer', defId: 'flex-sensor', name: 'Flex 2 — Steering', category: 'sensors', x: 520, y: 10, rotation: 0, properties: { sensorValue: 0 } },
+        { id: 'comp-r10k-speed', defId: 'resistor-10k', name: 'Resistor (10kΩ)', category: 'basic', x: 330, y: 190, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
+        { id: 'comp-r10k-steer', defId: 'resistor-10k', name: 'Resistor (10kΩ)', category: 'basic', x: 520, y: 190, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
+        { id: 'comp-nrf-glove', defId: 'nrf24l01', name: 'nRF24L01 (Glove TX)', category: 'wireless', x: 30, y: 240, rotation: 0, properties: { channel: 76, pipeAddress: '00001', role: 'transmitter' } },
+        { id: 'comp-car-uno', defId: 'arduino-uno', name: 'Car Arduino', category: 'microcontrollers', x: 30, y: 470, rotation: 0, properties: { operatingVoltage: '5V' } },
+        { id: 'comp-nrf-car', defId: 'nrf24l01', name: 'nRF24L01 (Car RX)', category: 'wireless', x: 330, y: 470, rotation: 0, properties: { channel: 76, pipeAddress: '00001', role: 'receiver' } },
+        { id: 'comp-l298n-car', defId: 'l298n-driver', name: 'Motor Driver — Two Motors (L298N)', category: 'output', x: 540, y: 470, rotation: 0, properties: {} },
+        { id: 'comp-motor-left', defId: 'dc-motor', name: 'Left Motor', category: 'output', x: 760, y: 440, rotation: 0, properties: { speedPercent: 0, direction: 'CW' } },
+        { id: 'comp-motor-right', defId: 'dc-motor', name: 'Right Motor', category: 'output', x: 760, y: 580, rotation: 0, properties: { speedPercent: 0, direction: 'CW' } },
+        { id: 'comp-battery-car', defId: 'battery-9v', name: '9V Alkaline Battery', category: 'power', x: 540, y: 640, rotation: 0, properties: { voltage: '9.0V', capacityMah: 550 } }
+      ],
+      wires: [
+        { id: 'wire-glove-1', fromComponentId: 'comp-glove-uno', fromPinId: '5v', toComponentId: 'comp-r10k-speed', toPinId: 'pin-a', color: '#ef4444' },
+        { id: 'wire-glove-2', fromComponentId: 'comp-r10k-speed', fromPinId: 'pin-b', toComponentId: 'comp-glove-uno', toPinId: 'a0', color: '#eab308' },
+        { id: 'wire-glove-3', fromComponentId: 'comp-r10k-speed', fromPinId: 'pin-b', toComponentId: 'comp-flex-speed', toPinId: 'pin-a', color: '#eab308' },
+        { id: 'wire-glove-4', fromComponentId: 'comp-flex-speed', fromPinId: 'pin-b', toComponentId: 'comp-glove-uno', toPinId: 'gnd-1', color: '#0f172a' },
+        { id: 'wire-glove-5', fromComponentId: 'comp-glove-uno', fromPinId: '5v', toComponentId: 'comp-r10k-steer', toPinId: 'pin-a', color: '#ef4444' },
+        { id: 'wire-glove-6', fromComponentId: 'comp-r10k-steer', fromPinId: 'pin-b', toComponentId: 'comp-glove-uno', toPinId: 'a1', color: '#f97316' },
+        { id: 'wire-glove-7', fromComponentId: 'comp-r10k-steer', fromPinId: 'pin-b', toComponentId: 'comp-flex-steer', toPinId: 'pin-a', color: '#f97316' },
+        { id: 'wire-glove-8', fromComponentId: 'comp-flex-steer', fromPinId: 'pin-b', toComponentId: 'comp-glove-uno', toPinId: 'gnd-2', color: '#0f172a' },
+        { id: 'wire-glove-9', fromComponentId: 'comp-glove-uno', fromPinId: '3v3', toComponentId: 'comp-nrf-glove', toPinId: 'vcc', color: '#ef4444' },
+        { id: 'wire-glove-10', fromComponentId: 'comp-glove-uno', fromPinId: 'gnd-top', toComponentId: 'comp-nrf-glove', toPinId: 'gnd', color: '#0f172a' },
+        { id: 'wire-glove-11', fromComponentId: 'comp-glove-uno', fromPinId: 'd7', toComponentId: 'comp-nrf-glove', toPinId: 'ce', color: '#a855f7' },
+        { id: 'wire-glove-12', fromComponentId: 'comp-glove-uno', fromPinId: 'd8', toComponentId: 'comp-nrf-glove', toPinId: 'csn', color: '#a855f7' },
+        { id: 'wire-glove-13', fromComponentId: 'comp-glove-uno', fromPinId: 'd13', toComponentId: 'comp-nrf-glove', toPinId: 'sck', color: '#3b82f6' },
+        { id: 'wire-glove-14', fromComponentId: 'comp-glove-uno', fromPinId: 'd11', toComponentId: 'comp-nrf-glove', toPinId: 'mosi', color: '#22c55e' },
+        { id: 'wire-glove-15', fromComponentId: 'comp-glove-uno', fromPinId: 'd12', toComponentId: 'comp-nrf-glove', toPinId: 'miso', color: '#eab308' },
+        { id: 'wire-car-1', fromComponentId: 'comp-car-uno', fromPinId: '3v3', toComponentId: 'comp-nrf-car', toPinId: 'vcc', color: '#ef4444' },
+        { id: 'wire-car-2', fromComponentId: 'comp-car-uno', fromPinId: 'gnd-top', toComponentId: 'comp-nrf-car', toPinId: 'gnd', color: '#0f172a' },
+        { id: 'wire-car-3', fromComponentId: 'comp-car-uno', fromPinId: 'd7', toComponentId: 'comp-nrf-car', toPinId: 'ce', color: '#a855f7' },
+        { id: 'wire-car-4', fromComponentId: 'comp-car-uno', fromPinId: 'd8', toComponentId: 'comp-nrf-car', toPinId: 'csn', color: '#a855f7' },
+        { id: 'wire-car-5', fromComponentId: 'comp-car-uno', fromPinId: 'd13', toComponentId: 'comp-nrf-car', toPinId: 'sck', color: '#3b82f6' },
+        { id: 'wire-car-6', fromComponentId: 'comp-car-uno', fromPinId: 'd11', toComponentId: 'comp-nrf-car', toPinId: 'mosi', color: '#22c55e' },
+        { id: 'wire-car-7', fromComponentId: 'comp-car-uno', fromPinId: 'd12', toComponentId: 'comp-nrf-car', toPinId: 'miso', color: '#eab308' },
+        { id: 'wire-car-8', fromComponentId: 'comp-car-uno', fromPinId: 'd5', toComponentId: 'comp-l298n-car', toPinId: 'ena', color: '#a855f7' },
+        { id: 'wire-car-9', fromComponentId: 'comp-car-uno', fromPinId: 'd2', toComponentId: 'comp-l298n-car', toPinId: 'in1', color: '#3b82f6' },
+        { id: 'wire-car-10', fromComponentId: 'comp-car-uno', fromPinId: 'd3', toComponentId: 'comp-l298n-car', toPinId: 'in2', color: '#3b82f6' },
+        { id: 'wire-car-11', fromComponentId: 'comp-car-uno', fromPinId: 'd4', toComponentId: 'comp-l298n-car', toPinId: 'in3', color: '#22c55e' },
+        { id: 'wire-car-12', fromComponentId: 'comp-car-uno', fromPinId: 'd9', toComponentId: 'comp-l298n-car', toPinId: 'in4', color: '#22c55e' },
+        { id: 'wire-car-13', fromComponentId: 'comp-car-uno', fromPinId: 'd6', toComponentId: 'comp-l298n-car', toPinId: 'enb', color: '#a855f7' },
+        { id: 'wire-car-14', fromComponentId: 'comp-battery-car', fromPinId: 'pos', toComponentId: 'comp-l298n-car', toPinId: 'vs', color: '#ef4444' },
+        { id: 'wire-car-15', fromComponentId: 'comp-battery-car', fromPinId: 'neg', toComponentId: 'comp-l298n-car', toPinId: 'gnd', color: '#0f172a' },
+        { id: 'wire-car-16', fromComponentId: 'comp-l298n-car', fromPinId: 'gnd', toComponentId: 'comp-car-uno', toPinId: 'gnd-1', color: '#0f172a' },
+        { id: 'wire-car-17', fromComponentId: 'comp-car-uno', fromPinId: '5v', toComponentId: 'comp-l298n-car', toPinId: 'vcc5', color: '#ef4444' },
+        { id: 'wire-car-18', fromComponentId: 'comp-l298n-car', fromPinId: 'out1', toComponentId: 'comp-motor-left', toPinId: 'pos', color: '#f97316' },
+        { id: 'wire-car-19', fromComponentId: 'comp-l298n-car', fromPinId: 'out2', toComponentId: 'comp-motor-left', toPinId: 'neg', color: '#0f172a' },
+        { id: 'wire-car-20', fromComponentId: 'comp-l298n-car', fromPinId: 'out3', toComponentId: 'comp-motor-right', toPinId: 'pos', color: '#f97316' },
+        { id: 'wire-car-21', fromComponentId: 'comp-l298n-car', fromPinId: 'out4', toComponentId: 'comp-motor-right', toPinId: 'neg', color: '#0f172a' }
+      ]
+    }
   }
 ];
-

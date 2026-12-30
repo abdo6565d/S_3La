@@ -12,6 +12,7 @@ import {
 } from '../../types/circuitWorkspace';
 import { STARTER_CODE_TEMPLATES } from './componentCatalog';
 import { InteractiveSensorControlWidget } from './InteractiveSensorControlWidget';
+import { Gy87TiltPanel } from './Gy87TiltPanel';
 import { BottomDrawer } from './BottomDrawer';
 import { BlockCodeEditor } from './BlockCodeEditor';
 import { generateAutoCode } from '../../lib/autoCode';
@@ -618,6 +619,95 @@ while True:
                     <div className="font-semibold text-slate-200">Keypad 4x4</div>
                     <p>Click any key on the canvas to press it — its row really connects to its column. Wire R1–R4 and C1–C4 to 8 digital pins and read with <span className="font-mono text-sky-300">keypad.getKey()</span>.</p>
                     {selectedComponent.properties.pressedKey && <p>Last pressed: <span className="font-mono text-orange-300 font-bold">{selectedComponent.properties.pressedKey}</span></p>}
+                  </div>
+                )}
+
+                {/* nRF24L01 radio properties */}
+                {selectedComponent.defId === 'nrf24l01' && (
+                  <div className="space-y-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    <label className="block text-xs font-semibold text-slate-300">📻 nRF24L01 Radio</label>
+                    <div className="text-[11px] font-bold text-red-300 bg-red-950/60 border border-red-800 rounded-lg px-2 py-1.5">
+                      ⚠ VCC is 3.3V ONLY — wiring it to 5V burns the real module!
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs font-semibold text-slate-300 mb-1">
+                        <span>Channel (0-125)</span>
+                        <span className="text-sky-400 font-mono">{selectedComponent.properties.channel ?? 76}</span>
+                      </div>
+                      <input type="range" min="0" max="125" step="1"
+                        value={selectedComponent.properties.channel ?? 76}
+                        onChange={(e) => onUpdateComponentProperty(selectedComponent.id, 'channel', parseInt(e.target.value))}
+                        className="w-full accent-sky-500 cursor-pointer" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">Pipe address</label>
+                      <input type="text" value={String(selectedComponent.properties.pipeAddress ?? '00001')}
+                        onChange={(e) => onUpdateComponentProperty(selectedComponent.id, 'pipeAddress', e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500" />
+                    </div>
+                    <div className="flex gap-1.5">
+                      {(['transmitter', 'receiver'] as const).map((r) => (
+                        <button key={r} onClick={() => onUpdateComponentProperty(selectedComponent.id, 'role', r)}
+                          className={cn('flex-1 py-1.5 rounded-lg text-xs font-bold border',
+                            (selectedComponent.properties.role || 'transmitter') === r
+                              ? 'border-sky-500 bg-slate-800 text-white' : 'border-slate-800 text-slate-400')}>
+                          {r === 'transmitter' ? '📤 Transmitter' : '📥 Receiver'}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      Two modules talk when channel + pipe address match. These are defaults:
+                      <span className="font-mono text-sky-300"> radio.setChannel()</span> and
+                      <span className="font-mono text-sky-300"> openWritingPipe()</span> in code override them.
+                      Wire CE/CSN to the pins in <span className="font-mono">RF24 radio(CE, CSN)</span>, SCK→D13, MOSI→D11, MISO→D12.
+                      The LED on the module shows LINKED / SEARCHING while simulating.
+                    </p>
+                  </div>
+                )}
+
+                {/* GY-87 IMU tilt panel (same panel as beside the component) */}
+                {selectedComponent.defId === 'gy87-imu' && (
+                  <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    <Gy87TiltPanel
+                      comp={selectedComponent}
+                      elementState={consolePanel?.simulationState?.elementStates?.[selectedComponent.id]}
+                      onUpdateComponentProperty={onUpdateComponentProperty}
+                    />
+                  </div>
+                )}
+
+                {/* HC-05 Bluetooth properties */}
+                {selectedComponent.defId === 'hc05-bluetooth' && (
+                  <div className="space-y-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    <label className="block text-xs font-semibold text-slate-300">🔵 HC-05 Bluetooth</label>
+                    <div className="flex gap-1.5">
+                      {(['master', 'slave'] as const).map((r) => (
+                        <button key={r} onClick={() => onUpdateComponentProperty(selectedComponent.id, 'role', r)}
+                          className={cn('flex-1 py-1.5 rounded-lg text-xs font-bold border',
+                            (selectedComponent.properties.role || 'slave') === r
+                              ? 'border-sky-500 bg-slate-800 text-white' : 'border-slate-800 text-slate-400')}>
+                          {r === 'master' ? '👑 Master' : '🎧 Slave'}
+                        </button>
+                      ))}
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">My device name</label>
+                      <input type="text" value={String(selectedComponent.properties.deviceName ?? 'HC-05')}
+                        onChange={(e) => onUpdateComponentProperty(selectedComponent.id, 'deviceName', e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">Pair with (partner name)</label>
+                      <input type="text" value={String(selectedComponent.properties.pairWith ?? 'HC-05')}
+                        onChange={(e) => onUpdateComponentProperty(selectedComponent.id, 'pairWith', e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500" />
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      A master pairs with the slave whose name matches its “Pair with” — two masters or two
+                      slaves never link. Cross the serial wires (TXD→Arduino RX pin, RXD←Arduino TX pin) and
+                      talk with <span className="font-mono text-sky-300">SoftwareSerial(rx, tx)</span>.
+                      STATE pin goes HIGH when linked; the module LED shows LINKED / SEARCHING.
+                    </p>
                   </div>
                 )}
 

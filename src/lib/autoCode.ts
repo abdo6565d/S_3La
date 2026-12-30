@@ -50,6 +50,9 @@ function internalTies(defId: string): [string, string][] {
       return [
         ['gnd-top', 'gnd-1'],
         ['gnd-1', 'gnd-2'],
+        ['sda', 'a4'], // top SDA header = A4 net
+        ['scl', 'a5'], // top SCL header = A5 net
+        ['ioref', '5v'],
       ];
     case 'esp32-devkit':
       return [['gnd-l', 'gnd-r']];
@@ -120,6 +123,8 @@ export function detectMcuPin(
     if (digital) return digital[1];
     const analog = /^a(\d+)$/.exec(pin);
     if (analog) return `A${analog[1]}`;
+    if (pin === 'sda') return 'A4';
+    if (pin === 'scl') return 'A5';
   }
   return null;
 }
@@ -200,6 +205,9 @@ export function generateAutoCode(
   const pumpComp = first(['water-pump']);
   const micComp = first(['sound-sensor-ky038']);
   const maxComp = first(['max30102-oximeter']);
+  const nrfComp = first(['nrf24l01']);
+  const hc05Comp = first(['hc05-bluetooth']);
+  const gy87Comp = first(['gy87-imu']);
 
   // Detect in an order that lets the servo avoid the ultrasonic pins.
   const trig = detect(ultrasonicComp, 'trig', '9');
@@ -245,6 +253,10 @@ export function generateAutoCode(
   const pump = detect(pumpComp, 'pos', '5');
   const micAo = detect(micComp, 'ao', 'A0');
   const micDo = detect(micComp, 'do', '3');
+  const nrfCe = detect(nrfComp, 'ce', '7');
+  const nrfCsn = detect(nrfComp, 'csn', '8');
+  const hc05Rx = detect(hc05Comp, 'txd', '10'); // module TXD -> Arduino RX pin
+  const hc05Tx = detect(hc05Comp, 'rxd', '11'); // module RXD <- Arduino TX pin
   const keypadRows = keypadComp ? ['r1', 'r2', 'r3', 'r4'].map((pinId, i) => detectMcuPin(components, wires, keypadComp.id, pinId) ?? String(9 - i)) : [];
   const keypadCols = keypadComp ? ['c1', 'c2', 'c3', 'c4'].map((pinId, i) => detectMcuPin(components, wires, keypadComp.id, pinId) ?? String(5 - i)) : [];
   // ON/OFF switch wired to an MCU input pin (other side usually GND).
@@ -276,6 +288,14 @@ export function generateAutoCode(
     if (!button) button = { comp: buttonComp, pin: '2', wired: false, activeLow: true };
   }
 
+  const gy87SdaWired = gy87Comp ? detectMcuPin(components, wires, gy87Comp.id, 'sda') === 'A4' : false;
+  const gy87SclWired = gy87Comp ? detectMcuPin(components, wires, gy87Comp.id, 'scl') === 'A5' : false;
+  const gy87Powered = gy87Comp
+    ? (netReachesMcuPin(components, wires, gy87Comp.id, 'vcc', ['5v', 'ioref']) ||
+       netReachesMcuPin(components, wires, gy87Comp.id, 'v33', ['3v3'])) &&
+      netReachesMcuPin(components, wires, gy87Comp.id, 'gnd', ['gnd-top', 'gnd-1', 'gnd-2', 'gnd-l', 'gnd-r'])
+    : false;
+
   const note = (d: Detected | null, label: string) =>
     d && !d.wired ? ` // ${label} not wired yet - default pin, wire it to use this` : '';
 
@@ -296,7 +316,16 @@ export function generateAutoCode(
   if (dfComp) { lines.push('#include <SoftwareSerial.h>'); lines.push('#include <DFRobotDFPlayerMini.h>'); }
   if (keypadComp) lines.push('#include <Keypad.h>');
   if (maxComp) { lines.push('#include <Wire.h>'); lines.push('#include "MAX30105.h"'); lines.push('#include "heartRate.h"'); }
-  if (servo || dht || ds18 || lcdComp || rfidComp || dfComp || keypadComp) lines.push('');
+  if (nrfComp) { lines.push('#include <SPI.h>'); lines.push('#include <RF24.h>'); }
+  if (hc05Comp && !dfComp) lines.push('#include <SoftwareSerial.h>');
+  if (gy87Comp) {
+    lines.push('#include <Wire.h>');
+    lines.push('#include <Adafruit_MPU6050.h>'); // MPU6050 gyro + accelerometer (0x68)
+    lines.push('#include <Adafruit_Sensor.h>');
+    lines.push('#include <HMC5883L.h>'); // compass (0x1E), getHeading() in degrees
+    lines.push('#include <Adafruit_BMP085.h>'); // BMP180 pressure + temperature (0x77)
+  }
+  if (servo || dht || ds18 || lcdComp || rfidComp || dfComp || keypadComp || nrfComp || hc05Comp || gy87Comp) lines.push('');
 
   if (trig && echo) {
     lines.push(`const int TRIG_PIN = ${trig.pin};${note(trig, 'HC-SR04 Trig')}`);
@@ -344,6 +373,22 @@ export function generateAutoCode(
   if (pump) lines.push(`const int PUMP_PIN = ${pump.pin};${note(pump, 'Pump (via transistor/relay/L298N)')}`);
   if (micAo) lines.push(`const int MIC_AO = ${micAo.pin};${note(micAo, 'Sound AO')}`);
   if (micDo) lines.push(`const int MIC_DO = ${micDo.pin};${note(micDo, 'Sound DO (HIGH = loud)')}`);
+  const nrfChannel = Math.max(0, Math.min(125, Math.trunc(Number(nrfComp?.properties?.channel ?? 76)) || 0));
+  const nrfAddress = String(nrfComp?.properties?.pipeAddress ?? '00001').replace(/["\\]/g, '') || '00001';
+  const nrfIsReceiver = String(nrfComp?.properties?.role || 'transmitter') === 'receiver';
+  if (nrfCe && nrfCsn) {
+    lines.push(`const int NRF_CE = ${nrfCe.pin};${note(nrfCe, 'nRF24 CE')}`);
+    lines.push(`const int NRF_CSN = ${nrfCsn.pin};${note(nrfCsn, 'nRF24 CSN')} // SCK=D13 MOSI=D11 MISO=D12, VCC=3.3V ONLY (not 5V!)`);
+  }
+  if (hc05Rx && hc05Tx) {
+    lines.push(`const int BT_RX = ${hc05Rx.pin};${note(hc05Rx, 'HC-05 TXD -> Arduino RX')}`);
+    lines.push(`const int BT_TX = ${hc05Tx.pin};${note(hc05Tx, 'HC-05 RXD <- Arduino TX')}`);
+  }
+  if (gy87Comp) {
+    lines.push('// GY-87 on I2C: SDA->A4, SCL->A5, VCC_IN->5V (or 3V3->3.3V), GND->GND');
+    if (!gy87SdaWired || !gy87SclWired) lines.push('// WARNING: GY-87 SDA/SCL are not wired to A4/A5 yet - no readings until they are');
+    if (!gy87Powered) lines.push('// WARNING: GY-87 power/GND not wired yet (VCC_IN->5V or 3V3->3.3V, GND->GND)');
+  }
   lines.push('');
 
   if (servo) lines.push('Servo circuitServo;');
@@ -370,6 +415,21 @@ export function generateAutoCode(
   if (micComp && led) lines.push('bool clapLightOn = false;');
   if (micComp && led) lines.push('bool lastLoud = false;');
   if (maxComp) lines.push('MAX30105 particleSensor; // SDA=A4 SCL=A5, finger on sensor');
+  if (nrfComp) {
+    lines.push('RF24 radio(NRF_CE, NRF_CSN);');
+    lines.push(`const byte pipeAddress[6] = "${nrfAddress}"; // partner radio must match channel + address`);
+    if (!nrfIsReceiver) lines.push('int radioCounter = 0;');
+  }
+  if (gy87Comp) {
+    lines.push('Adafruit_MPU6050 mpu;');
+    lines.push('HMC5883L compass;');
+    lines.push('Adafruit_BMP085 bmp;');
+  }
+  if (hc05Comp && hc05Rx && hc05Tx) {
+    const btRole = String(hc05Comp.properties?.role || 'slave');
+    const btName = String(hc05Comp.properties?.deviceName ?? 'HC-05');
+    lines.push(`SoftwareSerial bluetooth(BT_RX, BT_TX); // HC-05 ${btRole} "${btName}", crossed TXD/RXD wiring`);
+  }
   if (servo && !ultrasonicComp && !potComp) {
     lines.push('int servoAngle = 0;');
     lines.push('int servoStep = 1;');
@@ -421,6 +481,27 @@ export function generateAutoCode(
   if (maxComp) {
     lines.push('  if (!particleSensor.begin()) Serial.println("MAX30102 not found - check I2C wiring and power");');
     lines.push('  particleSensor.setup();');
+  }
+  if (nrfComp) {
+    lines.push('  if (!radio.begin()) Serial.println("nRF24L01 not found - VCC must be 3.3V, check SPI wiring");');
+    lines.push(`  radio.setChannel(${nrfChannel});`);
+    lines.push('  radio.setPALevel(RF24_PA_LOW);');
+    if (nrfIsReceiver) {
+      lines.push('  radio.openReadingPipe(1, pipeAddress);');
+      lines.push('  radio.startListening(); // receiver');
+    } else {
+      lines.push('  radio.openWritingPipe(pipeAddress);');
+      lines.push('  radio.stopListening(); // transmitter');
+    }
+  }
+  if (hc05Comp) lines.push('  bluetooth.begin(9600);');
+  if (gy87Comp) {
+    lines.push('  Wire.begin();');
+    lines.push('  if (!mpu.begin()) Serial.println("MPU6050 not found - check GY-87 wiring/power");');
+    lines.push('  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);');
+    lines.push('  mpu.setGyroRange(MPU6050_RANGE_500_DEG);');
+    lines.push('  compass.begin();');
+    lines.push('  if (!bmp.begin()) Serial.println("BMP180 not found - check GY-87 wiring/power");');
   }
   lines.push('  Serial.println("Circuit Initialized and Running");');
   lines.push('}');
@@ -643,6 +724,44 @@ export function generateAutoCode(
     body.push('    Serial.println(" %");');
     body.push('  }');
   }
+  if (nrfComp) {
+    if (nrfIsReceiver) {
+      body.push('  if (radio.available()) {');
+      body.push('    int received = 0;');
+      body.push('    radio.read(&received, sizeof(received));');
+      body.push('    Serial.print("Radio received: ");');
+      body.push('    Serial.println(received);');
+      body.push('  }');
+    } else {
+      body.push('  radioCounter++;');
+      body.push('  bool sent = radio.write(&radioCounter, sizeof(radioCounter));');
+      body.push('  Serial.print("Radio sent: ");');
+      body.push('  Serial.print(radioCounter);');
+      body.push('  Serial.println(sent ? " (ACK)" : " (no ACK - partner radio?)");');
+    }
+  }
+  if (gy87Comp) {
+    body.push('  // GY-87: tilt the module on the canvas and watch these change');
+    body.push('  sensors_event_t accel, gyro, temp;');
+    body.push('  mpu.getEvent(&accel, &gyro, &temp);');
+    body.push('  Serial.print("Accel m/s2 X:"); Serial.print(accel.acceleration.x);');
+    body.push('  Serial.print(" Y:"); Serial.print(accel.acceleration.y);');
+    body.push('  Serial.print(" Z:"); Serial.println(accel.acceleration.z);');
+    body.push('  Serial.print("Gyro rad/s X:"); Serial.print(gyro.gyro.x);');
+    body.push('  Serial.print(" Y:"); Serial.print(gyro.gyro.y);');
+    body.push('  Serial.print(" Z:"); Serial.println(gyro.gyro.z);');
+    body.push('  Serial.print("Heading deg:"); Serial.println(compass.getHeading());');
+    body.push('  Serial.print("Pressure Pa:"); Serial.print(bmp.readPressure());');
+    body.push('  Serial.print(" Temp C:"); Serial.print(bmp.readTemperature());');
+    body.push('  Serial.print(" Altitude m:"); Serial.println(bmp.readAltitude());');
+  }
+  if (hc05Comp) {
+    body.push('  // Bluetooth <-> Serial Monitor bridge: type in the monitor,');
+    body.push('  // it leaves over Bluetooth; paired module bytes print here.');
+    body.push('  while (bluetooth.available()) Serial.write(bluetooth.read());');
+    body.push('  while (Serial.available()) bluetooth.write(Serial.read());');
+  }
+
   // One driver for the LED, in priority order, so sections never fight.
   if (led) {
     if (micComp && micDo) {

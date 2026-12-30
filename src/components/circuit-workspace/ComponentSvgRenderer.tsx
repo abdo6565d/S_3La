@@ -216,11 +216,14 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
 
   switch (component.defId) {
     case 'arduino-uno': {
-      // Catalog pins: digital y=14 x=75..231, power y=148 x=80..140, analog y=148 x=165..220.
-      const digitalX = [75, 86, 97, 108, 119, 130, 141, 152, 165, 176, 187, 198, 209, 220, 231];
-      const digitalLabels = ['0', '1', '2', '~3', '4', '~5', '~6', '7', '8', '~9', '~10', '~11', '12', '13', 'GND'];
-      const powerX = [80, 92, 104, 116, 128, 140];
-      const powerLabels = ['VIN', 'GND', 'GND', '5V', '3V3', 'RST'];
+      // Catalog pins, real Uno R3 order: top y=14 left->right
+      // SCL SDA AREF GND 13 12 ~11 ~10 ~9 8 7 ~6 ~5 4 ~3 2 1 0
+      // (D0 on the far right); bottom y=148 power IOREF RESET 3.3V
+      // 5V GND GND VIN then analog A0..A5.
+      const digitalX = [68, 77.9, 87.8, 97.6, 107.5, 117.4, 127.3, 137.1, 147, 156.9, 166.8, 176.6, 186.5, 196.4, 206.3, 216.1, 226, 235.9];
+      const digitalLabels = ['SCL', 'SDA', 'AREF', 'GND', '13', '12', '~11', '~10', '~9', '8', '7', '~6', '~5', '4', '~3', '2', '1', '0'];
+      const powerX = [68, 80, 92, 104, 116, 128, 140];
+      const powerLabels = ['IOREF', 'RESET', '3.3V', '5V', 'GND', 'GND', 'VIN'];
       const analogX = [165, 176, 187, 198, 209, 220];
       const onLed = isSimulating || Boolean(elementState?.isPowered);
       art = (
@@ -317,19 +320,19 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           {silk(232, 60, 'RX', 5.5, 'start', SILK_DIM)}
 
           {/* female header strips — holes exactly on catalog pin coordinates */}
-          <rect x="68" y="8" width="170" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          <rect x="62" y="8" width="180" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
           {digitalX.map((x) => hole(x, 14))}
           {digitalX.map((x, i) => (
-            <text key={x} x={x} y="29" fill={SILK} fontSize="5.2" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+            <text key={x} x={x} y="29" fill={SILK} fontSize="4.7" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
               {digitalLabels[i]}
             </text>
           ))}
-          {silk(150, 40, 'DIGITAL (PWM ~)', 6, 'middle', SILK_DIM)}
+          {silk(165, 40, 'DIGITAL (PWM ~)', 6, 'middle', SILK_DIM)}
 
-          <rect x="73" y="142" width="74" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
+          <rect x="61" y="142" width="86" height="12" rx="1.5" fill="#0a141f" stroke="#2c4256" />
           {powerX.map((x) => hole(x, 148))}
           {powerX.map((x, i) => (
-            <text key={x} x={x} y="138" fill={SILK} fontSize="5.2" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
+            <text key={x} x={x} y="138" fill={SILK} fontSize="4.7" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
               {powerLabels[i]}
             </text>
           ))}
@@ -2117,6 +2120,193 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             <g key={label}><line x1={x} y1="100" x2={x} y2="111" stroke={GOLD} strokeWidth="2.2" />{hole(x, 110, 2)}{silk(x, 98, label, 5.2)}</g>
           ))}
           {silk(60, 119, `SpO2 ${Math.round(spo2)}%`, 7, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'nrf24l01': {
+      // Real black module: meander PCB antenna on top, nRF chip + crystal,
+      // 2x4 header at the bottom (GND|VCC, CE|CSN, SCK|MOSI, MISO|IRQ).
+      const status = String(metrics.status || (hasElement ? 'off' : 'searching'));
+      const linked = status === 'linked';
+      const over = status === 'overvoltage';
+      const channel = metrics.channel ?? props.channel ?? 76;
+      const address = String(metrics.pipeAddress ?? props.pipeAddress ?? '00001');
+      const role = String(metrics.role || props.role || 'transmitter').toUpperCase();
+      const header: Array<[number, number, string]> = [
+        [28, 124, 'GND'], [56, 124, 'VCC'], [84, 124, 'CE'], [112, 124, 'CSN'],
+        [28, 142, 'SCK'], [56, 142, 'MOSI'], [84, 142, 'MISO'], [112, 142, 'IRQ'],
+      ];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* radio waves when linked */}
+          {linked && [0, 1, 2].map(i => (
+            <path key={i} d={`M${52 - i * 9} ${26 - i * 2} A ${20 + i * 9} ${20 + i * 9} 0 0 1 ${88 + i * 9} ${26 - i * 2}`}
+              fill="none" stroke="#22c55e" strokeWidth="2.4" strokeLinecap="round" opacity={0.9 - i * 0.25} className="animate-pulse" />
+          ))}
+          {/* board */}
+          <rect x="16" y="30" width="108" height="88" rx="5" fill="#111827" stroke="#000" strokeWidth="1.8" />
+          {/* meander antenna trace */}
+          <path d="M28 44 h84 M28 44 v-7 h18 v7 M46 37 v-7 h18 v7 M64 37 v-7 h18 v7 M82 37 v-7 h18 v7 M100 37 v-7 h12"
+            fill="none" stroke="#d9a441" strokeWidth="3" strokeLinejoin="round" />
+          {/* nRF chip + crystal + caps */}
+          <rect x="48" y="56" width="44" height="34" rx="3" fill="#1f2937" stroke="#374151" strokeWidth="1.4" />
+          {silk(70, 70, 'nRF24L01', 7.5)}
+          {silk(70, 81, '2.4GHz', 6, 'middle', SILK_DIM)}
+          <rect x="98" y="62" width="16" height="10" rx="4" fill={`url(#${uid}-metal)`} stroke="#64798e" />
+          {[34, 42].map(x => <rect key={x} x={x} y="60" width="5" height="9" fill="#b45309" stroke="#78350f" strokeWidth="0.7" />)}
+          {/* status LED + link text */}
+          <circle cx="30" cy="100" r="5" fill={over ? '#ef4444' : linked ? '#22c55e' : status === 'searching' ? '#f59e0b' : '#374151'}
+            stroke="#000" strokeWidth="1" className={status === 'searching' || over ? 'animate-pulse' : undefined} />
+          {linked && <circle cx="30" cy="100" r="10" fill="#22c55e" opacity="0.3" className="animate-ping" />}
+          {silk(78, 98, over ? '⚠ 5V! BURNING' : linked ? '● LINKED' : status === 'searching' ? '◌ SEARCHING…' : '○ NO POWER',
+            8, 'middle', over ? '#fca5a5' : linked ? '#86efac' : status === 'searching' ? '#fcd34d' : '#9ca3af')}
+          {silk(70, 112, over ? 'VCC must be 3.3V only!' : `CH ${channel} · "${address}" · ${role}`,
+            6.4, 'middle', over ? '#fca5a5' : SILK_DIM)}
+          {/* 2x4 header pins down to the catalog coordinates */}
+          {header.map(([x, y, label]) => (
+            <g key={label}>
+              <line x1={x} y1="116" x2={x} y2={y + 1} stroke={GOLD} strokeWidth="2.4" />
+              {hole(x, y, 2)}
+              {silk(x, y - 6, label, 5.4, 'middle', label === 'VCC' ? '#fca5a5' : SILK)}
+            </g>
+          ))}
+          {silk(70, 154, 'nRF24L01 · VCC = 3.3V ONLY', 6.2, 'middle', '#dc2626')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'hc05-bluetooth': {
+      // Real blue breakout: silver shield can, meander antenna, STATE LED
+      // (fast blink searching, solid when linked), 6-pin header.
+      const status = String(metrics.status || (hasElement ? 'off' : 'searching'));
+      const linked = status === 'linked';
+      const role = String(metrics.role || props.role || 'slave').toUpperCase();
+      const name = String(metrics.deviceName ?? props.deviceName ?? 'HC-05');
+      const pinXs: Array<[number, string]> = [[20, 'VCC'], [42, 'GND'], [64, 'TXD'], [86, 'RXD'], [108, 'STATE'], [130, 'EN']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {linked && [0, 1].map(i => (
+            <path key={i} d={`M${58 - i * 9} 16 A ${18 + i * 9} ${18 + i * 9} 0 0 1 ${92 + i * 9} 16`}
+              fill="none" stroke="#38bdf8" strokeWidth="2.4" strokeLinecap="round" opacity={0.9 - i * 0.3} className="animate-pulse" />
+          ))}
+          {/* blue board */}
+          <rect x="12" y="18" width="126" height="96" rx="6" fill={`url(#${uid}-pcb-blue)`} stroke="#123c63" strokeWidth="1.8" />
+          {/* antenna meander */}
+          <path d="M22 34 h30 M22 34 v-6 h10 v6 M32 28 v-6 h10 v6 M42 28 v-6 h10"
+            fill="none" stroke="#d9a441" strokeWidth="2.6" strokeLinejoin="round" />
+          {/* silver shield can */}
+          <rect x="56" y="28" width="72" height="58" rx="4" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.6" />
+          {silk(92, 48, 'HC-05', 11, 'middle', '#1e3a5f')}
+          {silk(92, 61, 'Bluetooth', 7, 'middle', '#33506b')}
+          {silk(92, 74, name, 6.4, 'middle', '#33506b')}
+          {/* STATE LED */}
+          <circle cx="30" cy="62" r="5.5" fill={linked ? '#22c55e' : status === 'searching' ? '#ef4444' : '#374151'}
+            stroke="#0b2239" strokeWidth="1" className={status === 'searching' ? 'animate-ping' : undefined} />
+          {linked && <circle cx="30" cy="62" r="11" fill="#22c55e" opacity="0.3" className="animate-ping" />}
+          {silk(30, 78, 'STATE', 5.4)}
+          {/* pairing button (real board) */}
+          <rect x="20" y="86" width="20" height="12" rx="2" fill="#111827" stroke="#374151" />
+          <circle cx="30" cy="92" r="3.4" fill="#374151" />
+          {silk(88, 98, linked ? '● LINKED' : status === 'searching' ? '◌ SEARCHING…' : status === 'disabled' ? '○ EN LOW — OFF' : '○ NO POWER',
+            8.4, 'middle', linked ? '#86efac' : status === 'searching' ? '#fcd34d' : '#cbd5e1')}
+          {silk(88, 110, `${role} · "${name}"`, 6.6, 'middle', SILK_DIM)}
+          {pinXs.map(([x, label]) => (
+            <g key={label}>
+              <line x1={x} y1="112" x2={x} y2="127" stroke={GOLD} strokeWidth="2.4" />
+              {hole(x, 126, 2)}
+              {silk(x, 120, label, 5.2)}
+            </g>
+          ))}
+          {silk(75, 138, 'TXD→Arduino RX · RXD←Arduino TX', 6.2, 'middle', '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
+    case 'gy87-imu': {
+      // Real blue GY-87 board: MPU6050 + HMC5883L + BMP180 chips,
+      // regulator + crystal, 8-pin header VCC_IN 3V3 GND SCL SDA
+      // FSYNC INTA DRDY. The mini horizon bubble + compass needle
+      // follow the tilt panel so the part itself shows its attitude.
+      const status = String(metrics.status || (hasElement ? 'off' : 'no-i2c'));
+      const live = status === 'live';
+      const pitch = Number(metrics.pitchDeg ?? props.pitchDeg ?? 0);
+      const roll = Number(metrics.rollDeg ?? props.rollDeg ?? 0);
+      const heading = Number(metrics.headingDeg ?? props.yawDeg ?? 0);
+      const pressureHpa = Number(metrics.pressureHpa ?? 1013.25);
+      const bubbleX = 150 + Math.max(-11, Math.min(11, roll * 0.22));
+      const bubbleY = 44 + Math.max(-11, Math.min(11, pitch * 0.22));
+      const pinXs: Array<[number, string]> = [
+        [18, 'VCC_IN'], [39, '3V3'], [60, 'GND'], [81, 'SCL'],
+        [102, 'SDA'], [123, 'FSYNC'], [144, 'INTA'], [165, 'DRDY'],
+      ];
+      const chip = (x: number, y: number, w: number, h: number, label: string, sub: string) => (
+        <g key={label}>
+          <rect x={x} y={y} width={w} height={h} rx="2.5" fill="#16222e" stroke="#33475c" strokeWidth="1.2" />
+          <circle cx={x + 5} cy={y + 5} r="1.8" fill={ORANGE} />
+          {silk(x + w / 2, y + h / 2 + 1, label, 6.4, 'middle', '#c7d6e2')}
+          {silk(x + w / 2, y + h / 2 + 9, sub, 4.8, 'middle', SILK_DIM)}
+        </g>
+      );
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* blue PCB, frameless like the real module */}
+          <rect x="6" y="8" width="168" height="104" rx="6" fill={`url(#${uid}-pcb-blue)`} stroke="#123c63" strokeWidth="1.8" />
+          {screw(15, 17, 3.2)}
+          {screw(165, 17, 3.2)}
+          {silk(90, 20, 'GY-87 · 10-DOF IMU', 8)}
+          {/* the three sensor chips */}
+          {chip(16, 28, 56, 34, 'MPU6050', 'gyro + accel')}
+          {chip(80, 28, 56, 34, 'HMC5883L', 'compass')}
+          {chip(16, 70, 56, 30, 'BMP180', 'pressure')}
+          {/* regulator, crystal, passives */}
+          <rect x="80" y="70" width="22" height="14" rx="1.5" fill="#101d29" />
+          {silk(91, 79.5, 'LDO', 5.4, 'middle', '#c7d6e2')}
+          <rect x="108" y="70" width="16" height="10" rx="4" fill={`url(#${uid}-metal)`} stroke="#64798e" />
+          {[84, 94, 104].map((x) => <rect key={x} x={x} y="90" width="6" height="8" fill="#b45309" stroke="#78350f" strokeWidth="0.7" />)}
+          {/* power LED */}
+          {live && <circle cx="126" cy="94" r="8" fill="#22c55e" opacity="0.3" className="animate-pulse" />}
+          <circle cx="126" cy="94" r="3.6" fill={live ? '#22c55e' : status === 'no-i2c' ? '#f59e0b' : '#374151'} stroke="#0b2239" />
+          {silk(126, 105, 'PWR', 4.8)}
+          {/* artificial horizon bubble (pitch/roll) */}
+          <circle cx="150" cy="44" r="15" fill="#0b1220" stroke="#38bdf8" strokeWidth="1.4" />
+          <line x1="136" y1="44" x2="164" y2="44" stroke="#38bdf8" strokeWidth="0.8" opacity="0.6" />
+          <line x1="150" y1="30" x2="150" y2="58" stroke="#38bdf8" strokeWidth="0.8" opacity="0.6" />
+          <circle cx={bubbleX} cy={bubbleY} r="4" fill={ORANGE} stroke="#fff" strokeWidth="1" />
+          {silk(150, 66, `${Math.round(pitch)}°/${Math.round(roll)}°`, 5.6, 'middle', '#bae6fd')}
+          {/* compass needle (yaw/heading) */}
+          <circle cx="150" cy="88" r="13" fill="#0b1220" stroke="#f59e0b" strokeWidth="1.4" />
+          {silk(150, 80, 'N', 5.4, 'middle', '#fca5a5')}
+          <g transform={`rotate(${heading} 150 88)`}>
+            <path d="M150 77 L153.5 88 L146.5 88 Z" fill="#ef4444" />
+            <path d="M150 99 L153.5 88 L146.5 88 Z" fill="#e2e8f0" />
+          </g>
+          <circle cx="150" cy="88" r="2" fill="#f59e0b" />
+          {/* axis arrows */}
+          <path d="M16 108 H40" stroke="#fca5a5" strokeWidth="1.6" markerEnd="none" />
+          <path d="M40 108 l-5 -2.4 v4.8 Z" fill="#fca5a5" />
+          {silk(46, 110, 'X', 5.6, 'start', '#fca5a5')}
+          <path d="M16 108 V96" stroke="#86efac" strokeWidth="1.6" />
+          <path d="M16 96 l-2.4 5 h4.8 Z" fill="#86efac" />
+          {silk(11, 94, 'Y', 5.6, 'middle', '#86efac')}
+          {silk(90, 110, live ? `● LIVE · ${Math.round(heading)}° · ${pressureHpa.toFixed(0)} hPa`
+            : status === 'no-i2c' ? '◌ POWERED — wire SDA→A4 SCL→A5' : '○ NO POWER — VCC_IN→5V GND→GND',
+            6.6, 'middle', live ? '#86efac' : status === 'no-i2c' ? '#fcd34d' : '#cbd5e1')}
+          {/* 8-pin header down to catalog coordinates */}
+          {pinXs.map(([x, label]) => (
+            <g key={label}>
+              <line x1={x} y1="110" x2={x} y2="123" stroke={GOLD} strokeWidth="2.4" />
+              {hole(x, 122, 2)}
+              {silk(x, 119, label, 4.9)}
+            </g>
+          ))}
+          {silk(90, 137, 'I2C: SDA→A4 · SCL→A5 · click to tilt me', 6.4, 'middle', '#33506b')}
         </svg>
       );
       break;

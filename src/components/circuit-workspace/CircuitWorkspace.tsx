@@ -34,6 +34,9 @@ import { serialBridge } from '../../lib/serialCommunicationBridge';
 import { buzzerAudio } from '../../lib/buzzerAudio';
 import { dfSoundUrl } from '../../lib/dfSounds';
 import { SavedProject } from '../../constants';
+import { ProjectsModal } from './ProjectsModal';
+import { projectStore } from '../../lib/projectStore';
+import type { ProjectRecord } from '../../lib/projectStore';
 import { UserAccount } from '../../types/auth';
 
 interface CircuitWorkspaceProps {
@@ -254,6 +257,11 @@ void loop() {
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isLibrariesModalOpen, setIsLibrariesModalOpen] = useState(false);
   const [isDhtDiagnosticsOpen, setIsDhtDiagnosticsOpen] = useState(false);
+  const [isProjectsOpen, setIsProjectsOpen] = useState(false);
+  // Saved project currently open (Projects library), so Save updates
+  // it instead of piling up copies. Persisted across reloads.
+  const [currentProjectId, setCurrentProjectId] = useState<string | null>(() =>
+    localStorage.getItem('steam_circuit_current_project_id'));
 
   // Clipboard Component State
   const [clipboardComponent, setClipboardComponent] = useState<PlacedComponent | null>(null);
@@ -411,6 +419,57 @@ void loop() {
       setTimeout(() => setSaveSuccess(false), 2500);
     }, 400);
   };
+
+  // ---- Saved projects library (lib/projectStore.ts) ----
+  // Save/open go through the ProjectStore interface only, so moving
+  // from localStorage to the student's Supabase account later does
+  // not touch this code. A saved project carries components, wires
+  // and every board's sketch, and reopens exactly as it was left.
+  const handleSaveProject = useCallback(async (name: string, asCopy: boolean): Promise<ProjectRecord> => {
+    const record = await projectStore.save({
+      id: asCopy ? undefined : currentProjectId ?? undefined,
+      name,
+      data: {
+        title: name,
+        components: placedComponents,
+        wires,
+        sketches: sketchesForEngine,
+        userCode,
+      },
+      ownerId: currentUser?.id ? String(currentUser.id) : undefined,
+    });
+    setCurrentProjectId(record.id);
+    localStorage.setItem('steam_circuit_current_project_id', record.id);
+    setProjectTitle(record.name);
+    addLog('info', `Project "${record.name}" saved to your projects.`);
+    return record;
+  }, [currentProjectId, placedComponents, wires, sketchesForEngine, userCode, currentUser, addLog]);
+
+  const handleOpenProject = useCallback((record: ProjectRecord) => {
+    const knownDefIds = new Set(WORKSPACE_COMPONENTS.map(c => c.id));
+    const comps = (record.data.components || [])
+      .filter(c => knownDefIds.has(c.defId))
+      .map(c => ({
+        ...c,
+        properties: { ...(definitionsMap[c.defId]?.defaultProperties || {}), ...c.properties },
+      }));
+    const keptIds = new Set(comps.map(c => c.id));
+    const projectWires = (record.data.wires || [])
+      .filter(w => keptIds.has(w.fromComponentId) && keptIds.has(w.toComponentId));
+    // Replace (not merge) sketches: the opened project's boards run
+    // their own code; Undo still restores the previous canvas.
+    setSketchesByMcu({ ...(record.data.sketches || {}) });
+    const firstSketch = Object.values(record.data.sketches || {})[0];
+    if (record.data.userCode || firstSketch) setLegacyCode(record.data.userCode || firstSketch);
+    setProjectTitle(record.name);
+    setCurrentProjectId(record.id);
+    localStorage.setItem('steam_circuit_current_project_id', record.id);
+    pushHistory(comps, projectWires);
+    setSelectedComponentId(null);
+    setSelectedWireId(null);
+    addLog('info', `Project "${record.name}" opened (${comps.length} components, ${projectWires.length} wires).`);
+    showShortcutFeedback(`Opened "${record.name}"`, 'Projects');
+  }, [definitionsMap, pushHistory, addLog, showShortcutFeedback]);
 
   // Buzzer sound: mute + volume, persisted; audio unlocks on user gesture.
   const [buzzerMuted, setBuzzerMuted] = useState(() => localStorage.getItem('steam_buzzer_muted') === '1');
@@ -1255,6 +1314,7 @@ void loop() {
         onOpenSignIn={onOpenSignIn}
         onSignOut={onSignOut}
         onOpenAdminAccounts={onOpenAdminAccounts}
+        onOpenProjects={() => setIsProjectsOpen(true)}
       />
 
       {/* Middle Row: Left Library + Center Canvas + Right Properties & Code */}
@@ -1513,6 +1573,22 @@ void loop() {
           </div>
         </div>
       )}
+      {/* Saved projects library */}
+      <ProjectsModal
+        isOpen={isProjectsOpen}
+        onClose={() => setIsProjectsOpen(false)}
+        store={projectStore}
+        currentTitle={projectTitle}
+        currentProjectId={currentProjectId}
+        onSaveProject={handleSaveProject}
+        onOpenProject={handleOpenProject}
+        onProjectDeleted={(id) => {
+          if (id === currentProjectId) {
+            setCurrentProjectId(null);
+            localStorage.removeItem('steam_circuit_current_project_id');
+          }
+        }}
+      />
       {/* DHT11 Diagnostic Visualizer Modal */}
       <DHT11DiagnosticVisualizerModal
         isOpen={isDhtDiagnosticsOpen}

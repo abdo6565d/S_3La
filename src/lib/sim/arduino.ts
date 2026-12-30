@@ -58,6 +58,27 @@ export interface ArduinoHost {
   spiAttachInterrupt?(): void;
   spiRegisterRead?(name: 'SPDR' | 'SPSR' | 'SPCR'): number;
   spiRegisterWrite?(name: 'SPDR' | 'SPSR' | 'SPCR', value: number): void;
+  /** nRF24L01 radio (RF24 library), identified by its CE/CSN pins like the
+   *  real constructor RF24 radio(CE, CSN). The engine resolves the module
+   *  actually wired to those pins (plus SPI D11/D12/D13 and 3.3V power);
+   *  packets travel over the air only to a powered module on the same
+   *  channel whose reading-pipe address matches the writing pipe.
+   *  radioBegin/radioWrite return the real library's bool: false when the
+   *  chip does not answer / no receiver ACKs. A packet carries its raw
+   *  bytes plus the typed values they encode, so read(&intVar) and
+   *  read(&byteArray) both reconstruct what write() sent. */
+  radioBegin?(cePin: number, csnPin: number): boolean;
+  radioSetChannel?(cePin: number, csnPin: number, channel: number): void;
+  radioOpenWritingPipe?(cePin: number, csnPin: number, address: string): void;
+  radioOpenReadingPipe?(cePin: number, csnPin: number, pipe: number, address: string): void;
+  radioCloseReadingPipe?(cePin: number, csnPin: number, pipe: number): void;
+  radioStartListening?(cePin: number, csnPin: number, listening: boolean): void;
+  radioWrite?(cePin: number, csnPin: number, packet: RadioPacket): boolean;
+  radioAvailable?(cePin: number, csnPin: number): boolean;
+  radioRead?(cePin: number, csnPin: number): RadioPacket | null;
+  /** setPALevel/setDataRate/setRetries/setAutoAck/powerUp/powerDown/
+   *  isChipConnected/flush_tx/flush_rx — action string + numeric arg. */
+  radioConfig?(cePin: number, csnPin: number, action: string, arg?: number, arg2?: number): number;
   /**
    * Real logic level on a pin's wired net, or null when nothing is wired to
    * that MCU pin (an unwired pin can never raise an interrupt).
@@ -79,10 +100,38 @@ export interface ArduinoHost {
   /** Keypad getKey: char code of pressed key, 0 = NO_KEY. */
   keypad(rowPins: number[], colPins: number[]): number;
   max30102(action: 'begin' | 'getIR' | 'checkForBeat' | 'getBPM' | 'getSpO2'): number;
+  /**
+   * GY-87 10-DOF module (MPU6050 + HMC5883L + BMP180 on I2C).
+   * Returns the live reading only when a GY-87 is really wired to
+   * this board's SDA/SCL pins AND powered; null otherwise, so
+   * begin() fails and every read stays at zero like real hardware.
+   */
+  gy87Read?(): Gy87HostReading | null;
   lcdInit(address: number, cols: number, rows: number): void;
   lcdPrint(text: string): void;
   lcdSetCursor(col: number, row: number): void;
   lcdClear(): void;
+}
+
+/** One over-the-air nRF24 payload: raw bytes + the typed values encoded. */
+export interface RadioPacket {
+  bytes: number[];
+  /** Numeric values write() encoded (scalar = one entry, array = each). */
+  values?: number[];
+  /** True when the single value was a float (4-byte IEEE754 on the air). */
+  isFloat?: boolean;
+}
+
+/** One GY-87 sample, in the units the real libraries report. */
+export interface Gy87HostReading {
+  ax: number; ay: number; az: number; // accelerometer m/s^2
+  gx: number; gy: number; gz: number; // gyroscope rad/s
+  magX: number; magY: number; magZ: number; // magnetometer uT
+  headingDeg: number; // compass heading 0..360
+  pressurePa: number;
+  temperatureC: number;
+  altitudeM: number;
+  pitchDeg: number; rollDeg: number; yawDeg: number;
 }
 
 export type YieldEvent =
@@ -286,17 +335,19 @@ class Parser {
         const body = this.parseBlock();
         functions.set(`__isr_${vector}`, { name: `__isr_${vector}`, params: [], body, line });
       } else {
-        // Object construction: Servo myServo; DHT dht(8, DHT11); OneWire ow(2);
+        // Object construction: Servo myServo; DHT dht(8, DHT11);
+        // OneWire ow(2); sensors_event_t a, g, temp;
         const classTok = this.expectId();
-        const nameTok = this.expectId();
+        const names = [this.expectId().value];
         let args: Node[] = [];
         if (this.eat('=')) this.expectId(); // Keypad keypad = Keypad(...)
         if (this.eat('(')) {
           args = this.parseArgList();
           this.expect(')');
         }
+        while (this.eat(',')) names.push(this.expectId().value);
         this.expect(';');
-        globals.push({ kind: 'object', className: classTok.value, name: nameTok.value, args, line });
+        globals.push({ kind: 'object', className: classTok.value, name: names[0], names, args, line });
       }
     }
     return { globals, functions };
@@ -460,14 +511,15 @@ class Parser {
       }
       this.pos = save;
       // Local object: Servo s; (capitalized class name followed by identifier)
-      if (/^[A-Z]/.test(t.value) && this.peek(1).kind === 'id' && [';', '(', '='].includes(this.peek(2).value)) {
+      if ((/^[A-Z]/.test(t.value) || t.value === 'sensors_event_t') && this.peek(1).kind === 'id' && [';', '(', '=', ','].includes(this.peek(2).value)) {
         const classTok = this.next();
-        const nameTok = this.next();
+        const names = [this.next().value];
         let args: Node[] = [];
         if (this.eat('=')) this.expectId();
         if (this.eat('(')) { args = this.parseArgList(); this.expect(')'); }
+        while (this.eat(',')) names.push(this.next().value);
         this.expect(';');
-        return { kind: 'object', className: classTok.value, name: nameTok.value, args, line: t.line };
+        return { kind: 'object', className: classTok.value, name: names[0], names, args, line: t.line };
       }
     }
     const expr = this.parseExpression();
@@ -650,6 +702,19 @@ const BUILTIN_CONSTANTS: Record<string, number> = {
   // AVR SPI register bits (SPCR / SPSR)
   SPIE: 7, SPE: 6, DORD: 5, MSTR: 4, CPOL: 3, CPHA: 2, SPR1: 1, SPR0: 0,
   SPIF: 7, WCOL: 6, SPI2X: 0,
+  // RF24 (nRF24L01) PA levels / data rates / CRC lengths
+  RF24_PA_MIN: 0, RF24_PA_LOW: 1, RF24_PA_HIGH: 2, RF24_PA_MAX: 3, RF24_PA_ERROR: 4,
+  RF24_1MBPS: 0, RF24_2MBPS: 1, RF24_250KBPS: 2,
+  RF24_CRC_DISABLED: 0, RF24_CRC_8: 1, RF24_CRC_16: 2,
+  // GY-87 libraries: Adafruit_MPU6050 ranges / filter bandwidths
+  MPU6050_RANGE_2_G: 0, MPU6050_RANGE_4_G: 1, MPU6050_RANGE_8_G: 2, MPU6050_RANGE_16_G: 3,
+  MPU6050_RANGE_250_DEG: 0, MPU6050_RANGE_500_DEG: 1, MPU6050_RANGE_1000_DEG: 2, MPU6050_RANGE_2000_DEG: 3,
+  MPU6050_BAND_260_HZ: 0, MPU6050_BAND_184_HZ: 1, MPU6050_BAND_94_HZ: 2,
+  MPU6050_BAND_44_HZ: 3, MPU6050_BAND_21_HZ: 4, MPU6050_BAND_10_HZ: 5, MPU6050_BAND_5_HZ: 6,
+  // HMC5883L (I2Cdev) gain / mode constants sketches pass to setters
+  HMC5883L_GAIN_1090: 1, HMC5883L_MODE_CONTINUOUS: 0, HMC5883L_MODE_SINGLE: 1,
+  // BMP085/BMP180 oversampling modes
+  BMP085_ULTRALOWPOWER: 0, BMP085_STANDARD: 1, BMP085_HIGHRES: 2, BMP085_ULTRAHIGHRES: 3,
 };
 
 function truthy(v: any): boolean {
@@ -674,6 +739,77 @@ export function formatArduinoValue(v: any): string {
   return String(v);
 }
 
+/**
+ * Pipe address as written in a sketch -> one canonical string, so the
+ * forms students actually use all match each other:
+ *   "00001"  ·  const byte address[6] = "00001"  ·  {'0','0','0','0','1'}
+ *   0xF0F0F0F0E1LL (the classic GettingStarted address)
+ */
+export function normalizePipeAddress(value: any): string {
+  if (typeof value === 'string') return value.trim();
+  if (Array.isArray(value)) {
+    if (value.length === 1 && typeof value[0] === 'string') return value[0].trim();
+    const bytes = value.map((v) => Math.trunc(toNumber(v)) & 0xff);
+    if (bytes.every((b) => b >= 32 && b < 127)) {
+      return String.fromCharCode(...bytes).trim();
+    }
+    return '0x' + bytes.map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return '0x' + Math.trunc(value).toString(16).toUpperCase();
+  }
+  return String(value ?? '').trim();
+}
+
+/** Encode a write(&data, size) payload the way it goes over the air. */
+function encodeRadioPacket(value: any, size?: number): RadioPacket {
+  if (typeof value === 'string') {
+    return { bytes: [...new TextEncoder().encode(value)].slice(0, 32) };
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 1 && typeof value[0] === 'string') {
+      return { bytes: [...new TextEncoder().encode(value[0])].slice(0, 32) };
+    }
+    const values = value.map((v) => toNumber(v));
+    // byte array: one byte each. int array (values past a byte): each
+    // value little-endian 2 bytes, like an AVR int[ ] in memory.
+    const wide = values.some((v) => !Number.isInteger(v) || v > 255 || v < 0);
+    const bytes: number[] = [];
+    for (const v of values) {
+      if (wide) {
+        const n = Math.trunc(v);
+        bytes.push(n & 0xff, (n >> 8) & 0xff);
+      } else {
+        bytes.push(Math.trunc(v) & 0xff);
+      }
+    }
+    return { bytes: bytes.slice(0, 32), values };
+  }
+  const n = toNumber(value);
+  if (!Number.isInteger(n)) {
+    const buf = new DataView(new ArrayBuffer(4));
+    buf.setFloat32(0, n, true);
+    return { bytes: [...new Uint8Array(buf.buffer)], values: [n], isFloat: true };
+  }
+  // Integer scalar: little-endian, at least `size` bytes and wide enough
+  // for the value (sizeof(int) is 2 on AVR even though the interpreter
+  // reports 1 for a scalar, so a value of 300 must still arrive as 300).
+  let width = Math.max(1, Math.min(4, size ?? 1));
+  while (width < 4 && (n > Math.pow(2, width * 8 - 1) - 1 || n < -Math.pow(2, width * 8 - 1))) width++;
+  const bytes: number[] = [];
+  for (let i = 0; i < width; i++) bytes.push((n >> (8 * i)) & 0xff);
+  return { bytes, values: [n] };
+}
+
+/** Decode a packet into a scalar variable (int / byte / float). */
+function decodeRadioScalar(packet: RadioPacket): number {
+  if (packet.values && packet.values.length >= 1) return packet.values[0];
+  if (packet.bytes.length === 0) return 0;
+  let n = 0;
+  packet.bytes.slice(0, 4).forEach((b, i) => { n |= (b & 0xff) << (8 * i); });
+  return n;
+}
+
 interface LibraryObject {
   __lib: string;
   pin?: number;
@@ -682,6 +818,12 @@ interface LibraryObject {
   lastAngle?: number;
   uid?: { size: number; uidByte: number[]; sak: number };
   serialPins?: { rx: number; tx: number };
+  // sensors_event_t fields (Adafruit unified sensor, GY-87 libraries)
+  acceleration?: { x: number; y: number; z: number };
+  gyro?: { x: number; y: number; z: number };
+  magnetic?: { x: number; y: number; z: number };
+  temperature?: number;
+  pressure?: number;
 }
 
 type InterruptMode = 'LOW' | 'HIGH' | 'CHANGE' | 'FALLING' | 'RISING';
@@ -943,8 +1085,18 @@ export class ArduinoRuntime {
       case 'object': {
         const args: any[] = [];
         for (const a of node.args) args.push(yield* this.evalExpr(a, env));
-        const obj: LibraryObject = { __lib: node.className, args, pin: args.length ? toNumber(args[0]) : undefined };
-        env.declare(node.name, obj);
+        for (const name of node.names || [node.name]) {
+          const obj: LibraryObject = { __lib: node.className, args, pin: args.length ? toNumber(args[0]) : undefined };
+          if (node.className === 'sensors_event_t') {
+            // Adafruit unified-sensor event: getEvent() fills these in.
+            obj.acceleration = { x: 0, y: 0, z: 0 };
+            obj.gyro = { x: 0, y: 0, z: 0 };
+            obj.magnetic = { x: 0, y: 0, z: 0 };
+            obj.temperature = 0;
+            obj.pressure = 0;
+          }
+          env.declare(name, obj);
+        }
         if (node.className === 'LiquidCrystal_I2C') {
           this.host.lcdInit(toNumber(args[0] ?? 0x27), toNumber(args[1] ?? 16), toNumber(args[2] ?? 2));
         }
@@ -1137,6 +1289,11 @@ export class ArduinoRuntime {
       if (Array.isArray(arr)) arr[index] = value;
       return;
     }
+    if (target.kind === 'member') {
+      const obj = yield* this.evalExpr(target.target, env);
+      if (obj && typeof obj === 'object') obj[target.member] = value;
+      return;
+    }
     throw new SketchError('Invalid assignment target', target.line);
   }
 
@@ -1249,6 +1406,63 @@ export class ArduinoRuntime {
         this.host.wireOnRequest?.(() => this.invokeCallback(handler, []));
       }
       return 0;
+    }
+
+    // RF24 read(&data, sizeof(data)): the first argument is the ADDRESS of
+    // the receiving variable, so it must be read from the AST — the packet
+    // is assigned into that variable, like the real library memcpy's into
+    // it. write(&data, sizeof(data)) likewise encodes the variable itself.
+    if (callee.kind === 'member' && (callee.member === 'read' || callee.member === 'write') &&
+        !(callee.target.kind === 'id' && ['Serial', 'Wire', 'SPI'].includes(callee.target.name))) {
+      const target = yield* this.evalExpr(callee.target, env);
+      if (target && typeof target === 'object' && target.__lib === 'RF24') {
+        const cePin = Math.trunc(toNumber(target.args[0] ?? 7));
+        const csnPin = Math.trunc(toNumber(target.args[1] ?? 8));
+        const varNode = node.args[0]?.kind === 'unary' && node.args[0].op === '&'
+          ? node.args[0].expr : node.args[0];
+        if (callee.member === 'write') {
+          const value = node.args.length ? yield* this.evalExpr(node.args[0], env) : 0;
+          const size = node.args.length > 1
+            ? Math.trunc(toNumber(yield* this.evalExpr(node.args[1], env))) : undefined;
+          const packet = encodeRadioPacket(value, size);
+          return this.host.radioWrite?.(cePin, csnPin, packet) ? 1 : 0;
+        }
+        const packet = this.host.radioRead?.(cePin, csnPin) ?? null;
+        if (!packet) return 0;
+        if (varNode?.kind === 'id') {
+          const current = env.get(varNode.name);
+          const decoded = Array.isArray(current)
+            ? (packet.values && packet.values.length > 1 ? [...packet.values] : [...packet.bytes])
+            : decodeRadioScalar(packet);
+          yield* this.assignTo(varNode, decoded, env);
+        }
+        return 1;
+      }
+      // Not a radio: fall through to the generic path (Wire.read, Serial…).
+      // The target was already evaluated once; evaluating it again below is
+      // side-effect free for library objects.
+    }
+
+    if (callee.kind === 'member' &&
+        ['getAcceleration', 'getRotation', 'getMotion6'].includes(callee.member)) {
+      const target = yield* this.evalExpr(callee.target, env);
+      if (target && typeof target === 'object' &&
+          (target.__lib === 'MPU6050' || target.__lib === 'Adafruit_MPU6050')) {
+        const reading = this.host.gy87Read?.() ?? null;
+        const raw = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v)));
+        const values = callee.member === 'getAcceleration'
+          ? [raw((reading?.ax ?? 0) / 9.80665 * 16384), raw((reading?.ay ?? 0) / 9.80665 * 16384), raw((reading?.az ?? 0) / 9.80665 * 16384)]
+          : callee.member === 'getRotation'
+            ? [raw((reading?.gx ?? 0) * 180 / Math.PI * 131), raw((reading?.gy ?? 0) * 180 / Math.PI * 131), raw((reading?.gz ?? 0) * 180 / Math.PI * 131)]
+            : [raw((reading?.ax ?? 0) / 9.80665 * 16384), raw((reading?.ay ?? 0) / 9.80665 * 16384), raw((reading?.az ?? 0) / 9.80665 * 16384),
+               raw((reading?.gx ?? 0) * 180 / Math.PI * 131), raw((reading?.gy ?? 0) * 180 / Math.PI * 131), raw((reading?.gz ?? 0) * 180 / Math.PI * 131)];
+        for (let i = 0; i < values.length && i < node.args.length; i++) {
+          const varNode = node.args[i]?.kind === 'unary' && node.args[i].op === '&'
+            ? node.args[i].expr : node.args[i];
+          if (varNode?.kind === 'id') yield* this.assignTo(varNode, values[i], env);
+        }
+        return 0;
+      }
     }
 
     const args: any[] = [];
@@ -1586,6 +1800,45 @@ export class ArduinoRuntime {
           default: return 0;
         }
       }
+      case 'RF24': {
+        // nRF24L01 radio: RF24 radio(CE, CSN). write/read are handled in
+        // evalCall (they need the variable, not just its value).
+        const cePin = Math.trunc(toNumber(obj.args[0] ?? 7));
+        const csnPin = Math.trunc(toNumber(obj.args[1] ?? 8));
+        switch (method) {
+          case 'begin': return this.host.radioBegin?.(cePin, csnPin) ? 1 : 0;
+          case 'setChannel': this.host.radioSetChannel?.(cePin, csnPin, Math.trunc(num(0))); return 0;
+          case 'getChannel': return this.host.radioConfig?.(cePin, csnPin, 'getChannel') ?? 76;
+          case 'openWritingPipe':
+            this.host.radioOpenWritingPipe?.(cePin, csnPin, normalizePipeAddress(args[0]));
+            return 0;
+          case 'openReadingPipe':
+            this.host.radioOpenReadingPipe?.(cePin, csnPin, Math.trunc(num(0)), normalizePipeAddress(args[1]));
+            return 0;
+          case 'closeReadingPipe':
+            this.host.radioCloseReadingPipe?.(cePin, csnPin, Math.trunc(num(0)));
+            return 0;
+          case 'startListening': this.host.radioStartListening?.(cePin, csnPin, true); return 0;
+          case 'stopListening': this.host.radioStartListening?.(cePin, csnPin, false); return 0;
+          case 'available': return this.host.radioAvailable?.(cePin, csnPin) ? 1 : 0;
+          case 'setPALevel': return this.host.radioConfig?.(cePin, csnPin, 'setPALevel', Math.trunc(num(0))) ?? 0;
+          case 'getPALevel': return this.host.radioConfig?.(cePin, csnPin, 'getPALevel') ?? 1;
+          case 'setDataRate': return this.host.radioConfig?.(cePin, csnPin, 'setDataRate', Math.trunc(num(0))) ?? 1;
+          case 'setRetries': return this.host.radioConfig?.(cePin, csnPin, 'setRetries', Math.trunc(num(0)), Math.trunc(num(1))) ?? 0;
+          case 'setAutoAck': return this.host.radioConfig?.(cePin, csnPin, 'setAutoAck', num(0) ? 1 : 0) ?? 0;
+          case 'setCRCLength': case 'setPayloadSize': case 'setAddressWidth':
+          case 'enableDynamicPayloads': case 'disableDynamicPayloads':
+            return this.host.radioConfig?.(cePin, csnPin, method, Math.trunc(num(0))) ?? 0;
+          case 'powerUp': return this.host.radioConfig?.(cePin, csnPin, 'powerUp') ?? 0;
+          case 'powerDown': return this.host.radioConfig?.(cePin, csnPin, 'powerDown') ?? 0;
+          case 'isChipConnected': return this.host.radioConfig?.(cePin, csnPin, 'isChipConnected') ?? 0;
+          case 'flush_tx': case 'flush_rx':
+            return this.host.radioConfig?.(cePin, csnPin, method) ?? 0;
+          case 'printDetails': case 'printPrettyDetails':
+            return this.host.radioConfig?.(cePin, csnPin, 'printDetails') ?? 0;
+          default: return 0;
+        }
+      }
       case 'DFRobotDFPlayerMini': {
         const pins = obj.serialPins || { rx: 10, tx: 11 };
         const num = (i: number, d: number) => Math.trunc(toNumber(args[i] ?? d));
@@ -1622,6 +1875,98 @@ export class ArduinoRuntime {
         if (method === 'PICC_HaltA') { this.host.rfid(ssPin, rstPin, 'halt'); return 0; }
         if (method === 'PCD_StopCrypto1' || method === 'PCD_SetAntennaGain') return 0;
         return 0;
+      }
+      case 'Adafruit_MPU6050':
+      case 'MPU6050': {
+        // GY-87's MPU6050. Adafruit style: begin() -> bool,
+        // getEvent(&accel, &gyro, &temp) fills sensors_event_t in
+        // m/s^2 + rad/s + C. I2Cdev style: initialize(),
+        // testConnection() -> bool, getAcceleration/getRotation/
+        // getMotion6 (handled in evalCall, raw int16 counts),
+        // getTemperature() raw. getAccelerationX() etc. are the
+        // float helpers some sketches use (m/s^2, deg/s).
+        const r = this.host.gy87Read?.() ?? null;
+        switch (method) {
+          case 'begin': case 'testConnection': return r ? 1 : 0;
+          case 'initialize': case 'setI2CBypassEnabled': case 'setSleepEnabled':
+          case 'setAccelerometerRange': case 'setGyroRange': case 'setFilterBandwidth':
+          case 'setFullScaleAccelRange': case 'setFullScaleGyroRange':
+            return 0; // configuration accepted; model ranges are fixed
+          case 'getEvent': {
+            const fill = (ev: any, x: number, y: number, z: number, key: string) => {
+              if (ev && typeof ev === 'object') ev[key] = { x, y, z };
+            };
+            fill(args[0], r?.ax ?? 0, r?.ay ?? 0, r?.az ?? 0, 'acceleration');
+            fill(args[1], r?.gx ?? 0, r?.gy ?? 0, r?.gz ?? 0, 'gyro');
+            if (args[2] && typeof args[2] === 'object') args[2].temperature = r?.temperatureC ?? 0;
+            return r ? 1 : 0;
+          }
+          case 'getAccelerationX': return r?.ax ?? 0;
+          case 'getAccelerationY': return r?.ay ?? 0;
+          case 'getAccelerationZ': return r?.az ?? 0;
+          case 'getRotationX': return (r?.gx ?? 0) * 180 / Math.PI;
+          case 'getRotationY': return (r?.gy ?? 0) * 180 / Math.PI;
+          case 'getRotationZ': return (r?.gz ?? 0) * 180 / Math.PI;
+          case 'getTemperature':
+            // I2Cdev raw register value; C = raw/340 + 36.53.
+            return r ? Math.round((r.temperatureC - 36.53) * 340) : 0;
+          case 'getTempC': case 'readTemperature': return r?.temperatureC ?? 0;
+          default: return 0;
+        }
+      }
+      case 'Adafruit_HMC5883_Unified':
+      case 'HMC5883L':
+      case 'HMC5883L_Simple': {
+        // GY-87's compass. Adafruit style: begin() + getEvent(&event)
+        // with event.magnetic in uT. Simple style: getHeading()
+        // returns compass degrees 0..360 (0 = North).
+        const r = this.host.gy87Read?.() ?? null;
+        switch (method) {
+          case 'begin': case 'testConnection': return r ? 1 : 0;
+          case 'initialize': case 'setGain': case 'setMode': case 'setDeclination':
+          case 'setSamplingMode': case 'setScale': case 'setMeasurementMode':
+            return 0;
+          case 'getEvent': {
+            const ev = args[0];
+            if (ev && typeof ev === 'object') {
+              ev.magnetic = { x: r?.magX ?? 0, y: r?.magY ?? 0, z: r?.magZ ?? 0 };
+            }
+            return r ? 1 : 0;
+          }
+          case 'getHeading': case 'readHeading': case 'getHeadingDegrees':
+            return r?.headingDeg ?? 0;
+          case 'getHeadingRadians': case 'getHeadingRad':
+            return (r?.headingDeg ?? 0) * Math.PI / 180;
+          case 'getX': return r?.magX ?? 0;
+          case 'getY': return r?.magY ?? 0;
+          case 'getZ': return r?.magZ ?? 0;
+          default: return 0;
+        }
+      }
+      case 'Adafruit_BMP085':
+      case 'Adafruit_BMP180':
+      case 'BMP180':
+      case 'BMP085': {
+        // GY-87's barometer, Adafruit_BMP085 API: readTemperature()
+        // C, readPressure() Pa, readAltitude(seaLevelPa) m,
+        // readSealevelPressure(altitudeM) Pa.
+        const r = this.host.gy87Read?.() ?? null;
+        switch (method) {
+          case 'begin': return r ? 1 : 0;
+          case 'readTemperature': case 'getTemperature': return r?.temperatureC ?? 0;
+          case 'readPressure': case 'getPressure': return r?.pressurePa ?? 0;
+          case 'readAltitude': {
+            if (!r) return 0;
+            const seaLevel = args.length ? num(0, 101325) : 101325;
+            return 44330 * (1 - Math.pow(r.pressurePa / seaLevel, 1 / 5.25588));
+          }
+          case 'readSealevelPressure': {
+            if (!r) return 0;
+            const alt = args.length ? num(0, 0) : 0;
+            return r.pressurePa / Math.pow(1 - alt / 44330, 5.25588);
+          }
+          default: return 0;
+        }
       }
       default:
         // Unknown library object: accept begin()-style calls silently so

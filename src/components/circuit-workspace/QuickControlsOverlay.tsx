@@ -2,6 +2,7 @@ import React from 'react';
 import { cn } from '../../lib/utils';
 import { resistorBands, formatResistance, resistanceOhmsFromProps } from '../../lib/resistorBands';
 import { DfPlayerSoundsPanel } from './RightSidebar';
+import { Gy87TiltPanel } from './Gy87TiltPanel';
 
 /**
  * Quick controls that appear BESIDE the selected component on the canvas
@@ -21,6 +22,7 @@ const stop = {
   onMouseDown: (e: React.MouseEvent) => e.stopPropagation(),
   onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
 };
+
 
 export const QuickControlsOverlay: React.FC<Props> = ({ comp, elementState, onUpdateComponentProperty }) => {
   if (!onUpdateComponentProperty) return null;
@@ -177,6 +179,107 @@ export const QuickControlsOverlay: React.FC<Props> = ({ comp, elementState, onUp
             . The knob/slider splits this total in the engine.
           </p>
         )}
+      </div>
+    );
+  }
+
+  if (comp.defId === 'nrf24l01') {
+    const status = String(metrics.status || 'searching');
+    const channel = Number(comp.properties.channel ?? 76);
+    return (
+      <div className={shell} {...stop}>
+        <div className="text-[11px] font-bold text-sky-300">📻 nRF24L01 Radio — 2.4GHz</div>
+        <div className={cn('text-center py-1.5 rounded-lg text-xs font-black text-white',
+          status === 'linked' ? 'bg-emerald-600' : status === 'overvoltage' ? 'bg-red-600' : 'bg-amber-600')}>
+          {status === 'linked' ? '● LINKED to partner radio'
+            : status === 'overvoltage' ? '⚠ 5V ON VCC — 3.3V ONLY, IT BURNS!'
+            : status === 'off' ? '○ NO POWER — VCC to 3.3V, GND to GND'
+            : '◌ SEARCHING — same channel + pipe as partner?'}
+        </div>
+        <div>
+          <div className="flex justify-between text-[11px] font-semibold text-slate-300">
+            <span>Channel</span><span className="font-mono text-sky-300">{channel}</span>
+          </div>
+          <input type="range" min="0" max="125" step="1" value={channel} aria-label="nRF24 channel"
+            onChange={(e) => set('channel', parseInt(e.target.value))}
+            className="w-full accent-sky-500 cursor-pointer" />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <label className="text-[11px] font-semibold text-slate-300 shrink-0">Pipe address</label>
+          <input type="text" value={String(comp.properties.pipeAddress ?? '00001')} aria-label="Pipe address"
+            onChange={(e) => set('pipeAddress', e.target.value)}
+            className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-white" />
+        </div>
+        <div className="flex gap-1.5">
+          {(['transmitter', 'receiver'] as const).map((r) => (
+            <button key={r} type="button" onClick={() => set('role', r)}
+              className={cn('flex-1 py-1.5 rounded-lg text-[11px] font-bold border',
+                (comp.properties.role || 'transmitter') === r
+                  ? 'border-sky-400 bg-slate-800 text-white' : 'border-slate-800 bg-slate-900/60 text-slate-300')}>
+              {r === 'transmitter' ? '📤 Transmitter' : '📥 Receiver'}
+            </button>
+          ))}
+        </div>
+        <p className="text-[10px] text-slate-400 leading-relaxed">
+          VCC→<b className="text-red-300">3.3V only</b>, GND→GND, CE/CSN→pins in <span className="font-mono text-sky-300">RF24 radio(CE, CSN)</span>,
+          SCK→D13, MOSI→D11, MISO→D12. Channel/address here are defaults — <span className="font-mono">setChannel()</span> /
+          <span className="font-mono"> openWritingPipe()</span> in code override them. Role is for Auto-Code; in code,
+          <span className="font-mono"> startListening()</span> = receiver.
+          {metrics.txCount !== undefined && <> Sent {metrics.txCount} · Received {metrics.rxCount} packets.</>}
+        </p>
+      </div>
+    );
+  }
+
+  if (comp.defId === 'hc05-bluetooth') {
+    const status = String(metrics.status || 'searching');
+    const role = comp.properties.role || 'slave';
+    return (
+      <div className={shell} {...stop}>
+        <div className="text-[11px] font-bold text-sky-300">🔵 HC-05 Bluetooth</div>
+        <div className={cn('text-center py-1.5 rounded-lg text-xs font-black text-white',
+          status === 'linked' ? 'bg-emerald-600' : status === 'overvoltage' ? 'bg-red-600' : 'bg-amber-600')}>
+          {status === 'linked' ? `● LINKED${metrics.partnerName ? ` to "${metrics.partnerName}"` : ''}`
+            : status === 'overvoltage' ? '⚠ VCC TOO HIGH — 3.6-6V ONLY'
+            : status === 'off' ? '○ NO POWER — VCC to 5V, GND to GND'
+            : status === 'disabled' ? '○ EN PIN LOW — MODULE OFF'
+            : '◌ SEARCHING — not paired yet'}
+        </div>
+        <div className="flex gap-1.5">
+          {(['master', 'slave'] as const).map((r) => (
+            <button key={r} type="button" onClick={() => set('role', r)}
+              className={cn('flex-1 py-1.5 rounded-lg text-[11px] font-bold border',
+                role === r ? 'border-sky-400 bg-slate-800 text-white' : 'border-slate-800 bg-slate-900/60 text-slate-300')}>
+              {r === 'master' ? '👑 Master' : '🎧 Slave'}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <label className="text-[11px] font-semibold text-slate-300 shrink-0 w-[74px]">My name</label>
+          <input type="text" value={String(comp.properties.deviceName ?? 'HC-05')} aria-label="Device name"
+            onChange={(e) => set('deviceName', e.target.value)}
+            className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-white" />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <label className="text-[11px] font-semibold text-slate-300 shrink-0 w-[74px]">Pair with</label>
+          <input type="text" value={String(comp.properties.pairWith ?? 'HC-05')} aria-label="Pair with name"
+            onChange={(e) => set('pairWith', e.target.value)}
+            className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-white" />
+        </div>
+        <p className="text-[10px] text-slate-400 leading-relaxed">
+          One master + one slave: the master pairs with the slave whose <b className="text-slate-200">name</b> matches
+          its “Pair with”. Cross wires: TXD→Arduino RX pin, RXD←Arduino TX pin, then
+          <span className="font-mono text-sky-300"> SoftwareSerial(rx, tx)</span> in code. STATE pin = HIGH when linked.
+        </p>
+      </div>
+    );
+  }
+
+  if (comp.defId === 'gy87-imu') {
+    return (
+      <div className={shell + ' min-w-[300px] max-w-[330px] max-h-[86vh] overflow-y-auto'} {...stop}>
+        <Gy87TiltPanel comp={comp} elementState={elementState}
+          onUpdateComponentProperty={onUpdateComponentProperty} />
       </div>
     );
   }

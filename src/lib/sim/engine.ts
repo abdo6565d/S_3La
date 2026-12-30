@@ -14,8 +14,10 @@ import { solveMna } from './mna.ts';
 import type { MnaResistor, MnaVoltageSource } from './mna.ts';
 import { ArduinoRuntime, SketchError } from './arduino.ts';
 import { breadboardTieGroups, isBreadboard } from '../breadboard.ts';
+import { gy87OrientationFromProps, gy87Reading } from '../gy87.ts';
+import type { Gy87Rates } from '../gy87.ts';
 import { legHoleConnections } from '../breadboardSnap.ts';
-import type { ArduinoHost } from './arduino.ts';
+import type { ArduinoHost, RadioPacket } from './arduino.ts';
 
 export interface CircuitNode {
   id: string;
@@ -245,6 +247,30 @@ interface McuState {
     spif: boolean; // transfer-complete flag in SPSR
     interruptEnabled: boolean;
   };
+  /** nRF24L01 radios by `${cePin}:${csnPin}` (RF24 radio(CE, CSN)). */
+  radios: Map<string, RadioState>;
+}
+
+/** One RF24 object in a sketch, bound to the module wired to its pins. */
+interface RadioState {
+  cePin: number;
+  csnPin: number;
+  moduleId: string | null; // nrf24l01 component resolved from the wiring
+  begun: boolean; // radio.begin() was called
+  listening: boolean;
+  poweredDown: boolean;
+  channel: number | null; // setChannel() value; null = module property
+  writingAddress: string | null; // openWritingPipe(); null = property
+  readingAddresses: Map<number, string>; // openReadingPipe(pipe, addr)
+  rxQueue: RadioPacket[];
+  paLevel: number;
+  dataRate: number;
+  autoAck: boolean;
+  txCount: number;
+  rxCount: number;
+  lastTxMs: number;
+  lastRxMs: number;
+  warned: boolean; // begin-failure log already shown
 }
 
 function freshMcuState(code: string): McuState {
@@ -263,6 +289,7 @@ function freshMcuState(code: string): McuState {
     softPorts: new Map(),
     i2c: { address: null, masterTx: null, txAddress: null, rx: [], slaveTx: [], onReceive: null, onRequest: null },
     spi: { mode: null, spcr: 0, spdr: 0, spif: false, interruptEnabled: false },
+    radios: new Map(),
   };
 }
 
@@ -282,6 +309,12 @@ interface Session {
   tankLevelByComp: Map<string, number>; // pump tank fill 0-100%
   maxBeatByComp: Map<string, number>; // last beat index delivered
   dfByComp: Map<string, { track: number; playing: boolean; paused: boolean; volume: number; nonce: number; folder: number }>;
+  btByComp: Map<string, { tx: number; rx: number; lastMs: number }>; // HC-05 activity
+  /** GY-87 tilt tracking: last angles seen + derived gyro rates. */
+  gy87ByComp: Map<string, {
+    pitchDeg: number; rollDeg: number; yawDeg: number;
+    lastSeenMs: number; lastChangeMs: number; rates: Gy87Rates;
+  }>;
 }
 
 let session: Session | null = null;
@@ -303,6 +336,8 @@ function freshSession(codeKey: string): Session {
     tankLevelByComp: new Map(),
     maxBeatByComp: new Map(),
     dfByComp: new Map(),
+    btByComp: new Map(),
+    gy87ByComp: new Map(),
   };
 }
 
@@ -522,6 +557,100 @@ export class CircuitPhysicsEngine {
     };
     let spiDepth = 0;
 
+    /* ------------------- wireless routing (nRF / HC-05) ---------------- */
+    const circuitVoltage: PinVoltage = (compId, pinId) =>
+      ensureSolved().netVoltage(`${compId}:${pinId}`);
+    const circuitRootOf: RootOf = (compId, pinId) => ensureSolved().rootOf(compId, pinId);
+
+    const radioStateFor = (st: McuState, cePin: number, csnPin: number): RadioState => {
+      const key = `${cePin}:${csnPin}`;
+      let radio = st.radios.get(key);
+      if (!radio) {
+        radio = {
+          cePin, csnPin, moduleId: null, begun: false, listening: false,
+          poweredDown: false, channel: null, writingAddress: null,
+          readingAddresses: new Map(), rxQueue: [], paLevel: 1, dataRate: 0,
+          autoAck: true, txCount: 0, rxCount: 0, lastTxMs: -1, lastRxMs: -1,
+          warned: false,
+        };
+        st.radios.set(key, radio);
+      }
+      return radio;
+    };
+    /** The nRF module whose CE/CSN nets land on this board's CE/CSN pins. */
+    const resolveNrfModule = (mcu: Comp, radio: RadioState): Comp | null => {
+      const ceId = pinIdOf(mcu, radio.cePin);
+      const csnId = pinIdOf(mcu, radio.csnPin);
+      if (!ceId || !csnId) return null;
+      const circuit = ensureSolved();
+      const ceRoot = circuit.rootOf(mcu.id, ceId);
+      const csnRoot = circuit.rootOf(mcu.id, csnId);
+      const found = env.components.find((c) => c.defId === 'nrf24l01' &&
+        circuit.rootOf(c.id, 'ce') === ceRoot &&
+        circuit.rootOf(c.id, 'csn') === csnRoot &&
+        ceRoot !== circuit.referenceRoot && csnRoot !== circuit.referenceRoot) ?? null;
+      radio.moduleId = found?.id ?? null;
+      return found;
+    };
+    /** Module + wiring/power verdict for one radio right now. */
+    const radioReady = (mcu: Comp, radio: RadioState): { comp: Comp | null; problem: string | null } => {
+      const comp = resolveNrfModule(mcu, radio);
+      if (!comp) {
+        return { comp: null, problem: `No nRF24L01 wired to CE=D${radio.cePin} / CSN=D${radio.csnPin} — check the CE/CSN wires match RF24 radio(CE, CSN).` };
+      }
+      return { comp, problem: nrfWiringProblem(env, circuitRootOf, circuitVoltage, mcu, comp) };
+    };
+
+    /**
+     * HC-05: bytes leaving an Arduino TX pin wired to a module RXD travel
+     * over Bluetooth to the paired module and out of its TXD into whichever
+     * Arduino RX input (hardware D0 or a SoftwareSerial RX pin) is wired
+     * to it. Unpaired / unpowered / uncrossed = the bytes go nowhere.
+     */
+    const deliverBluetooth = (fromMcu: Comp, fromTxPin: number, bytes: number[]): void => {
+      if (!bytes.length) return;
+      const txPinId = pinIdOf(fromMcu, fromTxPin);
+      if (!txPinId) return;
+      const circuit = ensureSolved();
+      const txRoot = circuit.rootOf(fromMcu.id, txPinId);
+      if (txRoot === circuit.referenceRoot) return;
+      for (const mod of env.components) {
+        if (mod.defId !== 'hc05-bluetooth') continue;
+        if (circuit.rootOf(mod.id, 'rxd') !== txRoot) continue;
+        if (!hc05Supply(circuitVoltage, mod).ok || !hc05Enabled(circuitVoltage, mod)) continue;
+        if (circuit.rootOf(mod.id, 'gnd') !== mcuGndRoot(circuitRootOf, fromMcu)) continue;
+        const partner = hc05LinkedPartner(env, circuitVoltage, mod);
+        if (!partner) continue; // searching: nobody paired, data is lost
+        const partnerTxRoot = circuit.rootOf(partner.id, 'txd');
+        if (partnerTxRoot === circuit.referenceRoot) continue;
+        let delivered = false;
+        for (const target of mcuComps) {
+          const targetState = mcuStates.get(target.id)!;
+          if (circuit.rootOf(partner.id, 'gnd') !== mcuGndRoot(circuitRootOf, target)) continue;
+          if (target.defId === 'arduino-uno' &&
+              circuit.rootOf(target.id, 'd0') === partnerTxRoot) {
+            pushBytes(targetState.uartRx, bytes);
+            delivered = true;
+          }
+          for (const port of targetState.softPorts.values()) {
+            const rxPinId = pinIdOf(target, port.rxPin);
+            if (rxPinId && circuit.rootOf(target.id, rxPinId) === partnerTxRoot) {
+              pushBytes(port.rx, bytes);
+              delivered = true;
+            }
+          }
+        }
+        if (delivered) {
+          const tx = s.btByComp.get(mod.id) ?? { tx: 0, rx: 0, lastMs: -1 };
+          tx.tx += bytes.length; tx.lastMs = s.clockMs;
+          s.btByComp.set(mod.id, tx);
+          const rx = s.btByComp.get(partner.id) ?? { tx: 0, rx: 0, lastMs: -1 };
+          rx.rx += bytes.length; rx.lastMs = s.clockMs;
+          s.btByComp.set(partner.id, rx);
+        }
+      }
+    };
+
     /* ------------------------- per-MCU host --------------------------- */
     const makeHost = (mcu: Comp, st: McuState): ArduinoHost => {
       const logicV = mcuLogicVoltage(mcu.defId);
@@ -539,6 +668,12 @@ export class CircuitPhysicsEngine {
         if (!pinId) return null;
         return ensureSolved().netVoltage(`${mcu.id}:${pinId}`);
       };
+      // Pin levels are measured against THIS board's ground. Two boards
+      // talking wirelessly (nRF24/HC-05) share no ground wire, so the
+      // other board's nets float at an arbitrary offset from the solver
+      // reference — only the difference to its own GND is meaningful.
+      const ownGndVoltage = (): number =>
+        ensureSolved().netVoltage(`${mcu.id}:${mcu.defId === 'arduino-uno' ? 'gnd-1' : 'gnd-l'}`);
       const findSensorOnPin = (defId: string, signalPinId: string, pin: number): Comp | null => {
         const mcuPinId = pinIdOf(mcu, pin);
         if (!mcuPinId) return null;
@@ -594,7 +729,7 @@ export class CircuitPhysicsEngine {
           if (rt.mode === 'OUTPUT') return rt.outputValue;
           const voltage = pinNetVoltage(pin);
           if (voltage === null) return 0;
-          return voltage > logicV * 0.5 ? 1 : 0;
+          return voltage - ownGndVoltage() > logicV * 0.5 ? 1 : 0;
         },
         analogWrite(pin, value) {
           const rt = pinRuntime(pin);
@@ -609,7 +744,7 @@ export class CircuitPhysicsEngine {
           const voltage = pinNetVoltage(analogPin);
           if (voltage === null) return 0;
           const adcMax = mcu.defId === 'esp32-devkit' ? 4095 : 1023;
-          return Math.round(clamp(voltage / logicV, 0, 1) * adcMax);
+          return Math.round(clamp((voltage - ownGndVoltage()) / logicV, 0, 1) * adcMax);
         },
         pulseIn(pin, value, _timeoutUs) {
           // TCS3200 OUT square wave: pulseIn(OUT, LOW) = half period.
@@ -671,8 +806,12 @@ export class CircuitPhysicsEngine {
           return st.uartRx.length;
         },
         serialWriteBytes(bytes) {
-          // Onto the TX wire (D1): reaches only RX pins actually wired to it.
-          if (mcu.defId === 'arduino-uno') deliverUart(mcu, 1, bytes);
+          // Onto the TX wire (D1): reaches only RX pins actually wired to
+          // it — or an HC-05 RXD wired to it, over Bluetooth to its pair.
+          if (mcu.defId === 'arduino-uno') {
+            deliverUart(mcu, 1, bytes);
+            deliverBluetooth(mcu, 1, bytes);
+          }
         },
         serialRead() {
           return st.uartRx.length ? st.uartRx.shift()! : -1;
@@ -690,6 +829,9 @@ export class CircuitPhysicsEngine {
         softSerialWrite(rxPin, txPin, bytes) {
           softPort(rxPin, txPin);
           deliverUart(mcu, txPin, bytes);
+          // TX pin wired to an HC-05 RXD: over Bluetooth to the paired
+          // module's Arduino. This is how HC-05 sketches talk.
+          deliverBluetooth(mcu, txPin, bytes);
         },
         softSerialAvailable(rxPin, txPin) {
           return softPort(rxPin, txPin).rx.length;
@@ -830,6 +972,123 @@ export class CircuitPhysicsEngine {
             dirty = true;
           }
         },
+        radioBegin(cePin, csnPin) {
+          const radio = radioStateFor(st, cePin, csnPin);
+          radio.begun = true;
+          radio.poweredDown = false;
+          // Real library drives CE/CSN + SPI pins as outputs.
+          if (mcu.defId === 'arduino-uno') {
+            for (const pin of [cePin, csnPin, 11, 13]) {
+              const rt = pinRuntime(pin);
+              rt.mode = 'OUTPUT'; rt.pwmValue = -1;
+              if (pin === csnPin) rt.outputValue = 1;
+            }
+            pinRuntime(12).mode = 'INPUT';
+            dirty = true;
+          }
+          const { problem } = radioReady(mcu, radio);
+          if (problem && !radio.warned) {
+            radio.warned = true;
+            st.logs.push({
+              timestamp: new Date().toLocaleTimeString(), level: 'warn',
+              message: `radio.begin() failed: ${problem}`,
+            });
+          }
+          return problem === null;
+        },
+        radioSetChannel(cePin, csnPin, channel) {
+          radioStateFor(st, cePin, csnPin).channel = clamp(Math.trunc(channel), 0, 125);
+        },
+        radioOpenWritingPipe(cePin, csnPin, address) {
+          radioStateFor(st, cePin, csnPin).writingAddress = address;
+        },
+        radioOpenReadingPipe(cePin, csnPin, pipe, address) {
+          radioStateFor(st, cePin, csnPin).readingAddresses.set(clamp(pipe, 0, 5), address);
+        },
+        radioCloseReadingPipe(cePin, csnPin, pipe) {
+          radioStateFor(st, cePin, csnPin).readingAddresses.delete(clamp(pipe, 0, 5));
+        },
+        radioStartListening(cePin, csnPin, listening) {
+          const radio = radioStateFor(st, cePin, csnPin);
+          radio.listening = listening;
+          resolveNrfModule(mcu, radio);
+        },
+        radioWrite(cePin, csnPin, packet) {
+          const radio = radioStateFor(st, cePin, csnPin);
+          const { comp, problem } = radioReady(mcu, radio);
+          // No begin(), powered down, still listening, unwired or 5V on
+          // VCC: the packet never leaves the module.
+          if (!comp || problem || !radio.begun || radio.poweredDown || radio.listening) return false;
+          const channel = radioChannel(radio, comp);
+          const address = radioWritingAddress(radio, comp);
+          let acked = false;
+          for (const otherMcu of mcuComps) {
+            const otherState = mcuStates.get(otherMcu.id)!;
+            for (const other of otherState.radios.values()) {
+              if (other === radio || !other.begun || !other.listening || other.poweredDown) continue;
+              const target = radioReady(otherMcu, other);
+              if (!target.comp || target.problem || target.comp.id === comp.id) continue;
+              if (radioChannel(other, target.comp) !== channel) continue;
+              if (!radioReadingAddresses(other, target.comp).includes(address)) continue;
+              if (other.rxQueue.length < 6) {
+                other.rxQueue.push({
+                  bytes: [...packet.bytes],
+                  values: packet.values ? [...packet.values] : undefined,
+                  isFloat: packet.isFloat,
+                });
+              }
+              other.lastRxMs = s.clockMs;
+              acked = true;
+            }
+          }
+          radio.txCount++;
+          radio.lastTxMs = s.clockMs;
+          // Real write() returns true only when a receiver ACKs.
+          return acked;
+        },
+        radioAvailable(cePin, csnPin) {
+          const radio = radioStateFor(st, cePin, csnPin);
+          const { comp, problem } = radioReady(mcu, radio);
+          return Boolean(comp && !problem && radio.begun && radio.listening &&
+            !radio.poweredDown && radio.rxQueue.length > 0);
+        },
+        radioRead(cePin, csnPin) {
+          const radio = radioStateFor(st, cePin, csnPin);
+          const { comp, problem } = radioReady(mcu, radio);
+          if (!comp || problem || !radio.begun || !radio.listening || radio.poweredDown) return null;
+          const packet = radio.rxQueue.shift() ?? null;
+          if (packet) radio.rxCount++;
+          return packet;
+        },
+        radioConfig(cePin, csnPin, action, arg) {
+          const radio = radioStateFor(st, cePin, csnPin);
+          switch (action) {
+            case 'setPALevel': radio.paLevel = clamp(Math.trunc(arg ?? 1), 0, 3); return radio.paLevel;
+            case 'getPALevel': return radio.paLevel;
+            case 'getChannel': {
+              const { comp } = radioReady(mcu, radio);
+              return comp ? radioChannel(radio, comp) : (radio.channel ?? 76);
+            }
+            case 'setDataRate': radio.dataRate = clamp(Math.trunc(arg ?? 0), 0, 2); return 1;
+            case 'setAutoAck': radio.autoAck = Boolean(arg); return 0;
+            case 'powerUp': radio.poweredDown = false; return 0;
+            case 'powerDown': radio.poweredDown = true; return 0;
+            case 'isChipConnected': {
+              const { comp, problem } = radioReady(mcu, radio);
+              return comp && !problem ? 1 : 0;
+            }
+            case 'flush_rx': radio.rxQueue = []; return 0;
+            case 'printDetails': {
+              const { comp, problem } = radioReady(mcu, radio);
+              const message = comp && !problem
+                ? `nRF24L01 channel=${radioChannel(radio, comp)} writing=${radioWritingAddress(radio, comp)} reading=${radioReadingAddresses(radio, comp).join(',')} listening=${radio.listening ? 'yes' : 'no'}`
+                : `nRF24L01 not responding: ${problem}`;
+              st.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'info', message });
+              return 0;
+            }
+            default: return 0; // setRetries/setCRCLength/... accepted
+          }
+        },
         interruptPinLevel(pin) {
           const pinId = pinIdOf(mcu, pin);
           if (!pinId) return null;
@@ -840,7 +1099,7 @@ export class CircuitPhysicsEngine {
           if (!wired) return null;
           const voltage = pinNetVoltage(pin);
           if (voltage === null) return null;
-          return voltage > logicV * 0.5 ? 1 : 0;
+          return voltage - ownGndVoltage() > logicV * 0.5 ? 1 : 0;
         },
         nowMs() {
           return s.clockMs;
@@ -1008,6 +1267,34 @@ export class CircuitPhysicsEngine {
           if (action === 'getBPM') return Math.round(bpm);
           if (action === 'getSpO2') return Math.round(spo2);
           return 0;
+        },
+        gy87Read() {
+          const circuit = ensureSolved();
+          // The GY-87 wired to THIS board's I2C pins (A4/A5, or the
+          // top SDA/SCL header — same nets). Swapped SDA/SCL, missing
+          // wires or no power = no chip answers, like real hardware.
+          const [sdaPin, sclPin] = i2cPins(mcu);
+          const sensor = env.components.find((c) => c.defId === 'gy87-imu' &&
+            circuit.rootOf(c.id, 'sda') === circuit.rootOf(mcu.id, sdaPin) &&
+            circuit.rootOf(c.id, 'scl') === circuit.rootOf(mcu.id, sclPin));
+          if (!sensor) return null;
+          const supply = gy87Supply(circuitVoltage, sensor);
+          if (!supply.ok) return null;
+          // Common ground with this board is required for I2C levels.
+          if (circuit.rootOf(sensor.id, 'gnd') !== mcuGndRoot(circuitRootOf, mcu)) return null;
+          const orientation = gy87OrientationFromProps(sensor.properties);
+          const rates = gy87RatesFor(s, sensor, s.clockMs);
+          const r = gy87Reading(orientation, rates);
+          return {
+            ax: r.ax, ay: r.ay, az: r.az,
+            gx: r.gx, gy: r.gy, gz: r.gz,
+            magX: r.magX, magY: r.magY, magZ: r.magZ,
+            headingDeg: r.headingDeg,
+            pressurePa: r.pressurePa,
+            temperatureC: r.temperatureC,
+            altitudeM: r.altitudeM,
+            pitchDeg: r.pitchDeg, rollDeg: r.rollDeg, yawDeg: r.yawDeg,
+          };
         },
         lcdInit(_address, _cols, _rows) {
           st.lcdInitialized = true;
@@ -1296,6 +1583,211 @@ function rfidSelectedCard(p: Record<string, any>): RfidCard | null {
   const idx = clamp(Math.trunc(Number(p.selectedCardIndex ?? 0)) || 0, 0, cards.length - 1);
   return cards[idx];
 }
+/* ------------------------- wireless modules ------------------------- */
+/**
+ * nRF24L01 + HC-05 model, shared by the host (code calls), the stamps
+ * (STATE/IRQ pins) and the element states (linked/searching indicator),
+ * so all three always agree.
+ *
+ * nRF24: module properties (channel, pipe address) are the module's
+ * configured defaults; radio.setChannel()/openWritingPipe()/
+ * openReadingPipe() in code override them, exactly like the real chip.
+ * Two modules talk when both are powered at 3.3V (5V = overvoltage, no
+ * work), wired over SPI + CE/CSN, on the same channel, and the sender's
+ * writing-pipe address equals a receiver reading-pipe address.
+ *
+ * HC-05: properties set role (master/slave), own device name and the
+ * name to pair with. A master pairs with the slave whose device name it
+ * asks for (or that asks for the master). Bytes then travel between the
+ * Arduinos wired crossed TX->RXD / TXD->RX to each module.
+ */
+type RootOf = (compId: string, pinId: string) => string;
+type PinVoltage = (compId: string, pinId: string) => number;
+
+function nrfChannelProp(p: Record<string, any>): number {
+  const ch = Math.trunc(Number(p.channel ?? 76));
+  return Number.isFinite(ch) ? clamp(ch, 0, 125) : 76;
+}
+function nrfAddressProp(p: Record<string, any>): string {
+  const addr = String(p.pipeAddress ?? '00001').trim();
+  return addr || '00001';
+}
+function hc05Role(p: Record<string, any>): 'master' | 'slave' {
+  return String(p.role || 'slave').toLowerCase() === 'master' ? 'master' : 'slave';
+}
+function hc05Name(p: Record<string, any>): string {
+  return String(p.deviceName ?? 'HC-05').trim() || 'HC-05';
+}
+function hc05PairWith(p: Record<string, any>): string {
+  return String(p.pairWith ?? 'HC-05').trim();
+}
+/** Master/slave pair that asked for each other by name. */
+function hc05Paired(a: Comp, b: Comp): boolean {
+  if (a.id === b.id) return false;
+  const pa = a.properties || {};
+  const pb = b.properties || {};
+  const ra = hc05Role(pa);
+  const rb = hc05Role(pb);
+  if (ra === rb) return false; // two masters / two slaves never pair
+  const master = ra === 'master' ? pa : pb;
+  const slave = ra === 'master' ? pb : pa;
+  const eq = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
+  return eq(hc05PairWith(master), hc05Name(slave)) ||
+    (hc05PairWith(slave) !== '' && eq(hc05PairWith(slave), hc05Name(master)));
+}
+/** HC-05 supply: breakout boards take 3.6-6V (onboard regulator); the sim
+ *  also accepts a 3.3V rail. Above ~6.2V is overvoltage. */
+function hc05Supply(voltage: PinVoltage, comp: Comp): { volts: number; ok: boolean; over: boolean } {
+  const volts = voltage(comp.id, 'vcc') - voltage(comp.id, 'gnd');
+  return { volts, ok: volts >= 3.0 && volts <= 6.2, over: volts > 6.2 };
+}
+/** EN pin: pulled up inside the module, so unwired = enabled; wired to
+ *  GND (LOW) disables the module like real hardware. */
+function hc05Enabled(voltage: PinVoltage, comp: Comp): boolean {
+  return voltage(comp.id, 'en') - voltage(comp.id, 'gnd') > 1.5;
+}
+/**
+ * GY-87 supply: VCC_IN takes 5V through the onboard regulator, or
+ * feed 3V3 directly at 3.3V. Either rail in range = powered.
+ */
+function gy87Supply(voltage: PinVoltage, comp: Comp): { volts: number; ok: boolean; over: boolean } {
+  const vccIn = voltage(comp.id, 'vcc') - voltage(comp.id, 'gnd');
+  const v33 = voltage(comp.id, 'v33') - voltage(comp.id, 'gnd');
+  const ok = (vccIn >= 3.0 && vccIn <= 5.6) || (v33 >= 2.7 && v33 <= 3.6);
+  return { volts: Math.max(vccIn, v33), ok, over: vccIn > 5.6 || v33 > 3.6 };
+}
+/**
+ * Gyroscope rates from how fast the tilt panel is actually moving:
+ * angle change since the last solve divided by elapsed virtual
+ * time. A still board reads 0; rates linger ~300 ms after the last
+ * movement (panel + sketch see the same value within a tick), then
+ * fall back to zero. Sign convention (see gy87.ts): gx = roll rate,
+ * gy = -pitch rate (pitch rotates about the left-pointing Y axis),
+ * gz = -yaw rate (compass yaw is clockwise from above).
+ */
+function gy87RatesFor(s: Session, comp: Comp, nowMs: number): Gy87Rates {
+  const o = gy87OrientationFromProps(comp.properties);
+  let entry = s.gy87ByComp.get(comp.id);
+  if (!entry) {
+    entry = {
+      pitchDeg: o.pitchDeg, rollDeg: o.rollDeg, yawDeg: o.yawDeg,
+      lastSeenMs: nowMs, lastChangeMs: -Infinity,
+      rates: { gxDegPerSec: 0, gyDegPerSec: 0, gzDegPerSec: 0 },
+    };
+    s.gy87ByComp.set(comp.id, entry);
+    return entry.rates;
+  }
+  const dPitch = o.pitchDeg - entry.pitchDeg;
+  const dRoll = o.rollDeg - entry.rollDeg;
+  let dYaw = o.yawDeg - entry.yawDeg;
+  if (dYaw > 180) dYaw -= 360;
+  if (dYaw < -180) dYaw += 360;
+  if (dPitch !== 0 || dRoll !== 0 || dYaw !== 0) {
+    const dtSec = Math.max((nowMs - entry.lastSeenMs) / 1000, 0.05);
+    const cap = (v: number) => clamp(v / dtSec, -2000, 2000);
+    entry.rates = { gxDegPerSec: cap(dRoll), gyDegPerSec: cap(-dPitch), gzDegPerSec: cap(-dYaw) };
+    entry.pitchDeg = o.pitchDeg;
+    entry.rollDeg = o.rollDeg;
+    entry.yawDeg = o.yawDeg;
+    entry.lastChangeMs = nowMs;
+  } else if (nowMs - entry.lastChangeMs > 300) {
+    entry.rates = { gxDegPerSec: 0, gyDegPerSec: 0, gzDegPerSec: 0 };
+  }
+  entry.lastSeenMs = nowMs;
+  return entry.rates;
+}
+/** nRF24L01 supply: 3.3V ONLY. 5V on VCC burns the real chip. */
+function nrfSupply(voltage: PinVoltage, comp: Comp): { volts: number; ok: boolean; over: boolean } {
+  const volts = voltage(comp.id, 'vcc') - voltage(comp.id, 'gnd');
+  return { volts, ok: volts >= 2.7 && volts <= 3.6, over: volts > 3.6 };
+}
+function mcuGndRoot(rootOf: RootOf, mcu: Comp): string {
+  return rootOf(mcu.id, mcu.defId === 'arduino-uno' ? 'gnd-1' : 'gnd-l');
+}
+/**
+ * Is this nRF module really wired to this MCU (SPI D11/D12/D13, CE/CSN on
+ * some digital pins, common GND) and powered at 3.3V? Returns the reason
+ * it cannot work, for the begin() failure log / panel warning.
+ */
+function nrfWiringProblem(
+  env: SimulationEnvironmentInput, rootOf: RootOf, voltage: PinVoltage,
+  mcu: Comp, comp: Comp,
+): string | null {
+  const supply = nrfSupply(voltage, comp);
+  if (supply.over) {
+    return `nRF24L01 VCC is ${supply.volts.toFixed(1)}V — this module is 3.3V ONLY and 5V burns it in real life! Wire VCC to the Arduino 3.3V pin.`;
+  }
+  if (!supply.ok) return 'nRF24L01 has no 3.3V power — wire VCC to 3.3V (not 5V!) and GND to GND.';
+  if (rootOf(comp.id, 'gnd') !== mcuGndRoot(rootOf, mcu)) {
+    return 'nRF24L01 GND is not joined to the Arduino GND (common ground).';
+  }
+  if (mcu.defId !== 'arduino-uno' ||
+      rootOf(comp.id, 'sck') !== rootOf(mcu.id, 'd13') ||
+      rootOf(comp.id, 'mosi') !== rootOf(mcu.id, 'd11') ||
+      rootOf(comp.id, 'miso') !== rootOf(mcu.id, 'd12')) {
+    return 'nRF24L01 SPI wiring incomplete — SCK->D13, MOSI->D11, MISO->D12, plus CE/CSN to the pins in RF24 radio(CE, CSN).';
+  }
+  void env;
+  return null;
+}
+/** Effective channel/address of a radio: code overrides module properties. */
+function radioChannel(radio: RadioState | undefined, comp: Comp): number {
+  return radio?.channel ?? nrfChannelProp(comp.properties || {});
+}
+function radioWritingAddress(radio: RadioState | undefined, comp: Comp): string {
+  return radio?.writingAddress ?? nrfAddressProp(comp.properties || {});
+}
+function radioReadingAddresses(radio: RadioState | undefined, comp: Comp): string[] {
+  if (radio && radio.readingAddresses.size > 0) return [...radio.readingAddresses.values()];
+  return [nrfAddressProp(comp.properties || {})];
+}
+/** The RadioState bound to a module component, whichever board owns it. */
+function radioForModule(s: Session, moduleId: string): { mcuId: string; radio: RadioState } | null {
+  for (const [mcuId, st] of s.mcus.entries()) {
+    for (const radio of st.radios.values()) {
+      if (radio.moduleId === moduleId) return { mcuId, radio };
+    }
+  }
+  return null;
+}
+/**
+ * Linked = a powered partner module on the same channel with a matching
+ * pipe address (my writing = their reading, their writing = my reading,
+ * or the same configured address when no code has opened pipes yet).
+ */
+function nrfLinkedPartner(
+  env: SimulationEnvironmentInput, s: Session, voltage: PinVoltage, comp: Comp,
+): Comp | null {
+  if (!nrfSupply(voltage, comp).ok) return null;
+  const mine = radioForModule(s, comp.id)?.radio;
+  const myChannel = radioChannel(mine, comp);
+  const myWrite = radioWritingAddress(mine, comp);
+  const myRead = radioReadingAddresses(mine, comp);
+  for (const other of env.components) {
+    if (other.defId !== 'nrf24l01' || other.id === comp.id) continue;
+    if (!nrfSupply(voltage, other).ok) continue;
+    const theirs = radioForModule(s, other.id)?.radio;
+    if (radioChannel(theirs, other) !== myChannel) continue;
+    const theirWrite = radioWritingAddress(theirs, other);
+    const theirRead = radioReadingAddresses(theirs, other);
+    if (theirRead.includes(myWrite) || myRead.includes(theirWrite)) return other;
+  }
+  return null;
+}
+/** Paired + powered HC-05 partner, if any. */
+function hc05LinkedPartner(
+  env: SimulationEnvironmentInput, voltage: PinVoltage, comp: Comp,
+): Comp | null {
+  const mine = hc05Supply(voltage, comp);
+  if (!mine.ok || !hc05Enabled(voltage, comp)) return null;
+  for (const other of env.components) {
+    if (other.defId !== 'hc05-bluetooth' || other.id === comp.id) continue;
+    if (!hc05Paired(comp, other)) continue;
+    if (hc05Supply(voltage, other).ok && hc05Enabled(voltage, other)) return other;
+  }
+  return null;
+}
+
 function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: number): SolvedCircuit {
   const warnings: string[] = [];
   const ds = new DisjointSet();
@@ -1318,6 +1810,13 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
       const gndPins = comp.defId === 'arduino-uno' ? ['gnd-top', 'gnd-1', 'gnd-2'] : ['gnd-l', 'gnd-r'];
       for (let i = 1; i < gndPins.length; i++) {
         ds.union(nodeKey(comp.id, gndPins[0]), nodeKey(comp.id, gndPins[i]));
+      }
+      if (comp.defId === 'arduino-uno') {
+        // Real R3: top SDA/SCL header pins are the A4/A5 nets, and
+        // IOREF carries the board's 5V I/O reference.
+        ds.union(nodeKey(comp.id, 'sda'), nodeKey(comp.id, 'a4'));
+        ds.union(nodeKey(comp.id, 'scl'), nodeKey(comp.id, 'a5'));
+        ds.union(nodeKey(comp.id, 'ioref'), nodeKey(comp.id, '5v'));
       }
     }
   }
@@ -1420,6 +1919,8 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           // USB-powered board: 5V and 3.3V rails relative to its GND.
           thevenin(`${comp.id}:5v`, comp.id, '5v', comp.id, 'gnd-1', 5, 0.5);
           thevenin(`${comp.id}:3v3`, comp.id, '3v3', comp.id, 'gnd-1', 3.3, 1);
+          R(`${comp.id}:aref-in`, comp.id, 'aref', comp.id, 'gnd-1', 1000000);
+          R(`${comp.id}:reset-pullup`, comp.id, 'reset', comp.id, '5v', 10000);
           stampMcuPins(comp, s, thevenin, R);
           break;
         }
@@ -1633,13 +2134,15 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           const vs = vOf('vs');
           const logicOk = vOf('vcc5') >= 3.5 || vs >= 6; // onboard 5V regulator from VS
           const dutyOf = (enPin: string): number => {
-            // PWM duty from the MCU pin wired to EN, else EN voltage ratio.
+            // PWM duty from whichever MCU pin is wired to EN (the driver
+            // may belong to the second Arduino, e.g. the Glove Car), else
+            // the EN voltage ratio.
             const enRoot = rootOf(comp.id, enPin);
             for (const [key, rt] of s.pins.entries()) {
               if (rt.pwmValue < 0) continue;
-              const pin = Number(key.split(':')[1]);
-              const mcu = env.components.find((c) => isMcu(c.defId));
-              if (!mcu) break;
+              const [mcuId, pin] = splitPinKey(key);
+              const mcu = env.components.find((c) => c.id === mcuId && isMcu(c.defId));
+              if (!mcu) continue;
               const pinId = mcuPinIdForNumber(mcu.defId, pin);
               if (pinId && rootOf(mcu.id, pinId) === enRoot) return rt.pwmValue / 255;
             }
@@ -1744,6 +2247,63 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           R(`${comp.id}:load`, comp.id, 'vin', comp.id, 'gnd', 3300);
           R(`${comp.id}:sda`, comp.id, 'sda', comp.id, 'vin', 4700);
           R(`${comp.id}:scl`, comp.id, 'scl', comp.id, 'vin', 4700);
+          break;
+        }
+        case 'gy87-imu': {
+          // Load on both supply rails + I2C pull-ups to the module
+          // rail (the real board has them), FSYNC input, INTA idle
+          // low, DRDY high while the compass is powered.
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 1000);
+          R(`${comp.id}:load33`, comp.id, 'v33', comp.id, 'gnd', 1000);
+          R(`${comp.id}:sda-pullup`, comp.id, 'sda', comp.id, 'vcc', 4700);
+          R(`${comp.id}:scl-pullup`, comp.id, 'scl', comp.id, 'vcc', 4700);
+          R(`${comp.id}:fsync-in`, comp.id, 'fsync', comp.id, 'gnd', 100000);
+          R(`${comp.id}:inta`, comp.id, 'inta', comp.id, 'gnd', 100000);
+          const prevVoltage: PinVoltage = (c, pin) =>
+            voltageOfRoot(result, netIndexByRoot, referenceRoot, rootOf(c, pin));
+          const poweredPrev = gy87Supply(prevVoltage, comp).ok;
+          if (poweredPrev || stampIteration === 0) {
+            thevenin(`${comp.id}:drdy`, comp.id, 'drdy', comp.id, 'gnd', 3.3, 100);
+          } else {
+            R(`${comp.id}:drdy`, comp.id, 'drdy', comp.id, 'gnd', 100000);
+          }
+          break;
+        }
+        case 'nrf24l01': {
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 1000);
+          for (const pinId of ['ce', 'csn', 'sck', 'mosi', 'miso']) {
+            R(`${comp.id}:${pinId}`, comp.id, pinId, comp.id, 'gnd', 100000);
+          }
+          // IRQ is active LOW: it falls when a packet is waiting unread,
+          // idles HIGH otherwise (only while the chip is powered at 3.3V).
+          const prevVoltage: PinVoltage = (c, pin) =>
+            voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(c, pin), rootOf(c, 'gnd')) +
+            voltageOfRoot(result, netIndexByRoot, referenceRoot, rootOf(c, 'gnd'));
+          const poweredPrev = nrfSupply(prevVoltage, comp).ok;
+          const queued = (radioForModule(s, comp.id)?.radio.rxQueue.length ?? 0) > 0;
+          if (poweredPrev || stampIteration === 0) {
+            thevenin(`${comp.id}:irq`, comp.id, 'irq', comp.id, 'gnd', queued ? 0 : 3.3, 100);
+          } else {
+            R(`${comp.id}:irq`, comp.id, 'irq', comp.id, 'gnd', 100000);
+          }
+          break;
+        }
+        case 'hc05-bluetooth': {
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 500);
+          R(`${comp.id}:rxd`, comp.id, 'rxd', comp.id, 'gnd', 100000);
+          R(`${comp.id}:txd`, comp.id, 'txd', comp.id, 'gnd', 100000);
+          // EN has an internal pull-up: unwired = enabled, GND = disabled.
+          R(`${comp.id}:en-pullup`, comp.id, 'en', comp.id, 'vcc', 10000);
+          // STATE goes HIGH while paired (linked), LOW while searching.
+          const prevVoltage: PinVoltage = (c, pin) =>
+            voltageOfRoot(result, netIndexByRoot, referenceRoot, rootOf(c, pin));
+          const poweredPrev = hc05Supply(prevVoltage, comp).ok;
+          const linked = poweredPrev && hc05LinkedPartner(env, prevVoltage, comp) !== null;
+          if (poweredPrev || stampIteration === 0) {
+            thevenin(`${comp.id}:state`, comp.id, 'state', comp.id, 'gnd', linked ? 3.3 : 0, 100);
+          } else {
+            R(`${comp.id}:state`, comp.id, 'state', comp.id, 'gnd', 100000);
+          }
           break;
         }
         case 'breadboard-half':
@@ -2442,6 +3002,128 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         };
         break;
       }
+      case 'gy87-imu': {
+        const supply = gy87Supply(pinVoltage, comp);
+        const orientation = gy87OrientationFromProps(p);
+        const rates = gy87RatesFor(s, comp, s.clockMs);
+        const r = gy87Reading(orientation, rates);
+        // I2C wired to some MCU on the canvas (SDA->A4/SDA, SCL->A5/SCL)?
+        const i2cWired = mcuComps.some((mcu) => {
+          const [sdaPin, sclPin] = mcu.defId === 'esp32-devkit' ? ['d21', 'd22'] : ['a4', 'a5'];
+          return rootOf(comp.id, 'sda') === rootOf(mcu.id, sdaPin) &&
+            rootOf(comp.id, 'scl') === rootOf(mcu.id, sclPin) &&
+            rootOf(comp.id, 'gnd') === mcuGndRoot(rootOf, mcu);
+        });
+        const live = supply.ok && i2cWired;
+        state.voltageDrop = supply.volts;
+        state.currentAmps = Math.abs(branchCurrent(`${comp.id}:load`));
+        state.isPowered = supply.ok;
+        state.operatingRatio = live ? 1 : supply.ok ? 0.5 : 0;
+        if (supply.over) {
+          warnings.push(`GY-87 supply is ${supply.volts.toFixed(1)}V — VCC_IN takes 5V, 3V3 takes 3.3V, not more.`);
+        }
+        const round2 = (v: number) => Math.round(v * 100) / 100;
+        state.customMetrics = {
+          status: live ? 'live' : supply.ok ? 'no-i2c' : 'off',
+          powered: supply.ok ? 'yes' : 'no',
+          i2cWired: i2cWired ? 'yes' : 'no',
+          supplyVoltage: round2(supply.volts),
+          pitchDeg: round2(r.pitchDeg), rollDeg: round2(r.rollDeg), yawDeg: round2(r.yawDeg),
+          altitudeM: round2(r.altitudeM), temperatureC: round2(r.temperatureC),
+          headingDeg: round2(r.headingDeg),
+          pressurePa: Math.round(r.pressurePa), pressureHpa: round2(r.pressureHpa),
+          ax: round2(r.ax), ay: round2(r.ay), az: round2(r.az),
+          gxDegPerSec: Math.round(r.gxDegPerSec), gyDegPerSec: Math.round(r.gyDegPerSec),
+          gzDegPerSec: Math.round(r.gzDegPerSec),
+          magX: round2(r.magX), magY: round2(r.magY), magZ: round2(r.magZ),
+          warning: supply.over
+            ? '⚠ Supply too high — VCC_IN = 5V or 3V3 = 3.3V'
+            : !supply.ok ? '⚠ No power — VCC_IN to 5V (or 3V3 to 3.3V), GND to GND'
+            : !i2cWired ? '⚠ Wire SDA→A4 and SCL→A5 (common GND) — no I2C, no readings'
+            : '',
+        };
+        break;
+      }
+      case 'nrf24l01': {
+        const supply = nrfSupply(pinVoltage, comp);
+        const bound = radioForModule(s, comp.id);
+        const radio = bound?.radio;
+        const partner = nrfLinkedPartner(env, s, pinVoltage, comp);
+        const status = supply.over ? 'overvoltage'
+          : !supply.ok ? 'off'
+          : partner ? 'linked' : 'searching';
+        state.voltageDrop = supply.volts;
+        state.currentAmps = Math.abs(branchCurrent(`${comp.id}:load`));
+        state.isPowered = supply.ok;
+        state.operatingRatio = status === 'linked' ? 1 : status === 'searching' ? 0.5 : 0;
+        if (supply.over) {
+          state.isBurnedOut = true;
+          state.burnoutReason = `nRF24L01 VCC is ${supply.volts.toFixed(1)}V — 3.3V ONLY! 5V burns this module in real life. Wire VCC to the 3.3V pin.`;
+          warnings.push(state.burnoutReason);
+        }
+        const role = radio?.listening ? 'RECEIVER'
+          : radio?.writingAddress ? 'TRANSMITTER'
+          : String(p.role || 'transmitter').toUpperCase();
+        state.customMetrics = {
+          status,
+          linked: status === 'linked' ? 'yes' : 'no',
+          supplyVoltage: Math.round(supply.volts * 100) / 100,
+          channel: radioChannel(radio, comp),
+          pipeAddress: radio?.listening
+            ? radioReadingAddresses(radio, comp)[0]
+            : radioWritingAddress(radio, comp),
+          role,
+          partnerId: partner?.id ?? '',
+          txCount: radio?.txCount ?? 0,
+          rxCount: radio?.rxCount ?? 0,
+          queued: radio?.rxQueue.length ?? 0,
+          warning: supply.over
+            ? '⚠ 5V on VCC — 3.3V ONLY, module will burn!'
+            : !supply.ok ? '⚠ No power — VCC to 3.3V (not 5V), GND to GND'
+            : status === 'searching' ? 'Searching… same channel + pipe address as partner?'
+            : '',
+        };
+        break;
+      }
+      case 'hc05-bluetooth': {
+        const supply = hc05Supply(pinVoltage, comp);
+        const enabled = hc05Enabled(pinVoltage, comp);
+        const partner = hc05LinkedPartner(env, pinVoltage, comp);
+        const status = supply.over ? 'overvoltage'
+          : !supply.ok ? 'off'
+          : !enabled ? 'disabled'
+          : partner ? 'linked' : 'searching';
+        const activity = s.btByComp.get(comp.id);
+        state.voltageDrop = supply.volts;
+        state.currentAmps = Math.abs(branchCurrent(`${comp.id}:load`));
+        state.isPowered = supply.ok && enabled;
+        state.operatingRatio = status === 'linked' ? 1 : status === 'searching' ? 0.5 : 0;
+        if (supply.over) {
+          state.isBurnedOut = true;
+          state.burnoutReason = `HC-05 VCC is ${supply.volts.toFixed(1)}V — feed it 5V (3.6-6V), not more.`;
+          warnings.push(state.burnoutReason);
+        }
+        state.customMetrics = {
+          status,
+          linked: status === 'linked' ? 'yes' : 'no',
+          supplyVoltage: Math.round(supply.volts * 100) / 100,
+          role: hc05Role(p),
+          deviceName: hc05Name(p),
+          pairWith: hc05PairWith(p),
+          partnerId: partner?.id ?? '',
+          partnerName: partner ? hc05Name(partner.properties || {}) : '',
+          txBytes: activity?.tx ?? 0,
+          rxBytes: activity?.rx ?? 0,
+          warning: supply.over
+            ? '⚠ VCC too high — HC-05 takes 3.6-6V'
+            : !supply.ok ? '⚠ No power — VCC to 5V, GND to GND'
+            : !enabled ? '⚠ EN pin is LOW — module disabled'
+            : status === 'searching'
+              ? `Searching… pair a ${hc05Role(p) === 'master' ? 'slave named "' + hc05PairWith(p) + '"' : 'master asking for "' + hc05Name(p) + '"'}`
+              : '',
+        };
+        break;
+      }
       case 'breadboard-half':
       case 'breadboard-full': {
         const railV = Math.max(
@@ -2526,10 +3208,13 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
       ? [...Array(14).keys(), 14, 15, 16, 17, 18, 19]
       : [2, 4, 21, 22];
     const pins: Record<string, McuPinState> = {};
+    // Levels relative to this board's own ground (wireless boards share
+    // no ground wire, so absolute net voltages float).
+    const gndVoltage = pinVoltage(mcu.id, mcu.defId === 'arduino-uno' ? 'gnd-1' : 'gnd-l');
     for (const pin of pinNumbers) {
       const rt = s.pins.get(`${mcu.id}:${pin}`) ?? { mode: 'INPUT' as const, outputValue: 0 as const, pwmValue: -1 };
       const pinId = mcuPinIdForNumber(mcu.defId, pin)!;
-      const voltage = pinVoltage(mcu.id, pinId);
+      const voltage = pinVoltage(mcu.id, pinId) - gndVoltage;
       const label = pin >= 14 && mcu.defId === 'arduino-uno' ? `A${pin - 14}` : String(pin);
       pins[label] = {
         pinNumber: label,
