@@ -11,7 +11,10 @@ type SerialStateListener = (state: { isConnected: boolean; baudRate: BaudRate })
 
 class SerialCommunicationBridge {
   private messages: SerialMessage[] = [];
-  private inputQueue: string[] = []; // FIFO queue of user inputs awaiting MCU execution
+  private inputQueue: string[] = []; // legacy single-board FIFO (first MCU)
+  // Per-board input queues for multi-Arduino projects, keyed by MCU id:
+  // text typed into Arduino 2's monitor must reach only Arduino 2's RX.
+  private inputQueuesByMcu = new Map<string, string[]>();
   private messageListeners: Set<SerialMessageListener> = new Set();
   private stateListeners: Set<SerialStateListener> = new Set();
   private baudRate: BaudRate = 9600;
@@ -99,12 +102,16 @@ class SerialCommunicationBridge {
     this.lineEnding = ending;
   }
 
-  public getMessages(): SerialMessage[] {
-    return [...this.messages];
+  public getMessages(mcuId?: string): SerialMessage[] {
+    if (!mcuId) return [...this.messages];
+    // A board's monitor shows its own lines plus system messages.
+    return this.messages.filter(m => !m.mcuId || m.mcuId === mcuId);
   }
 
-  public clearMessages() {
-    this.messages = [];
+  public clearMessages(mcuId?: string) {
+    this.messages = mcuId
+      ? this.messages.filter(m => m.mcuId && m.mcuId !== mcuId)
+      : [];
   }
 
   // --- Message Sending & Ingestion ---
@@ -113,14 +120,20 @@ class SerialCommunicationBridge {
    * Called when a user types data into the Serial Monitor input bar and clicks Send or presses Enter.
    * Delivers the string to the input queue for the running simulation loop to consume via Serial.read().
    */
-  public sendFromUser(rawText: string, overrideEnding?: LineEnding): SerialMessage {
+  public sendFromUser(rawText: string, overrideEnding?: LineEnding, mcuId?: string): SerialMessage {
     const endingMode = overrideEnding ?? this.lineEnding;
     const option = LINE_ENDING_OPTIONS.find(o => o.id === endingMode);
     const suffix = option ? option.suffix : '\n';
     const finalPayload = rawText + suffix;
 
-    // Push into input queue for MCU interpreter
-    this.inputQueue.push(finalPayload);
+    // Push into that board's input queue for the MCU interpreter
+    if (mcuId) {
+      const queue = this.inputQueuesByMcu.get(mcuId) || [];
+      queue.push(finalPayload);
+      this.inputQueuesByMcu.set(mcuId, queue);
+    } else {
+      this.inputQueue.push(finalPayload);
+    }
 
     // Create Outgoing message record
     const msg: SerialMessage = {
@@ -129,7 +142,8 @@ class SerialCommunicationBridge {
       rawTime: Date.now(),
       text: rawText,
       type: 'outgoing',
-      bytesCount: new TextEncoder().encode(finalPayload).length
+      bytesCount: new TextEncoder().encode(finalPayload).length,
+      mcuId
     };
 
     this.notifyMessage(msg);
@@ -139,14 +153,15 @@ class SerialCommunicationBridge {
   /**
    * Called by the microcontroller simulation loop when Serial.print() or Serial.println() executes.
    */
-  public writeFromMcu(text: string, type: SerialMessageType = 'incoming'): SerialMessage {
+  public writeFromMcu(text: string, type: SerialMessageType = 'incoming', mcuId?: string): SerialMessage {
     const msg: SerialMessage = {
       id: `in-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
       timestamp: this.formatCurrentTime(),
       rawTime: Date.now(),
       text: text,
       type: type,
-      bytesCount: new TextEncoder().encode(text).length
+      bytesCount: new TextEncoder().encode(text).length,
+      mcuId
     };
 
     this.notifyMessage(msg);
@@ -165,25 +180,27 @@ class SerialCommunicationBridge {
     return msg;
   }
 
-  public addWarningMessage(text: string): SerialMessage {
+  public addWarningMessage(text: string, mcuId?: string): SerialMessage {
     const msg: SerialMessage = {
       id: `warn-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
       timestamp: this.formatCurrentTime(),
       rawTime: Date.now(),
       text: text,
-      type: 'warning'
+      type: 'warning',
+      mcuId
     };
     this.notifyMessage(msg);
     return msg;
   }
 
-  public addErrorMessage(text: string): SerialMessage {
+  public addErrorMessage(text: string, mcuId?: string): SerialMessage {
     const msg: SerialMessage = {
       id: `err-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
       timestamp: this.formatCurrentTime(),
       rawTime: Date.now(),
       text: text,
-      type: 'error'
+      type: 'error',
+      mcuId
     };
     this.notifyMessage(msg);
     return msg;
@@ -217,6 +234,19 @@ class SerialCommunicationBridge {
    */
   public clearInputQueue() {
     this.inputQueue = [];
+    this.inputQueuesByMcu.clear();
+  }
+
+  /**
+   * Take everything typed into one board's monitor since the last drain,
+   * as one string for the engine's serialInputByMcu. The legacy queue
+   * (no board chosen) drains into the first board.
+   */
+  public drainInputForMcu(mcuId: string, isFirstMcu: boolean): string {
+    const queue = this.inputQueuesByMcu.get(mcuId) || [];
+    this.inputQueuesByMcu.set(mcuId, []);
+    const legacy = isFirstMcu ? this.inputQueue.splice(0) : [];
+    return [...legacy, ...queue].join('');
   }
 
   private formatCurrentTime(): string {

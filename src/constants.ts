@@ -80,6 +80,9 @@ export interface ComponentSequentialGuide {
 export interface CircuitResult {
   connections: CustomConnection[];
   code: string;
+  /** Multi-Arduino projects: one sketch per MCU component id.
+   *  `code` stays the first board's sketch for older projects. */
+  sketches?: Record<string, string>;
   wires: WireSuggestion[];
   breadboardGuide?: string; // Step-by-step instructions for breadboard layout
   codeExplanation?: string; // Self-processed explanation of the code

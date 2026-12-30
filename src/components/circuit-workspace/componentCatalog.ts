@@ -1085,6 +1085,11 @@ export interface StarterCodeTemplate {
     components: PlacedComponent[];
     wires: CircuitWire[];
   };
+  /**
+   * Multi-board templates: one sketch per MCU component id in `circuit`.
+   * `code` remains the first board's sketch for single-code callers.
+   */
+  sketches?: Record<string, string>;
 }
 
 export const STARTER_CODE_TEMPLATES: StarterCodeTemplate[] = [
@@ -1603,6 +1608,113 @@ void loop() {
         { id: 'wire-int-6', fromComponentId: 'comp-r220-int', fromPinId: 'pin-b', toComponentId: 'comp-led-int', toPinId: 'anode', color: '#3b82f6' },
         { id: 'wire-int-7', fromComponentId: 'comp-led-int', fromPinId: 'cathode', toComponentId: 'comp-uno-int', toPinId: 'gnd-2', color: '#0f172a' }
       ]
+    }  },
+  {
+    id: 'two-arduino-uart',
+    title: 'Two Arduinos Talking (UART TX/RX)',
+    description: 'Ready circuit placed & wired for you: Arduino 1 sends a value every 800 ms on TX (D1); Arduino 2 receives it on RX (D0), prints it in its own Serial Monitor tab and lights its LED when the value is 150 or more. Cross TX->RX both ways and join GND to GND — remove a wire and the data stops.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: Two Arduinos Talking (UART) — Arduino 1 (sender) ---
+// WIRING (placed & wired for you when you pick this template):
+//   Arduino 1 TX (D1) -> Arduino 2 RX (D0)
+//   Arduino 2 TX (D1) -> Arduino 1 RX (D0)
+//   Arduino 1 GND     -> Arduino 2 GND   (common ground!)
+//   LED on Arduino 2: D13 -> 220 ohm -> LED anode (+), cathode -> GND
+//
+// This board sends a value that climbs 0, 50, 100 ... 250, then repeats.
+// Serial.println() shows in THIS board's Serial Monitor tab AND travels
+// out of the TX pin to the other board. Switch to the "Arduino 2" code
+// tab to see the receiving sketch, and to its Serial Monitor to watch
+// the values arrive.
+
+int value = 0;
+
+void setup() {
+  Serial.begin(9600);
+}
+
+void loop() {
+  Serial.println(value); // to my monitor + out of TX (D1) to Arduino 2
+  value += 50;
+  if (value > 250) value = 0;
+  delay(800);
+}
+`,
+    sketches: {
+      'comp-uno-a': `// --- STEAM Lab: Two Arduinos Talking (UART) — Arduino 1 (sender) ---
+// WIRING (placed & wired for you when you pick this template):
+//   Arduino 1 TX (D1) -> Arduino 2 RX (D0)
+//   Arduino 2 TX (D1) -> Arduino 1 RX (D0)
+//   Arduino 1 GND     -> Arduino 2 GND   (common ground!)
+//   LED on Arduino 2: D13 -> 220 ohm -> LED anode (+), cathode -> GND
+//
+// This board sends a value that climbs 0, 50, 100 ... 250, then repeats.
+// Serial.println() shows in THIS board's Serial Monitor tab AND travels
+// out of the TX pin to the other board. Switch to the "Arduino 2" code
+// tab to see the receiving sketch, and to its Serial Monitor to watch
+// the values arrive.
+
+int value = 0;
+
+void setup() {
+  Serial.begin(9600);
+}
+
+void loop() {
+  Serial.println(value); // to my monitor + out of TX (D1) to Arduino 2
+  value += 50;
+  if (value > 250) value = 0;
+  delay(800);
+}
+`,
+      'comp-uno-b': `// --- STEAM Lab: Two Arduinos Talking (UART) — Arduino 2 (receiver) ---
+// Bytes from Arduino 1 arrive on RX (D0). Serial.available() counts the
+// bytes waiting, Serial.read() takes one byte at a time. The sender
+// transmits digits then a newline, so we rebuild the number digit by
+// digit and act when the newline arrives: print it in THIS board's
+// Serial Monitor and light the LED (D13) for values of 150 or more.
+
+const int LED_PIN = 13;
+int receivedValue = 0;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(LED_PIN, OUTPUT);
+}
+
+void loop() {
+  while (Serial.available() > 0) {
+    int incoming = Serial.read();
+    if (incoming >= '0' && incoming <= '9') {
+      receivedValue = receivedValue * 10 + (incoming - '0');
+    }
+    if (incoming == '\n') {
+      Serial.print("Received ");
+      Serial.println(receivedValue);
+      digitalWrite(LED_PIN, receivedValue >= 150 ? HIGH : LOW);
+      receivedValue = 0;
+    }
+  }
+  delay(50);
+}
+`
+    },
+    circuit: {
+      components: [
+        { id: 'comp-uno-a', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 40, y: 110, rotation: 0, properties: { operatingVoltage: '5V' } },
+        { id: 'comp-uno-b', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 430, y: 110, rotation: 0, properties: { operatingVoltage: '5V' } },
+        { id: 'comp-r220-uart', defId: 'resistor-220', name: 'Resistor (220Ω)', category: 'basic', x: 430, y: 330, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
+        { id: 'comp-led-uart', defId: 'led-5mm', name: 'LED (5mm)', category: 'output', x: 590, y: 330, rotation: 0, properties: { color: 'Red', state: 'OFF', blinkRateMs: 500 } }
+      ],
+      wires: [
+        { id: 'wire-uart-1', fromComponentId: 'comp-uno-a', fromPinId: 'd1', toComponentId: 'comp-uno-b', toPinId: 'd0', color: '#eab308' },
+        { id: 'wire-uart-2', fromComponentId: 'comp-uno-b', fromPinId: 'd1', toComponentId: 'comp-uno-a', toPinId: 'd0', color: '#f97316' },
+        { id: 'wire-uart-3', fromComponentId: 'comp-uno-a', fromPinId: 'gnd-1', toComponentId: 'comp-uno-b', toPinId: 'gnd-1', color: '#0f172a' },
+        { id: 'wire-uart-4', fromComponentId: 'comp-uno-b', fromPinId: 'd13', toComponentId: 'comp-r220-uart', toPinId: 'pin-a', color: '#3b82f6' },
+        { id: 'wire-uart-5', fromComponentId: 'comp-r220-uart', fromPinId: 'pin-b', toComponentId: 'comp-led-uart', toPinId: 'anode', color: '#3b82f6' },
+        { id: 'wire-uart-6', fromComponentId: 'comp-led-uart', fromPinId: 'cathode', toComponentId: 'comp-uno-b', toPinId: 'gnd-2', color: '#0f172a' }
+      ]
     }
   }
 ];
+

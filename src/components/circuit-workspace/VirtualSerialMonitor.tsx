@@ -22,6 +22,9 @@ interface VirtualSerialMonitorProps {
   variant?: 'docked' | 'floating';
   onToggleDock?: () => void;
   onCloseFloating?: () => void;
+  /** Boards on the canvas: with more than one, a selector switches whose
+   *  Serial Monitor is shown (and whose RX typed text goes to). */
+  mcuOptions?: Array<{ id: string; label: string }>;
 }
 
 export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
@@ -30,9 +33,18 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
   detectedSketchBaudRate = 9600,
   variant = 'docked',
   onToggleDock,
-  onCloseFloating
+  onCloseFloating,
+  mcuOptions
 }) => {
-  const [messages, setMessages] = useState<SerialMessage[]>(() => serialBridge.getMessages());
+  const [selectedMcuId, setSelectedMcuId] = useState<string | undefined>(undefined);
+  const activeMcuId = mcuOptions?.some(o => o.id === selectedMcuId)
+    ? selectedMcuId
+    : mcuOptions?.[0]?.id;
+  const [allMessages, setAllMessages] = useState<SerialMessage[]>(() => serialBridge.getMessages());
+  // This board's lines plus system messages; other boards stay separate.
+  const messages = activeMcuId
+    ? allMessages.filter(m => !m.mcuId || m.mcuId === activeMcuId)
+    : allMessages;
   const [inputText, setInputText] = useState('');
   const [baudRate, setBaudRate] = useState<BaudRate>(() => serialBridge.getBaudRate());
   const [lineEnding, setLineEnding] = useState<LineEnding>(() => serialBridge.getLineEnding());
@@ -48,10 +60,10 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
   // Subscribe to serialBridge messages in real time
   useEffect(() => {
     // Initial sync
-    setMessages(serialBridge.getMessages());
+    setAllMessages(serialBridge.getMessages());
 
     const unsubscribe = serialBridge.subscribeMessages((newMsg) => {
-      setMessages(prev => [...prev.slice(-499), newMsg]);
+      setAllMessages(prev => [...prev.slice(-499), newMsg]);
     });
 
     return unsubscribe;
@@ -83,8 +95,8 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
 
   // Handle Clear
   const handleClear = () => {
-    serialBridge.clearMessages();
-    setMessages([]);
+    serialBridge.clearMessages(activeMcuId);
+    setAllMessages(serialBridge.getMessages());
   };
 
   // Handle Send
@@ -92,7 +104,7 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
     if (!inputText.trim() && lineEnding === 'none') return;
     
     const textToSend = inputText;
-    serialBridge.sendFromUser(textToSend, lineEnding);
+    serialBridge.sendFromUser(textToSend, lineEnding, activeMcuId);
 
     // Save to command history
     if (textToSend.trim()) {
@@ -195,6 +207,29 @@ export const VirtualSerialMonitor: React.FC<VirtualSerialMonitorProps> = ({
             </button>
           )}
         </div>
+
+        {/* Board selector: one Serial Monitor per Arduino */}
+        {mcuOptions && mcuOptions.length > 1 && (
+          <div className="flex items-center gap-1" role="tablist" aria-label="Arduino Serial Monitor">
+            {mcuOptions.map(opt => (
+              <button
+                key={opt.id}
+                role="tab"
+                aria-selected={opt.id === activeMcuId}
+                onClick={() => setSelectedMcuId(opt.id)}
+                className={cn(
+                  "px-2 py-0.5 rounded text-[11px] font-semibold border transition-colors",
+                  opt.id === activeMcuId
+                    ? "bg-sky-500/20 border-sky-500/60 text-sky-200"
+                    : "bg-slate-950 border-slate-700 text-slate-400 hover:text-slate-200"
+                )}
+                title={`Serial Monitor of ${opt.label}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Right: Controls & Selectors */}
         <div className="flex items-center gap-2 flex-wrap">

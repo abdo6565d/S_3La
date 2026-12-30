@@ -29,8 +29,13 @@ interface RightSidebarProps {
   onDeleteComponent: (compId: string) => void;
   userCode: string;
   onUpdateCode: (newCode: string) => void;
+  /** Multi-Arduino: one sketch per MCU component id. userCode is the
+   *  first board's sketch; Blocks and Auto-Code edit that first board. */
+  sketchesByMcu?: Record<string, string>;
+  onUpdateSketch?: (mcuId: string, newCode: string) => void;
   // Templates that ship a ready circuit place + wire it on the canvas.
-  onLoadTemplateCircuit?: (components: PlacedComponent[], wires: CircuitWire[]) => void;
+  // Multi-board templates also hand over one sketch per board.
+  onLoadTemplateCircuit?: (components: PlacedComponent[], wires: CircuitWire[], sketches?: Record<string, string>) => void;
   isSimulating: boolean;
   onTriggerCompile: () => void;
   onOpenLibraries?: () => void;
@@ -43,6 +48,7 @@ interface RightSidebarProps {
     simulationState: any;
     zoom: number;
     onToggleSimulation: () => void;
+    mcuOptions?: Array<{ id: string; label: string }>;
   };
 }
 
@@ -174,6 +180,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onDeleteComponent,
   userCode,
   onUpdateCode,
+  sketchesByMcu,
+  onUpdateSketch,
   onLoadTemplateCircuit,
   isSimulating,
   onTriggerCompile,
@@ -187,24 +195,39 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const [copied, setCopied] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('hcsr04-radar');
 
+  // Boards on the canvas, in placement order: Arduino 1, Arduino 2, ...
+  const mcuComponents = allComponents.filter(c => c.defId === 'arduino-uno' || c.defId === 'esp32-devkit');
+  const mcuLabel = (index: number) =>
+    `Arduino ${index + 1}${mcuComponents[index]?.defId === 'esp32-devkit' ? ' (ESP32)' : ' (Uno)'}`;
+  const [activeMcuId, setActiveMcuId] = useState<string | null>(null);
+  const activeMcuIndex = Math.max(0, mcuComponents.findIndex(c => c.id === activeMcuId));
+  const activeMcu = mcuComponents[activeMcuIndex];
+  const activeCode = (activeMcu && sketchesByMcu?.[activeMcu.id]) ?? userCode;
+  const updateActiveCode = (newCode: string) => {
+    if (activeMcu && onUpdateSketch) onUpdateSketch(activeMcu.id, newCode);
+    else onUpdateCode(newCode);
+  };
+
   // Wires connected to selected component
   const connectedWires = selectedComponent 
     ? wires.filter(w => w.fromComponentId === selectedComponent.id || w.toComponentId === selectedComponent.id)
     : [];
 
   const handleCopyCode = () => {
-    navigator.clipboard.writeText(userCode);
+    navigator.clipboard.writeText(activeCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleDownloadCode = () => {
     const ext = codeLanguage === 'cpp' ? 'ino' : 'py';
-    const blob = new Blob([userCode], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([activeCode], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `steam_circuit_sketch.${ext}`;
+    a.download = mcuComponents.length > 1
+      ? `steam_circuit_arduino${activeMcuIndex + 1}_sketch.${ext}`
+      : `steam_circuit_sketch.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -214,15 +237,28 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     const tmpl = STARTER_CODE_TEMPLATES.find(t => t.id === templateId);
     if (tmpl) {
       if (language === 'python') {
-        // Python equivalent starter
-        onUpdateCode(generatePythonVersion(tmpl.id));
-      } else {
-        onUpdateCode(tmpl.code);
+        // Python equivalent starter (into the active board's tab)
+        updateActiveCode(generatePythonVersion(tmpl.id));
+      } else if (tmpl.circuit && tmpl.sketches && onLoadTemplateCircuit) {
+        // Multi-board template: place + wire the circuit and load one
+        // sketch per board, then show Arduino 1's tab.
+        onLoadTemplateCircuit(tmpl.circuit.components, tmpl.circuit.wires, tmpl.sketches);
+        const firstMcu = tmpl.circuit.components.find(
+          c => c.defId === 'arduino-uno' || c.defId === 'esp32-devkit');
+        if (firstMcu) setActiveMcuId(firstMcu.id);
+      } else if (tmpl.circuit && onLoadTemplateCircuit) {
         // Ready-circuit templates (e.g. attachInterrupt) also place and
         // wire their components so the sketch runs without manual wiring.
-        if (tmpl.circuit && onLoadTemplateCircuit) {
-          onLoadTemplateCircuit(tmpl.circuit.components, tmpl.circuit.wires);
-        }
+        // The sketch belongs to the template's first board (its component
+        // id is new, so it cannot go through the active tab).
+        const firstMcu = tmpl.circuit.components.find(
+          c => c.defId === 'arduino-uno' || c.defId === 'esp32-devkit');
+        onLoadTemplateCircuit(
+          tmpl.circuit.components, tmpl.circuit.wires,
+          firstMcu ? { [firstMcu.id]: tmpl.code } : undefined);
+        if (firstMcu) setActiveMcuId(firstMcu.id);
+      } else {
+        updateActiveCode(tmpl.code);
       }
     }
   };
@@ -230,6 +266,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   // Auto-generate C++ code from placed components and connected wires.
   // Pin numbers are detected from the actual wiring (see lib/autoCode).
   const handleGenerateCodeFromCanvas = () => {
+    // Auto-Code reads the wiring of the first board; show its tab.
+    if (mcuComponents[0]) setActiveMcuId(mcuComponents[0].id);
     onUpdateCode(generateAutoCode(allComponents, wires));
   };
 
@@ -842,6 +880,31 @@ while True:
         <div className="flex-1 flex flex-col min-h-0 bg-slate-950">
           {/* Code Controls Sub-Header */}
           <div className="p-3 border-b border-slate-800 space-y-2.5 bg-slate-900/60">
+            {/* One code tab per Arduino on the canvas */}
+            {mcuComponents.length > 1 && (
+              <div className="flex items-center gap-1 flex-wrap" role="tablist" aria-label="Arduino sketches">
+                {mcuComponents.map((mcu, i) => (
+                  <button
+                    key={mcu.id}
+                    role="tab"
+                    aria-selected={i === activeMcuIndex}
+                    onClick={() => setActiveMcuId(mcu.id)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all",
+                      i === activeMcuIndex
+                        ? "bg-sky-500 text-white border-sky-400"
+                        : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"
+                    )}
+                    title={`Sketch running on ${mcuLabel(i)}`}
+                  >
+                    {mcuLabel(i)}
+                  </button>
+                ))}
+                <span className="text-[10px] text-slate-500">
+                  Blocks &amp; Auto-Code edit Arduino 1
+                </span>
+              </div>
+            )}
             {/* Language & Programming Style Selectors */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center bg-slate-950 rounded-lg p-0.5 border border-slate-800 text-xs">
@@ -924,21 +987,23 @@ while True:
 
           {/* Block-based Mode View vs Text Code Editor */}
           {codeMode === 'blocks' ? (
+            /* Blocks generate the first board's sketch */
             <BlockCodeEditor userCode={userCode} onUpdateCode={onUpdateCode} />
           ) : (
             /* Text-based Editor with Line Numbers */
             <div className="flex-1 flex overflow-hidden relative">
               {/* Line Numbers */}
               <div className="w-10 bg-slate-950 border-r border-slate-800/80 text-right pr-2 pt-3 font-mono text-[11px] text-slate-600 select-none overflow-hidden">
-                {userCode.split('\n').map((_, i) => (
+                {activeCode.split('\n').map((_, i) => (
                   <div key={i} className="leading-5">{i + 1}</div>
                 ))}
               </div>
 
               {/* Editable Code Textarea */}
               <textarea
-                value={userCode}
-                onChange={(e) => onUpdateCode(e.target.value)}
+                value={activeCode}
+                onChange={(e) => updateActiveCode(e.target.value)}
+                aria-label={mcuComponents.length > 1 ? `${mcuLabel(activeMcuIndex)} sketch` : 'Arduino sketch'}
                 spellCheck={false}
                 className="flex-1 bg-slate-950 p-3 font-mono text-[11px] text-slate-200 leading-5 resize-none focus:outline-none overflow-auto whitespace-pre selection:bg-sky-500/30"
               />
@@ -989,6 +1054,7 @@ while True:
           onClearLogs={consolePanel.onClearLogs}
           simulationState={consolePanel.simulationState}
           zoom={consolePanel.zoom}
+          mcuOptions={consolePanel.mcuOptions}
         />
       )}
     </aside>

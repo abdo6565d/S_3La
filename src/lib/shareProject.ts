@@ -80,6 +80,7 @@ export function serializeProjectState(
           connections: project.result.connections || [],
           wires: project.result.wires || [],
           code: project.result.code || '',
+          sketches: project.result.sketches,
           breadboardGuide: project.result.breadboardGuide,
           sequentialGuides: project.result.sequentialGuides,
         }

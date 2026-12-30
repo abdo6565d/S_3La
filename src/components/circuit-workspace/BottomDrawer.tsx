@@ -18,6 +18,8 @@ interface BottomDrawerProps {
   onClearLogs: () => void;
   simulationState: SimulationState;
   zoom: number;
+  /** Boards on the canvas, for the per-Arduino Serial Monitor selector. */
+  mcuOptions?: Array<{ id: string; label: string }>;
 }
 
 /**
@@ -34,7 +36,8 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
   logs,
   onClearLogs,
   simulationState,
-  zoom
+  zoom,
+  mcuOptions
 }) => {
   const [activeTab, setActiveTab] = useState<'console' | 'serialMonitor' | 'logicAnalyzer'>('console');
   const [autoScroll, setAutoScroll] = useState(true);
@@ -240,7 +243,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
             </div>
           ) : activeTab === 'serialMonitor' ? (
             /* TAB 2: VIRTUAL SERIAL MONITOR */
-            <VirtualSerialMonitor isSimulating={isSimulating} onToggleSimulation={onToggleSimulation} />
+            <VirtualSerialMonitor isSimulating={isSimulating} onToggleSimulation={onToggleSimulation} mcuOptions={mcuOptions} />
           ) : activeTab === 'logicAnalyzer' ? (
             /* TAB 3: LOGIC ANALYZER */
             <LogicAnalyzerPanel simulationState={simulationState} isSimulating={isSimulating} />

@@ -200,11 +200,47 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
   const [gridSize, setGridSize] = useState<number>(20);
   const [wireRoutingMode, setWireRoutingMode] = useState<'orthogonal' | 'curved'>('orthogonal');
 
-  // User written Arduino/C++ code
-  const [userCode, setUserCode] = useState(() => {
+  // User written Arduino/C++ code: one sketch per board on the canvas,
+  // keyed by MCU component id. Projects saved before multi-Arduino have a
+  // single code string (steam_circuit_code) — it becomes Arduino 1's
+  // sketch, so old projects open exactly as they were.
+  const [sketchesByMcu, setSketchesByMcu] = useState<Record<string, string>>(() => {
+    try {
+      const saved = localStorage.getItem('steam_circuit_sketches');
+      if (saved) return JSON.parse(saved);
+    } catch (e) { /* fall through to the legacy single code */ }
+    return {};
+  });
+  const [legacyCode, setLegacyCode] = useState(() => {
     const saved = localStorage.getItem('steam_circuit_code');
     return saved || STARTER_CODE_TEMPLATES[0].code;
   });
+  const mcuComponents = placedComponents.filter(
+    c => c.defId === 'arduino-uno' || c.defId === 'esp32-devkit');
+  const DEFAULT_BOARD_SKETCH = `// New Arduino — write this board's sketch here.
+// It runs at the same time as the other board(s) on the canvas.
+// Wire TX (D1) -> the other board's RX (D0), RX (D0) <- its TX (D1),
+// and GND -> GND to talk over UART. SDA/SCL are A4/A5 for I2C (Wire),
+// MOSI/MISO/SCK/SS are D11/D12/D13/D10 for SPI.
+
+void setup() {
+  Serial.begin(9600);
+}
+
+void loop() {
+  delay(100);
+}
+`;
+  const sketchForMcu = (mcuId: string, index: number): string =>
+    sketchesByMcu[mcuId] ?? (index === 0 ? legacyCode : DEFAULT_BOARD_SKETCH);
+  const sketchesForEngine: Record<string, string> = {};
+  mcuComponents.forEach((mcu, i) => { sketchesForEngine[mcu.id] = sketchForMcu(mcu.id, i); });
+  // First board's sketch: Blocks, Auto-Code, diagnostics and old saves.
+  const userCode = mcuComponents[0] ? sketchesForEngine[mcuComponents[0].id] : legacyCode;
+  const mcuOptions = mcuComponents.map((mcu, i) => ({
+    id: mcu.id,
+    label: `Arduino ${i + 1}${mcu.defId === 'esp32-devkit' ? ' (ESP32)' : ' (Uno)'}`,
+  }));
 
   // Save feedback state
   const [isSaving, setIsSaving] = useState(false);
@@ -323,8 +359,11 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     localStorage.setItem('steam_circuit_title', projectTitle);
     localStorage.setItem('steam_circuit_components', JSON.stringify(placedComponents));
     localStorage.setItem('steam_circuit_wires', JSON.stringify(wires));
+    // Legacy single-code key always mirrors Arduino 1 (old projects/tools);
+    // the full per-board map lives beside it.
     localStorage.setItem('steam_circuit_code', userCode);
-  }, [projectTitle, placedComponents, wires, userCode]);
+    localStorage.setItem('steam_circuit_sketches', JSON.stringify(sketchesForEngine));
+  }, [projectTitle, placedComponents, wires, userCode, sketchesByMcu, legacyCode]);
 
   // Append a log entry to simulation console
   const addLog = useCallback((level: 'info' | 'read' | 'pin' | 'warn' | 'error', message: string) => {
@@ -347,6 +386,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     localStorage.setItem('steam_circuit_components', JSON.stringify(placedComponents));
     localStorage.setItem('steam_circuit_wires', JSON.stringify(wires));
     localStorage.setItem('steam_circuit_code', userCode);
+    localStorage.setItem('steam_circuit_sketches', JSON.stringify(sketchesForEngine));
 
     if (onSaveToPlatformProjects) {
       const savedProj: SavedProject = {
@@ -358,6 +398,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
         result: {
           connections: [],
           code: userCode,
+          sketches: sketchesForEngine,
           wires: []
         }
       };
@@ -502,16 +543,22 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     }, 300);
   }, [addLog]);
 
-  const handleUpdateCode = useCallback((newCode: string) => {
-    setUserCode(newCode);
-    localStorage.setItem('steam_circuit_code', newCode);
-    setSimulationState(prev => {
-      if (!prev.isRunning) {
-        return { ...prev, isRunning: true };
-      }
-      return prev;
-    });
+  const handleUpdateSketch = useCallback((mcuId: string, newCode: string) => {
+    setSketchesByMcu(prev => ({ ...prev, [mcuId]: newCode }));
+    setSimulationState(prev => prev.isRunning ? prev : { ...prev, isRunning: true });
   }, []);
+
+  // First board's sketch (Blocks / Auto-Code / library includes).
+  const handleUpdateCode = useCallback((newCode: string) => {
+    const firstMcu = placedComponents.find(
+      c => c.defId === 'arduino-uno' || c.defId === 'esp32-devkit');
+    if (firstMcu) handleUpdateSketch(firstMcu.id, newCode);
+    else {
+      setLegacyCode(newCode);
+      setSimulationState(prev => prev.isRunning ? prev : { ...prev, isRunning: true });
+    }
+    localStorage.setItem('steam_circuit_code', newCode);
+  }, [placedComponents, handleUpdateSketch]);
 
   // Simulation execution loop powered by CircuitPhysicsEngine (Nodal Analysis + MCU Emulation)
   useEffect(() => {
@@ -543,26 +590,42 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
       }
 
       try {
+        // One sketch per board; text typed into a board's Serial Monitor
+        // is drained into that board's RX buffer only.
+        const mcusNow = placedComponents.filter(
+          c => c.defId === 'arduino-uno' || c.defId === 'esp32-devkit');
+        const sketchesNow: Record<string, string> = {};
+        const serialInputByMcu: Record<string, string> = {};
+        mcusNow.forEach((mcu, i) => {
+          sketchesNow[mcu.id] = sketchesByMcu[mcu.id] ??
+            (i === 0 ? legacyCode : DEFAULT_BOARD_SKETCH);
+          const typed = serialBridge.drainInputForMcu(mcu.id, i === 0);
+          if (typed) serialInputByMcu[mcu.id] = typed;
+        });
+
         // Execute Circuit Physics Solver
         const solveResult = CircuitPhysicsEngine.solve({
           components: placedComponents,
           wires,
           sensorKnobs: simulationState.sensorReadings,
           userCode,
+          sketches: sketchesNow,
+          serialInputByMcu,
           simulationTick: simulationState.tick,
           avometerConfigs
         });
 
-        // Stream serial logs from physics solver if any
-        if (solveResult.serialLogs && solveResult.serialLogs.length > 0) {
-          solveResult.serialLogs.forEach(l => {
-            addLog(l.level, l.message);
-            // Mirror sketch Serial output into the Serial Monitor tab.
-            if (l.level === 'error') serialBridge.addErrorMessage(l.message);
-            else if (l.level === 'warn') serialBridge.addWarningMessage(l.message);
-            else serialBridge.writeFromMcu(l.message);
+        // Stream each board's serial lines to its own Serial Monitor;
+        // the shared Logs panel prefixes the board when there are several.
+        const logsByMcu = solveResult.serialLogsByMcu || {};
+        mcusNow.forEach((mcu, i) => {
+          (logsByMcu[mcu.id] || []).forEach(l => {
+            addLog(l.level, mcusNow.length > 1 ? `[Arduino ${i + 1}] ${l.message}` : l.message);
+            if (l.level === 'error') serialBridge.addErrorMessage(l.message, mcu.id);
+            else if (l.level === 'warn') serialBridge.addWarningMessage(l.message, mcu.id);
+            else serialBridge.writeFromMcu(l.message, 'incoming', mcu.id);
           });
-        }
+        });
 
         // Check burnout warnings
         if (solveResult.elementStates) {
@@ -634,7 +697,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     }, 150);
 
     return () => clearInterval(interval);
-  }, [simulationState.isRunning, simulationState.tick, simulationState.sensorReadings, placedComponents, wires, userCode, addLog]);
+  }, [simulationState.isRunning, simulationState.tick, simulationState.sensorReadings, placedComponents, wires, userCode, sketchesByMcu, legacyCode, addLog]);
 
   // Canvas Handlers
   const handleAddComponent = (def: ComponentDefinition, customImage?: string) => {
@@ -661,11 +724,15 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
   // under the template's properties so interactive controls (button press,
   // sensor sliders) work exactly as if each part was added from the library.
   // pushHistory keeps the previous canvas one Undo away.
-  const handleLoadTemplateCircuit = useCallback((components: PlacedComponent[], templateWires: CircuitWire[]) => {
+  const handleLoadTemplateCircuit = useCallback((components: PlacedComponent[], templateWires: CircuitWire[], templateSketches?: Record<string, string>) => {
     const comps = components.map(c => ({
       ...c,
       properties: { ...(definitionsMap[c.defId]?.defaultProperties || {}), ...c.properties }
     }));
+    if (templateSketches) {
+      // Merge, not replace: Undo brings the old canvas (and its sketches) back.
+      setSketchesByMcu(prev => ({ ...prev, ...templateSketches }));
+    }
     pushHistory(comps, templateWires.map(w => ({ ...w })));
     setSelectedComponentId(null);
     setSelectedWireId(null);
@@ -1355,6 +1422,8 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
               onDeleteComponent={handleDeleteComponent}
               userCode={userCode}
               onUpdateCode={handleUpdateCode}
+              sketchesByMcu={sketchesForEngine}
+              onUpdateSketch={handleUpdateSketch}
               onLoadTemplateCircuit={handleLoadTemplateCircuit}
               isSimulating={simulationState.isRunning}
               onTriggerCompile={handleTriggerCompile}
@@ -1366,6 +1435,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
                 simulationState,
                 zoom,
                 onToggleSimulation: handleToggleSimulation,
+                mcuOptions,
               }}
             />
           </div>
@@ -1424,10 +1494,9 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
         isOpen={isLibrariesModalOpen}
         onClose={() => setIsLibrariesModalOpen(false)}
         onInsertInclude={(includeDirective) => {
-          setUserCode(prev => {
-            if (prev.includes(includeDirective)) return prev;
-            return `${includeDirective}\n${prev}`;
-          });
+          if (!userCode.includes(includeDirective)) {
+            handleUpdateCode(`${includeDirective}\n${userCode}`);
+          }
           showShortcutFeedback(`Inserted ${includeDirective}`, 'INC');
         }}
       />

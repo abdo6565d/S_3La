@@ -39,6 +39,9 @@ export interface SerialMessage {
   type: SerialMessageType;
   bytesCount?: number;
   hexPreview?: string;
+  /** Which board's Serial Monitor this belongs to (multi-Arduino projects).
+   *  Undefined = system message, shown on every board's monitor. */
+  mcuId?: string;
 }
 
 export interface SerialMonitorConfig {

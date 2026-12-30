@@ -93,6 +93,11 @@ export interface CircuitSimulationResult {
   /** Per-instance readouts keyed by component id (each DMM independent). */
   avometerReadouts: Record<string, AvometerMeasurement>;
   serialLogs: { timestamp: string; level: 'info' | 'read' | 'pin' | 'warn' | 'error'; message: string }[];
+  /** Serial Monitor lines per MCU component id (serialLogs = first MCU). */
+  serialLogsByMcu: Record<string, CircuitSimulationResult['serialLogs']>;
+  /** Pin states per MCU component id (mcuPins = first MCU). */
+  mcuPinsByMcu: Record<string, Record<string, McuPinState>>;
+  baudRatesByMcu: Record<string, number | undefined>;
   warnings: string[];
   isShortCircuit: boolean;
   detectedBaudRate?: number;
@@ -136,6 +141,15 @@ export interface SimulationEnvironmentInput {
     soilMoisturePercent: number;
   };
   userCode?: string;
+  /**
+   * One sketch per MCU component id, for projects with several Arduinos.
+   * userCode remains the first MCU's sketch for older callers/projects:
+   * an MCU missing from sketches runs userCode if it is the first MCU,
+   * and no sketch otherwise.
+   */
+  sketches?: Record<string, string>;
+  /** Text typed into each MCU's Serial Monitor, delivered to its RX buffer. */
+  serialInputByMcu?: Record<string, string>;
   simulationTick: number;
   /** Virtual milliseconds to advance this call (default 150, the UI interval). */
   stepMs?: number;
@@ -196,17 +210,70 @@ interface PinRuntime {
   pwmValue: number; // -1 = not PWM
 }
 
-interface Session {
-  codeKey: string;
+/** Everything one board owns: its sketch runtime, pins' commands, serial
+ *  buffers and bus state. Several boards share one electrical network and
+ *  one virtual clock, but never each other's state. */
+interface McuState {
+  code: string;
   runtime: ArduinoRuntime | null;
   runtimeErrorReported: boolean;
+  servoCommandByPin: Map<number, number>;
+  toneByPin: Map<number, { freq: number; untilMs: number }>;
+  lcdLines: [string, string];
+  lcdCursor: [number, number];
+  lcdInitialized: boolean;
+  baudRate?: number;
+  serialLineBuffer: string;
+  logs: CircuitSimulationResult['serialLogs'];
+  /** Hardware UART RX buffer (bytes that arrived on the RX wire / monitor). */
+  uartRx: number[];
+  /** SoftwareSerial ports by `${rxPin}:${txPin}`, each with its RX buffer. */
+  softPorts: Map<string, { rxPin: number; txPin: number; rx: number[] }>;
+  i2c: {
+    address: number | null; // slave address from Wire.begin(address)
+    masterTx: number[] | null; // bytes buffered between begin/endTransmission
+    txAddress: number | null; // destination of the open transmission
+    rx: number[]; // Wire.read() buffer (slave-received + master requestFrom)
+    slaveTx: number[]; // bytes written inside onRequest, awaiting requestFrom
+    onReceive: ((byteCount: number) => void) | null;
+    onRequest: (() => void) | null;
+  };
+  spi: {
+    mode: 'master' | 'slave' | null;
+    spcr: number;
+    spdr: number; // preload / last received byte
+    spif: boolean; // transfer-complete flag in SPSR
+    interruptEnabled: boolean;
+  };
+}
+
+function freshMcuState(code: string): McuState {
+  return {
+    code,
+    runtime: null,
+    runtimeErrorReported: false,
+    servoCommandByPin: new Map(),
+    toneByPin: new Map(),
+    lcdLines: ['', ''],
+    lcdCursor: [0, 0],
+    lcdInitialized: false,
+    serialLineBuffer: '',
+    logs: [],
+    uartRx: [],
+    softPorts: new Map(),
+    i2c: { address: null, masterTx: null, txAddress: null, rx: [], slaveTx: [], onReceive: null, onRequest: null },
+    spi: { mode: null, spcr: 0, spdr: 0, spif: false, interruptEnabled: false },
+  };
+}
+
+interface Session {
+  codeKey: string;
   clockMs: number;
   lastTick: number;
   pins: Map<string, PinRuntime>; // `${mcuCompId}:${pinNumber}`
-  servoCommandByPin: Map<number, number>;
+  mcus: Map<string, McuState>; // by MCU component id
   servoAngleByComp: Map<string, number>;
   motorSpeedByComp: Map<string, number>; // -1..1 signed ratio
-  toneByPin: Map<number, { freq: number; untilMs: number }>;
   trigHighSeen: Set<string>; // hc-sr04 comp ids whose trig went HIGH
   trigReady: Set<string>; // trig completed a HIGH->LOW pulse
   pirHoldUntilByComp: Map<string, number>; // PIR comp id -> virtual ms OUT stays HIGH
@@ -215,12 +282,6 @@ interface Session {
   tankLevelByComp: Map<string, number>; // pump tank fill 0-100%
   maxBeatByComp: Map<string, number>; // last beat index delivered
   dfByComp: Map<string, { track: number; playing: boolean; paused: boolean; volume: number; nonce: number; folder: number }>;
-  lcdLines: [string, string];
-  lcdCursor: [number, number];
-  lcdInitialized: boolean;
-  baudRate?: number;
-  serialLineBuffer: string;
-  logs: CircuitSimulationResult['serialLogs'];
 }
 
 let session: Session | null = null;
@@ -228,15 +289,12 @@ let session: Session | null = null;
 function freshSession(codeKey: string): Session {
   return {
     codeKey,
-    runtime: null,
-    runtimeErrorReported: false,
     clockMs: 0,
     lastTick: -1,
     pins: new Map(),
-    servoCommandByPin: new Map(),
+    mcus: new Map(),
     servoAngleByComp: new Map(),
     motorSpeedByComp: new Map(),
-    toneByPin: new Map(),
     trigHighSeen: new Set(),
     trigReady: new Set(),
     pirHoldUntilByComp: new Map(),
@@ -245,11 +303,6 @@ function freshSession(codeKey: string): Session {
     tankLevelByComp: new Map(),
     maxBeatByComp: new Map(),
     dfByComp: new Map(),
-    lcdLines: ['', ''],
-    lcdCursor: [0, 0],
-    lcdInitialized: false,
-    serialLineBuffer: '',
-    logs: [],
   };
 }
 
@@ -315,6 +368,7 @@ interface SolvedCircuit {
   elementStates: Record<string, CircuitElementState>;
   wireStates: Record<string, WireState>;
   mcuPins: Record<string, McuPinState>;
+  mcuPinsByMcu: Record<string, Record<string, McuPinState>>;
   warnings: string[];
   isShortCircuit: boolean;
   /** net root for a component pin */
@@ -333,14 +387,55 @@ interface SolvedCircuit {
 
 export class CircuitPhysicsEngine {
   public static solve(env: SimulationEnvironmentInput): CircuitSimulationResult {
-    const code = env.userCode || '';
-    const codeKey = code;
-    if (!session || session.codeKey !== codeKey || env.simulationTick === 0) {
+    // Every MCU on the canvas runs its own sketch. sketches is keyed by
+    // component id; userCode stays the first MCU's sketch so older
+    // projects/callers with a single code string keep working.
+    const mcuComps = env.components.filter((c) => isMcu(c.defId));
+    const codeFor = (mcu: Comp, index: number): string =>
+      env.sketches?.[mcu.id] ?? (index === 0 ? env.userCode ?? '' : '');
+    const codeKey = mcuComps.map((m, i) => `${m.id}\0${codeFor(m, i)}`).join('\0\0');
+    if (!session || env.simulationTick === 0) {
       session = freshSession(codeKey);
     }
     const s = session;
-    s.logs = [];
+    s.codeKey = codeKey;
+    // Editing one board's sketch reboots only that board: the other
+    // boards keep running (their counters, buffers and pins survive),
+    // like reflashing one Arduino on a bench with several.
+    for (const [index, mcu] of mcuComps.entries()) {
+      const existing = s.mcus.get(mcu.id);
+      if (existing && existing.code !== codeFor(mcu, index)) {
+        s.mcus.set(mcu.id, freshMcuState(codeFor(mcu, index)));
+        for (const key of [...s.pins.keys()]) {
+          if (splitPinKey(key)[0] === mcu.id) s.pins.delete(key);
+        }
+      }
+    }
     const stepMs = env.stepMs ?? 150;
+
+    // Per-MCU state, created on first sight (buffers exist before setup()
+    // runs, so bytes sent to a board that is still booting are not lost).
+    const mcuStates = new Map<string, McuState>();
+    mcuComps.forEach((mcu, i) => {
+      let st = s.mcus.get(mcu.id);
+      if (!st) {
+        st = freshMcuState(codeFor(mcu, i));
+        s.mcus.set(mcu.id, st);
+      }
+      st.logs = [];
+      mcuStates.set(mcu.id, st);
+    });
+    const primaryMcu = mcuComps[0];
+    const primaryState = primaryMcu ? mcuStates.get(primaryMcu.id) : undefined;
+
+    // Text typed into a board's Serial Monitor lands in its RX buffer,
+    // exactly like bytes arriving on the RX wire.
+    if (env.serialInputByMcu) {
+      for (const [mcuId, text] of Object.entries(env.serialInputByMcu)) {
+        const st = mcuStates.get(mcuId);
+        if (st && text) pushBytes(st.uartRx, [...new TextEncoder().encode(text)]);
+      }
+    }
 
     // The circuit is re-solved lazily whenever code reads a pin after writes.
     let solved: SolvedCircuit | null = null;
@@ -353,58 +448,136 @@ export class CircuitPhysicsEngine {
       return solved;
     };
 
-    const primaryMcu = env.components.find((c) => isMcu(c.defId));
-    const logicV = primaryMcu ? mcuLogicVoltage(primaryMcu.defId) : 5;
-
-    const pinRuntime = (pin: number): PinRuntime => {
-      const key = `${primaryMcu?.id ?? 'mcu'}:${pin}`;
-      let rt = s.pins.get(key);
-      if (!rt) {
-        rt = { mode: 'INPUT', outputValue: 0, pwmValue: -1 };
-        s.pins.set(key, rt);
-      }
-      return rt;
-    };
-
-    const pinNetVoltage = (pin: number): number | null => {
-      if (!primaryMcu) return null;
-      const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
-      if (!pinId) return null;
-      return ensureSolved().netVoltage(`${primaryMcu.id}:${pinId}`);
-    };
-
-    const findSensorOnPin = (defId: string, signalPinId: string, pin: number): Comp | null => {
-      if (!primaryMcu) return null;
-      const mcuPinId = mcuPinIdForNumber(primaryMcu.defId, pin);
-      if (!mcuPinId) return null;
+    /* -------- wire-level routing between boards (UART / I2C / SPI) ----- */
+    // Two pins are connected when they share an electrical net that is not
+    // the ground reference (TX shorted to GND must not "reach" an RX that
+    // is also tied to GND). Breadboard ties count, like real hardware.
+    const pinsConnected = (aComp: string, aPinId: string, bComp: string, bPinId: string): boolean => {
       const circuit = ensureSolved();
-      const pinRoot = circuit.rootOf(primaryMcu.id, mcuPinId);
-      for (const comp of env.components) {
-        if (comp.defId !== defId) continue;
-        if (circuit.rootOf(comp.id, signalPinId) === pinRoot) return comp;
+      const root = circuit.rootOf(aComp, aPinId);
+      return root !== circuit.referenceRoot && root === circuit.rootOf(bComp, bPinId);
+    };
+    const pinIdOf = (mcu: Comp, pin: number) => mcuPinIdForNumber(mcu.defId, pin);
+
+    // Deliver UART bytes from one board's TX pin to every RX input wired
+    // to it: another board's hardware RX (Uno D0) or a begun
+    // SoftwareSerial RX pin. No wire, no bytes — that is the whole point.
+    const deliverUart = (fromMcu: Comp, fromTxPin: number, bytes: number[]): void => {
+      if (!bytes.length) return;
+      const txPinId = pinIdOf(fromMcu, fromTxPin);
+      if (!txPinId) return;
+      for (const target of mcuComps) {
+        const targetState = mcuStates.get(target.id)!;
+        // Hardware UART RX is D0 on Uno (ESP32 catalog pins have no UART).
+        if (target.defId === 'arduino-uno' && !(target.id === fromMcu.id && fromTxPin === 0)) {
+          if (pinsConnected(fromMcu.id, txPinId, target.id, 'd0')) {
+            pushBytes(targetState.uartRx, bytes);
+          }
+        }
+        for (const port of targetState.softPorts.values()) {
+          if (target.id === fromMcu.id && port.rxPin === fromTxPin) continue;
+          const rxPinId = pinIdOf(target, port.rxPin);
+          if (rxPinId && pinsConnected(fromMcu.id, txPinId, target.id, rxPinId)) {
+            pushBytes(port.rx, bytes);
+          }
+        }
+      }
+    };
+
+    // I2C bus pins per board type (Uno A4/A5, ESP32 D21/D22).
+    const i2cPins = (mcu: Comp): [string, string] =>
+      mcu.defId === 'esp32-devkit' ? ['d21', 'd22'] : ['a4', 'a5'];
+    // The slave board answering `address` on the wired SDA/SCL bus, if any.
+    const findI2cSlave = (master: Comp, address: number): { comp: Comp; state: McuState } | null => {
+      const [sda, scl] = i2cPins(master);
+      for (const candidate of mcuComps) {
+        if (candidate.id === master.id) continue;
+        const state = mcuStates.get(candidate.id)!;
+        if (state.i2c.address !== address) continue;
+        const [cSda, cScl] = i2cPins(candidate);
+        if (pinsConnected(master.id, sda, candidate.id, cSda) &&
+            pinsConnected(master.id, scl, candidate.id, cScl)) {
+          return { comp: candidate, state };
+        }
       }
       return null;
     };
+    let i2cDepth = 0; // onReceive -> reply -> onReceive recursion guard
 
-    const host: ArduinoHost = {
-      pinMode(pin, mode) {
-        const rt = pinRuntime(pin);
-        rt.mode = mode === 1 ? 'OUTPUT' : mode === 2 ? 'INPUT_PULLUP' : 'INPUT';
-        if (rt.mode !== 'OUTPUT') rt.pwmValue = -1;
-        dirty = true;
-      },
-      digitalWrite(pin, value) {
-        const rt = pinRuntime(pin);
-        rt.outputValue = value ? 1 : 0;
-        rt.pwmValue = -1;
-        // INPUT_PULLUP pins: writing HIGH enables the pull-up (real Arduino).
-        dirty = true;
-        // Track HC-SR04 trigger pulses on the actual wire.
-        if (primaryMcu) {
+    // SPI slave wired to this master: MOSI->MOSI, MISO->MISO, SCK->SCK and
+    // SS (D10) -> slave SS, with the slave actually in SPI slave mode.
+    const findSpiSlave = (master: Comp): { comp: Comp; state: McuState } | null => {
+      for (const candidate of mcuComps) {
+        if (candidate.id === master.id || candidate.defId !== 'arduino-uno') continue;
+        const state = mcuStates.get(candidate.id)!;
+        if (state.spi.mode !== 'slave') continue;
+        if (pinsConnected(master.id, 'd11', candidate.id, 'd11') &&
+            pinsConnected(master.id, 'd12', candidate.id, 'd12') &&
+            pinsConnected(master.id, 'd13', candidate.id, 'd13') &&
+            pinsConnected(master.id, 'd10', candidate.id, 'd10')) {
+          return { comp: candidate, state };
+        }
+      }
+      return null;
+    };
+    let spiDepth = 0;
+
+    /* ------------------------- per-MCU host --------------------------- */
+    const makeHost = (mcu: Comp, st: McuState): ArduinoHost => {
+      const logicV = mcuLogicVoltage(mcu.defId);
+      const pinRuntime = (pin: number): PinRuntime => {
+        const key = `${mcu.id}:${pin}`;
+        let rt = s.pins.get(key);
+        if (!rt) {
+          rt = { mode: 'INPUT', outputValue: 0, pwmValue: -1 };
+          s.pins.set(key, rt);
+        }
+        return rt;
+      };
+      const pinNetVoltage = (pin: number): number | null => {
+        const pinId = pinIdOf(mcu, pin);
+        if (!pinId) return null;
+        return ensureSolved().netVoltage(`${mcu.id}:${pinId}`);
+      };
+      const findSensorOnPin = (defId: string, signalPinId: string, pin: number): Comp | null => {
+        const mcuPinId = pinIdOf(mcu, pin);
+        if (!mcuPinId) return null;
+        const circuit = ensureSolved();
+        const pinRoot = circuit.rootOf(mcu.id, mcuPinId);
+        for (const comp of env.components) {
+          if (comp.defId !== defId) continue;
+          if (circuit.rootOf(comp.id, signalPinId) === pinRoot) return comp;
+        }
+        return null;
+      };
+      const softPort = (rxPin: number, txPin: number) => {
+        const key = `${rxPin}:${txPin}`;
+        let port = st.softPorts.get(key);
+        if (!port) {
+          port = { rxPin, txPin, rx: [] };
+          st.softPorts.set(key, port);
+        }
+        return port;
+      };
+
+      return {
+        pinMode(pin, mode) {
+          const rt = pinRuntime(pin);
+          rt.mode = mode === 1 ? 'OUTPUT' : mode === 2 ? 'INPUT_PULLUP' : 'INPUT';
+          if (rt.mode !== 'OUTPUT') rt.pwmValue = -1;
+          dirty = true;
+        },
+        digitalWrite(pin, value) {
+          const rt = pinRuntime(pin);
+          rt.outputValue = value ? 1 : 0;
+          rt.pwmValue = -1;
+          // INPUT_PULLUP pins: writing HIGH enables the pull-up (real Arduino).
+          dirty = true;
+          // Track HC-SR04 trigger pulses on the actual wire.
           const circuit = ensureSolved();
-          const mcuPinId = mcuPinIdForNumber(primaryMcu.defId, pin);
+          const mcuPinId = pinIdOf(mcu, pin);
           if (mcuPinId) {
-            const root = circuit.rootOf(primaryMcu.id, mcuPinId);
+            const root = circuit.rootOf(mcu.id, mcuPinId);
             for (const comp of env.components) {
               if (comp.defId !== 'hc-sr04') continue;
               if (circuit.rootOf(comp.id, 'trig') !== root) continue;
@@ -415,290 +588,461 @@ export class CircuitPhysicsEngine {
               }
             }
           }
-        }
-      },
-      digitalRead(pin) {
-        const rt = pinRuntime(pin);
-        if (rt.mode === 'OUTPUT') return rt.outputValue;
-        const voltage = pinNetVoltage(pin);
-        if (voltage === null) return 0;
-        return voltage > logicV * 0.5 ? 1 : 0;
-      },
-      analogWrite(pin, value) {
-        const rt = pinRuntime(pin);
-        rt.mode = 'OUTPUT';
-        rt.pwmValue = clamp(Math.round(value), 0, 255);
-        rt.outputValue = rt.pwmValue > 127 ? 1 : 0;
-        dirty = true;
-      },
-      analogRead(pin) {
-        // Arduino: analogRead(0..5) means A0..A5 on Uno.
-        const analogPin = primaryMcu?.defId === 'arduino-uno' && pin >= 0 && pin <= 5 ? pin + 14 : pin;
-        const voltage = pinNetVoltage(analogPin);
-        if (voltage === null) return 0;
-        const adcMax = primaryMcu?.defId === 'esp32-devkit' ? 4095 : 1023;
-        return Math.round(clamp(voltage / logicV, 0, 1) * adcMax);
-      },
-      pulseIn(pin, value, _timeoutUs) {
-        // TCS3200 OUT square wave: pulseIn(OUT, LOW) = half period.
-        const colorSensor = findSensorOnPin('color-sensor-tcs3200', 'out', pin);
-        if (colorSensor) {
-          const circuit = ensureSolved();
-          if (!circuit.powered(colorSensor, 'vcc', 'gnd', 3)) return 0;
-          const lvl = (pinId: string) =>
-            circuit.netVoltage(`${colorSensor.id}:${pinId}`) - circuit.netVoltage(`${colorSensor.id}:gnd`) > 2.5;
-          const freq = colorFrequencyHz(colorSensor.properties || {}, lvl('s0'), lvl('s1'), lvl('s2'), lvl('s3'));
-          if (freq <= 0) return 0;
-          return Math.round(500000 / freq);
-        }
-        if (!value) return 0;
-        const sensor = findSensorOnPin('hc-sr04', 'echo', pin);
-        if (!sensor) return 0;
-        const circuit = ensureSolved();
-        if (!circuit.powered(sensor, 'vcc', 'gnd', 3)) return 0;
-        if (!s.trigReady.has(sensor.id)) return 0;
-        s.trigReady.delete(sensor.id);
-        const distance = Number(sensor.properties?.sensorValue ?? env.sensorKnobs.distanceCm);
-        if (!Number.isFinite(distance) || distance <= 0) return 0;
-        return Math.round(clamp(distance, 2, 400) * 58.2);
-      },
-      tone(pin, freq, durationMs) {
-        // tone(pin, freq, duration): stops by itself after duration.
-        s.toneByPin.set(pin, { freq, untilMs: durationMs && durationMs > 0 ? s.clockMs + durationMs : Infinity });
-        const rt = pinRuntime(pin);
-        rt.mode = 'OUTPUT';
-        rt.outputValue = freq > 0 ? 1 : 0;
-        dirty = true;
-      },
-      noTone(pin) {
-        s.toneByPin.delete(pin);
-        pinRuntime(pin).outputValue = 0;
-        dirty = true;
-      },
-      serialBegin(baud) {
-        s.baudRate = baud;
-      },
-      serialPrint(text, newline) {
-        s.serialLineBuffer += text;
-        if (newline) {
-          const message = s.serialLineBuffer;
-          s.serialLineBuffer = '';
-          if (message.trim().length > 0 && s.logs.length < 40) {
-            s.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'info', message });
+        },
+        digitalRead(pin) {
+          const rt = pinRuntime(pin);
+          if (rt.mode === 'OUTPUT') return rt.outputValue;
+          const voltage = pinNetVoltage(pin);
+          if (voltage === null) return 0;
+          return voltage > logicV * 0.5 ? 1 : 0;
+        },
+        analogWrite(pin, value) {
+          const rt = pinRuntime(pin);
+          rt.mode = 'OUTPUT';
+          rt.pwmValue = clamp(Math.round(value), 0, 255);
+          rt.outputValue = rt.pwmValue > 127 ? 1 : 0;
+          dirty = true;
+        },
+        analogRead(pin) {
+          // Arduino: analogRead(0..5) means A0..A5 on Uno.
+          const analogPin = mcu.defId === 'arduino-uno' && pin >= 0 && pin <= 5 ? pin + 14 : pin;
+          const voltage = pinNetVoltage(analogPin);
+          if (voltage === null) return 0;
+          const adcMax = mcu.defId === 'esp32-devkit' ? 4095 : 1023;
+          return Math.round(clamp(voltage / logicV, 0, 1) * adcMax);
+        },
+        pulseIn(pin, value, _timeoutUs) {
+          // TCS3200 OUT square wave: pulseIn(OUT, LOW) = half period.
+          const colorSensor = findSensorOnPin('color-sensor-tcs3200', 'out', pin);
+          if (colorSensor) {
+            const circuit = ensureSolved();
+            if (!circuit.powered(colorSensor, 'vcc', 'gnd', 3)) return 0;
+            const lvl = (pinId: string) =>
+              circuit.netVoltage(`${colorSensor.id}:${pinId}`) - circuit.netVoltage(`${colorSensor.id}:gnd`) > 2.5;
+            const freq = colorFrequencyHz(colorSensor.properties || {}, lvl('s0'), lvl('s1'), lvl('s2'), lvl('s3'));
+            if (freq <= 0) return 0;
+            return Math.round(500000 / freq);
           }
-        }
-      },
-      serialAvailable() {
-        return 0;
-      },
-      interruptPinLevel(pin) {
-        if (!primaryMcu) return null;
-        const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
-        if (!pinId) return null;
-        // Nothing wired to this MCU pin: no net can drive it, no interrupt.
-        const wired = env.wires.some((w) =>
-          (w.fromComponentId === primaryMcu.id && w.fromPinId === pinId) ||
-          (w.toComponentId === primaryMcu.id && w.toPinId === pinId));
-        if (!wired) return null;
-        const voltage = pinNetVoltage(pin);
-        if (voltage === null) return null;
-        return voltage > logicV * 0.5 ? 1 : 0;
-      },
-      nowMs() {
-        return s.clockMs;
-      },
-      servoAttach(pin) {
-        if (!s.servoCommandByPin.has(pin)) s.servoCommandByPin.set(pin, 90);
-        pinRuntime(pin).mode = 'OUTPUT';
-        dirty = true;
-      },
-      servoWrite(pin, angle) {
-        s.servoCommandByPin.set(pin, clamp(angle, 0, 180));
-        dirty = true;
-      },
-      servoWriteMicroseconds(pin, us) {
-        s.servoCommandByPin.set(pin, clamp((us - 544) / (2400 - 544) * 180, 0, 180));
-        dirty = true;
-      },
-      servoDetach(pin) {
-        s.servoCommandByPin.delete(pin);
-        dirty = true;
-      },
-      dhtRead(pin, kind) {
-        const sensor = findSensorOnPin('dht11-sensor', 'data', pin);
-        if (!sensor) return NaN;
-        if (!ensureSolved().powered(sensor, 'vcc', 'gnd', 3)) return NaN;
-        if (kind === 'temperature') {
+          if (!value) return 0;
+          const sensor = findSensorOnPin('hc-sr04', 'echo', pin);
+          if (!sensor) return 0;
+          const circuit = ensureSolved();
+          if (!circuit.powered(sensor, 'vcc', 'gnd', 3)) return 0;
+          if (!s.trigReady.has(sensor.id)) return 0;
+          s.trigReady.delete(sensor.id);
+          const distance = Number(sensor.properties?.sensorValue ?? env.sensorKnobs.distanceCm);
+          if (!Number.isFinite(distance) || distance <= 0) return 0;
+          return Math.round(clamp(distance, 2, 400) * 58.2);
+        },
+        tone(pin, freq, durationMs) {
+          // tone(pin, freq, duration): stops by itself after duration.
+          st.toneByPin.set(pin, { freq, untilMs: durationMs && durationMs > 0 ? s.clockMs + durationMs : Infinity });
+          const rt = pinRuntime(pin);
+          rt.mode = 'OUTPUT';
+          rt.outputValue = freq > 0 ? 1 : 0;
+          dirty = true;
+        },
+        noTone(pin) {
+          st.toneByPin.delete(pin);
+          pinRuntime(pin).outputValue = 0;
+          dirty = true;
+        },
+        serialBegin(baud) {
+          st.baudRate = baud;
+          // Real UART pins: TX (D1) is an output idling HIGH, RX (D0) input.
+          if (mcu.defId === 'arduino-uno') {
+            const tx = pinRuntime(1);
+            tx.mode = 'OUTPUT'; tx.outputValue = 1; tx.pwmValue = -1;
+            pinRuntime(0).mode = 'INPUT';
+            dirty = true;
+          }
+        },
+        serialPrint(text, newline) {
+          st.serialLineBuffer += text;
+          if (newline) {
+            const message = st.serialLineBuffer;
+            st.serialLineBuffer = '';
+            if (message.trim().length > 0 && st.logs.length < 40) {
+              st.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'info', message });
+            }
+          }
+        },
+        serialAvailable() {
+          return st.uartRx.length;
+        },
+        serialWriteBytes(bytes) {
+          // Onto the TX wire (D1): reaches only RX pins actually wired to it.
+          if (mcu.defId === 'arduino-uno') deliverUart(mcu, 1, bytes);
+        },
+        serialRead() {
+          return st.uartRx.length ? st.uartRx.shift()! : -1;
+        },
+        serialPeek() {
+          return st.uartRx.length ? st.uartRx[0] : -1;
+        },
+        softSerialBegin(rxPin, txPin, _baud) {
+          softPort(rxPin, txPin);
+          const tx = pinRuntime(txPin);
+          tx.mode = 'OUTPUT'; tx.outputValue = 1; tx.pwmValue = -1;
+          pinRuntime(rxPin).mode = 'INPUT';
+          dirty = true;
+        },
+        softSerialWrite(rxPin, txPin, bytes) {
+          softPort(rxPin, txPin);
+          deliverUart(mcu, txPin, bytes);
+        },
+        softSerialAvailable(rxPin, txPin) {
+          return softPort(rxPin, txPin).rx.length;
+        },
+        softSerialRead(rxPin, txPin) {
+          const port = softPort(rxPin, txPin);
+          return port.rx.length ? port.rx.shift()! : -1;
+        },
+        softSerialPeek(rxPin, txPin) {
+          const port = softPort(rxPin, txPin);
+          return port.rx.length ? port.rx[0] : -1;
+        },
+        wireBegin(address) {
+          st.i2c.address = address === undefined ? null : address & 0x7f;
+          // Wire enables the internal pull-ups on SDA/SCL (Uno A4/A5).
+          if (mcu.defId === 'arduino-uno') {
+            pinRuntime(18).mode = 'INPUT_PULLUP';
+            pinRuntime(19).mode = 'INPUT_PULLUP';
+            dirty = true;
+          }
+        },
+        wireBeginTransmission(address) {
+          st.i2c.masterTx = [];
+          st.i2c.txAddress = address & 0x7f;
+        },
+        wireWrite(bytes) {
+          if (st.i2c.masterTx) {
+            pushBytes(st.i2c.masterTx, bytes);
+          } else {
+            // Inside onRequest (or preloaded): bytes for the master's
+            // next requestFrom.
+            pushBytes(st.i2c.slaveTx, bytes);
+          }
+          return bytes.length;
+        },
+        wireEndTransmission() {
+          const address = st.i2c.txAddress;
+          const bytes = st.i2c.masterTx ?? [];
+          st.i2c.masterTx = null;
+          if (address === null || i2cDepth >= 8) return 2; // NACK
+          const slave = findI2cSlave(mcu, address);
+          if (!slave) return 2; // nobody ACKed: wrong address or unwired bus
+          pushBytes(slave.state.i2c.rx, bytes);
+          if (slave.state.i2c.onReceive) {
+            i2cDepth++;
+            try { slave.state.i2c.onReceive(bytes.length); } finally { i2cDepth--; }
+          }
+          return 0;
+        },
+        wireRequestFrom(address, quantity) {
+          if (i2cDepth >= 8) return 0;
+          const slave = findI2cSlave(mcu, address & 0x7f);
+          if (!slave) return 0;
+          slave.state.i2c.slaveTx = [];
+          if (slave.state.i2c.onRequest) {
+            i2cDepth++;
+            try { slave.state.i2c.onRequest(); } finally { i2cDepth--; }
+          }
+          const bytes = slave.state.i2c.slaveTx.splice(0, Math.max(0, quantity));
+          pushBytes(st.i2c.rx, bytes);
+          return bytes.length;
+        },
+        wireAvailable() {
+          return st.i2c.rx.length;
+        },
+        wireRead() {
+          return st.i2c.rx.length ? st.i2c.rx.shift()! : -1;
+        },
+        wirePeek() {
+          return st.i2c.rx.length ? st.i2c.rx[0] : -1;
+        },
+        wireOnReceive(handler) {
+          st.i2c.onReceive = handler;
+        },
+        wireOnRequest(handler) {
+          st.i2c.onRequest = handler;
+        },
+        spiBegin() {
+          // SPI.begin() = master: MOSI/SCK/SS outputs (SS idles HIGH),
+          // MISO input. Slave mode is entered through SPCR, like AVR.
+          st.spi.mode = 'master';
+          st.spi.spcr |= (1 << 6) | (1 << 4); // SPE | MSTR
+          if (mcu.defId === 'arduino-uno') {
+            for (const pin of [11, 13]) { const rt = pinRuntime(pin); rt.mode = 'OUTPUT'; rt.outputValue = 0; rt.pwmValue = -1; }
+            const ss = pinRuntime(10); ss.mode = 'OUTPUT'; ss.outputValue = 1; ss.pwmValue = -1;
+            pinRuntime(12).mode = 'INPUT';
+            dirty = true;
+          }
+        },
+        spiEnd() {
+          st.spi.mode = null;
+          st.spi.spcr &= ~(1 << 6);
+        },
+        spiTransfer(byte) {
+          if (mcu.defId !== 'arduino-uno' || spiDepth >= 8) return 0xff;
+          const slave = findSpiSlave(mcu);
+          if (!slave) return 0xff; // MISO floats: nothing wired/answering
+          // SS held HIGH = slave not selected, MISO stays high-impedance.
+          const ss = s.pins.get(`${mcu.id}:10`);
+          if (ss && ss.mode === 'OUTPUT' && ss.outputValue === 1) return 0xff;
+          // Full duplex: the byte shifted in is what the slave had loaded
+          // in SPDR before this transfer; the sent byte lands in its SPDR
+          // and its ISR runs (and may load the next reply).
+          const received = slave.state.spi.spdr & 0xff;
+          slave.state.spi.spdr = byte & 0xff;
+          slave.state.spi.spif = true;
+          if (slave.state.spi.interruptEnabled && slave.state.runtime) {
+            spiDepth++;
+            try { slave.state.runtime.invokeSpiInterrupt(); } finally { spiDepth--; }
+          }
+          return received;
+        },
+        spiAttachInterrupt() {
+          st.spi.interruptEnabled = true;
+          st.spi.spcr |= 1 << 7; // SPIE
+        },
+        spiRegisterRead(name) {
+          if (name === 'SPDR') {
+            const value = st.spi.spdr & 0xff;
+            st.spi.spif = false; // reading SPDR clears SPIF (after SPSR read)
+            return value;
+          }
+          if (name === 'SPSR') return st.spi.spif ? (1 << 7) : 0;
+          return st.spi.spcr & 0xff;
+        },
+        spiRegisterWrite(name, value) {
+          if (name === 'SPDR') { st.spi.spdr = value & 0xff; return; }
+          if (name === 'SPSR') return; // mostly read-only
+          st.spi.spcr = value & 0xff;
+          const enabled = (value & (1 << 6)) !== 0; // SPE
+          const master = (value & (1 << 4)) !== 0; // MSTR
+          st.spi.interruptEnabled = (value & (1 << 7)) !== 0; // SPIE
+          st.spi.mode = !enabled ? null : master ? 'master' : 'slave';
+          if (enabled && !master && mcu.defId === 'arduino-uno') {
+            // Slave pin directions: MOSI/SCK/SS inputs, MISO output.
+            for (const pin of [11, 13, 10]) pinRuntime(pin).mode = 'INPUT';
+            const miso = pinRuntime(12); miso.mode = 'OUTPUT'; miso.outputValue = 0; miso.pwmValue = -1;
+            dirty = true;
+          }
+        },
+        interruptPinLevel(pin) {
+          const pinId = pinIdOf(mcu, pin);
+          if (!pinId) return null;
+          // Nothing wired to this MCU pin: no net can drive it, no interrupt.
+          const wired = env.wires.some((w) =>
+            (w.fromComponentId === mcu.id && w.fromPinId === pinId) ||
+            (w.toComponentId === mcu.id && w.toPinId === pinId));
+          if (!wired) return null;
+          const voltage = pinNetVoltage(pin);
+          if (voltage === null) return null;
+          return voltage > logicV * 0.5 ? 1 : 0;
+        },
+        nowMs() {
+          return s.clockMs;
+        },
+        servoAttach(pin) {
+          if (!st.servoCommandByPin.has(pin)) st.servoCommandByPin.set(pin, 90);
+          pinRuntime(pin).mode = 'OUTPUT';
+          dirty = true;
+        },
+        servoWrite(pin, angle) {
+          st.servoCommandByPin.set(pin, clamp(angle, 0, 180));
+          dirty = true;
+        },
+        servoWriteMicroseconds(pin, us) {
+          st.servoCommandByPin.set(pin, clamp((us - 544) / (2400 - 544) * 180, 0, 180));
+          dirty = true;
+        },
+        servoDetach(pin) {
+          st.servoCommandByPin.delete(pin);
+          dirty = true;
+        },
+        dhtRead(pin, kind) {
+          const sensor = findSensorOnPin('dht11-sensor', 'data', pin);
+          if (!sensor) return NaN;
+          if (!ensureSolved().powered(sensor, 'vcc', 'gnd', 3)) return NaN;
+          if (kind === 'temperature') {
+            return Number(sensor.properties?.sensorValue ?? env.sensorKnobs.tempCelsius);
+          }
+          // Humidity is its own independent control (properties.humidity,
+          // the DHT11 widget's second slider) — never derived from temperature.
+          const humidity = Number(sensor.properties?.humidity ?? 55);
+          return Number.isFinite(humidity) ? clamp(humidity, 0, 100) : 55;
+        },
+        ds18b20Read(pin) {
+          const sensor = findSensorOnPin('ds18b20-probe', 'data', pin);
+          if (!sensor) return -127;
+          if (!ensureSolved().powered(sensor, 'vcc', 'gnd', 3)) return -127;
           return Number(sensor.properties?.sensorValue ?? env.sensorKnobs.tempCelsius);
-        }
-        // Humidity is its own independent control (properties.humidity,
-        // the DHT11 widget's second slider) — never derived from temperature.
-        const humidity = Number(sensor.properties?.humidity ?? 55);
-        return Number.isFinite(humidity) ? clamp(humidity, 0, 100) : 55;
-      },
-      ds18b20Read(pin) {
-        const sensor = findSensorOnPin('ds18b20-probe', 'data', pin);
-        if (!sensor) return -127;
-        if (!ensureSolved().powered(sensor, 'vcc', 'gnd', 3)) return -127;
-        return Number(sensor.properties?.sensorValue ?? env.sensorKnobs.tempCelsius);
-      },
-      rfid(ssPin, rstPin, action) {
-        // Resolve the reader wired to this SS pin; every SPI/RST/power wire
-        // must be real, otherwise the library reads nothing (like hardware).
-        if (!primaryMcu) return null;
-        const ssId = mcuPinIdForNumber(primaryMcu.defId, ssPin);
-        const rstId = mcuPinIdForNumber(primaryMcu.defId, rstPin);
-        if (!ssId || !rstId) return null;
-        const circuit = ensureSolved();
-        const reader = env.components.find((c) => c.defId === 'rfid-rc522' &&
-          circuit.rootOf(c.id, 'sda') === circuit.rootOf(primaryMcu.id, ssId));
-        if (!reader) return null;
-        const wiredTo = (pinId: string, mcuPinId: string) =>
-          circuit.rootOf(reader.id, pinId) === circuit.rootOf(primaryMcu.id, mcuPinId);
-        const spiOk = wiredTo('sck', 'd13') && wiredTo('mosi', 'd11') && wiredTo('miso', 'd12') &&
-          circuit.rootOf(reader.id, 'rst') === circuit.rootOf(primaryMcu.id, rstId);
-        const v33 = circuit.netVoltage(`${reader.id}:vcc33`) - circuit.netVoltage(`${reader.id}:gnd`);
-        const powerOk = v33 >= 2.7 && v33 <= 3.6;
-        const p = reader.properties || {};
-        const card = rfidSelectedCard(p);
-        const tapCounter = Number(p.tapCounter ?? 0);
-        let st = s.rfidByComp.get(reader.id);
-        if (!st || st.tapCounter !== tapCounter) {
-          st = { tapCounter, readDone: false, halted: false };
-          s.rfidByComp.set(reader.id, st);
-        }
-        const present = Boolean(p.cardPresent) && Boolean(card) && spiOk && powerOk;
-        if (action === 'isNew') return present && !st.readDone && !st.halted ? 1 : 0;
-        if (action === 'read') {
-          if (!present || st.halted) return null;
-          st.readDone = true;
-          return rfidUidBytes(card!.uid);
-        }
-        if (action === 'halt') { st.halted = true; return 0; }
-        return spiOk && powerOk ? 1 : 0; // init
-      },
-      dfplayer(serialRxPin, serialTxPin, action, arg, arg2) {
-        if (!primaryMcu) return null;
-        const rxId = mcuPinIdForNumber(primaryMcu.defId, serialRxPin);
-        const txId = mcuPinIdForNumber(primaryMcu.defId, serialTxPin);
-        if (!rxId || !txId) return null;
-        const circuit = ensureSolved();
-        // DFPlayer TX -> Arduino RX pin, DFPlayer RX -> Arduino TX pin.
-        const player = env.components.find((c) => c.defId === 'dfplayer-mini' &&
-          circuit.rootOf(c.id, 'tx') === circuit.rootOf(primaryMcu.id, rxId) &&
-          circuit.rootOf(c.id, 'rx') === circuit.rootOf(primaryMcu.id, txId));
-        if (!player) {
-          const msg = 'DFPlayer: no crossed TX/RX wiring to the Arduino pins in code — cross TX→RX and RX→TX.';
-          if (!s.logs.some((l) => l.message === msg)) s.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'warn', message: msg });
-          return null;
-        }
-        const v = circuit.netVoltage(`${player.id}:vcc`) - circuit.netVoltage(`${player.id}:gnd`);
-        if (v < 3) {
-          const msg = 'DFPlayer: no power — wire VCC (5V) and GND.';
-          if (!s.logs.some((l) => l.message === msg)) s.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'warn', message: msg });
-          return null;
-        }
-        let st = s.dfByComp.get(player.id);
-        if (!st) { st = { track: 1, playing: false, paused: false, volume: 20, nonce: 0, folder: 1 }; s.dfByComp.set(player.id, st); }
-        const trackCount = Math.max(1, Math.trunc(Number(player.properties?.trackCount ?? 2)) || 2);
-        const startTrack = (t: number) => {
-          const track = clamp(Math.trunc(t) || 1, 1, trackCount);
-          if (!st!.playing || st!.paused || st!.track !== track) st!.nonce++;
-          st!.track = track; st!.playing = true; st!.paused = false;
-        };
-        switch (action) {
-          case 'begin': return 1;
-          case 'volume': st.volume = clamp(Math.trunc(arg ?? 20), 0, 30); return st.volume;
-          case 'play': startTrack(arg ?? 1); return st.track;
-          case 'playFolder': st.folder = Math.max(1, Math.trunc(arg ?? 1)); startTrack(arg2 ?? 1); return st.track;
-          case 'next': startTrack(st.track >= trackCount ? 1 : st.track + 1); return st.track;
-          case 'previous': startTrack(st.track <= 1 ? trackCount : st.track - 1); return st.track;
-          case 'pause': if (st.playing) st.paused = true; return 1;
-          case 'start': if (st.playing && st.paused) { st.paused = false; st.nonce++; } else if (!st.playing) startTrack(st.track); return 1;
-          case 'stop': st.playing = false; st.paused = false; return 1;
-          default: return 1;
-        }
-      },
-      keypad(rowPins, colPins) {
-        if (!primaryMcu) return 0;
-        const circuit = ensureSolved();
-        const pad = env.components.find((c) => c.defId === 'keypad-4x4');
-        if (!pad) return 0;
-        const key = String(pad.properties?.pressedKey || '');
-        if (!key) return 0;
-        let row = -1; let col = -1;
-        KEYPAD_LAYOUT.forEach((r, ri) => r.forEach((k, ci) => { if (k === key) { row = ri; col = ci; } }));
-        if (row < 0) return 0;
-        const rowMcuId = mcuPinIdForNumber(primaryMcu.defId, rowPins[row]);
-        const colMcuId = mcuPinIdForNumber(primaryMcu.defId, colPins[col]);
-        if (!rowMcuId || !colMcuId) return 0;
-        const wired = circuit.rootOf(pad.id, `r${row + 1}`) === circuit.rootOf(primaryMcu.id, rowMcuId) &&
-          circuit.rootOf(pad.id, `c${col + 1}`) === circuit.rootOf(primaryMcu.id, colMcuId);
-        if (!wired) return 0;
-        const counter = Number(pad.properties?.pressCounter ?? 0);
-        if (s.keypadByComp.get(pad.id) === counter) return 0; // one getKey per press
-        s.keypadByComp.set(pad.id, counter);
-        return key.charCodeAt(0);
-      },
-      max30102(action) {
-        if (!primaryMcu) return 0;
-        const circuit = ensureSolved();
-        const sensor = env.components.find((c) => c.defId === 'max30102-oximeter');
-        if (!sensor) return 0;
-        const wired = circuit.rootOf(sensor.id, 'sda') === circuit.rootOf(primaryMcu.id, 'a4') &&
-          circuit.rootOf(sensor.id, 'scl') === circuit.rootOf(primaryMcu.id, 'a5');
-        const v = circuit.netVoltage(`${sensor.id}:vin`) - circuit.netVoltage(`${sensor.id}:gnd`);
-        if (!wired || v < 3 || v > 5.6) return 0;
-        const p = sensor.properties || {};
-        const finger = p.fingerPresent !== false;
-        const bpm = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 72, 20, 220);
-        const spo2 = clamp(Number.isFinite(Number(p.spo2)) ? Number(p.spo2) : 98, 50, 100);
-        if (action === 'begin') return 1;
-        if (!finger) return action === 'getIR' ? 1200 : 0; // low IR = no finger (SparkFun style)
-        const beatMs = 60000 / bpm;
-        const phase = (s.clockMs % beatMs) / beatMs;
-        if (action === 'getIR') {
-          const pulse = Math.exp(-Math.pow((phase - 0.18) / 0.09, 2));
-          return Math.round(52000 + pulse * 26000);
-        }
-        if (action === 'checkForBeat') {
-          const beatIndex = Math.floor(s.clockMs / beatMs);
-          if (s.maxBeatByComp.get(sensor.id) === beatIndex) return 0;
-          s.maxBeatByComp.set(sensor.id, beatIndex);
-          return 1;
-        }
-        if (action === 'getBPM') return Math.round(bpm);
-        if (action === 'getSpO2') return Math.round(spo2);
-        return 0;
-      },
-      lcdInit(_address, _cols, _rows) {
-        s.lcdInitialized = true;
-      },
-      lcdPrint(text) {
-        const [col, row] = s.lcdCursor;
-        const line = s.lcdLines[row] || '';
-        const padded = line.padEnd(col, ' ');
-        s.lcdLines[row] = (padded.slice(0, col) + text + padded.slice(col + text.length)).slice(0, 16);
-        s.lcdCursor = [Math.min(16, col + text.length), row];
-        dirty = true;
-      },
-      lcdSetCursor(col, row) {
-        s.lcdCursor = [clamp(col, 0, 15), clamp(row, 0, 1)];
-      },
-      lcdClear() {
-        s.lcdLines = ['', ''];
-        s.lcdCursor = [0, 0];
-        dirty = true;
-      },
+        },
+        rfid(ssPin, rstPin, action) {
+          // Resolve the reader wired to this SS pin; every SPI/RST/power wire
+          // must be real, otherwise the library reads nothing (like hardware).
+          const ssId = pinIdOf(mcu, ssPin);
+          const rstId = pinIdOf(mcu, rstPin);
+          if (!ssId || !rstId) return null;
+          const circuit = ensureSolved();
+          const reader = env.components.find((c) => c.defId === 'rfid-rc522' &&
+            circuit.rootOf(c.id, 'sda') === circuit.rootOf(mcu.id, ssId));
+          if (!reader) return null;
+          const wiredTo = (pinId: string, mcuPinId: string) =>
+            circuit.rootOf(reader.id, pinId) === circuit.rootOf(mcu.id, mcuPinId);
+          const spiOk = wiredTo('sck', 'd13') && wiredTo('mosi', 'd11') && wiredTo('miso', 'd12') &&
+            circuit.rootOf(reader.id, 'rst') === circuit.rootOf(mcu.id, rstId);
+          const v33 = circuit.netVoltage(`${reader.id}:vcc33`) - circuit.netVoltage(`${reader.id}:gnd`);
+          const powerOk = v33 >= 2.7 && v33 <= 3.6;
+          const p = reader.properties || {};
+          const card = rfidSelectedCard(p);
+          const tapCounter = Number(p.tapCounter ?? 0);
+          let rst = s.rfidByComp.get(reader.id);
+          if (!rst || rst.tapCounter !== tapCounter) {
+            rst = { tapCounter, readDone: false, halted: false };
+            s.rfidByComp.set(reader.id, rst);
+          }
+          const present = Boolean(p.cardPresent) && Boolean(card) && spiOk && powerOk;
+          if (action === 'isNew') return present && !rst.readDone && !rst.halted ? 1 : 0;
+          if (action === 'read') {
+            if (!present || rst.halted) return null;
+            rst.readDone = true;
+            return rfidUidBytes(card!.uid);
+          }
+          if (action === 'halt') { rst.halted = true; return 0; }
+          return spiOk && powerOk ? 1 : 0; // init
+        },
+        dfplayer(serialRxPin, serialTxPin, action, arg, arg2) {
+          const rxId = pinIdOf(mcu, serialRxPin);
+          const txId = pinIdOf(mcu, serialTxPin);
+          if (!rxId || !txId) return null;
+          const circuit = ensureSolved();
+          // DFPlayer TX -> Arduino RX pin, DFPlayer RX -> Arduino TX pin.
+          const player = env.components.find((c) => c.defId === 'dfplayer-mini' &&
+            circuit.rootOf(c.id, 'tx') === circuit.rootOf(mcu.id, rxId) &&
+            circuit.rootOf(c.id, 'rx') === circuit.rootOf(mcu.id, txId));
+          if (!player) {
+            const msg = 'DFPlayer: no crossed TX/RX wiring to the Arduino pins in code — cross TX→RX and RX→TX.';
+            if (!st.logs.some((l) => l.message === msg)) st.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'warn', message: msg });
+            return null;
+          }
+          const v = circuit.netVoltage(`${player.id}:vcc`) - circuit.netVoltage(`${player.id}:gnd`);
+          if (v < 3) {
+            const msg = 'DFPlayer: no power — wire VCC (5V) and GND.';
+            if (!st.logs.some((l) => l.message === msg)) st.logs.push({ timestamp: new Date().toLocaleTimeString(), level: 'warn', message: msg });
+            return null;
+          }
+          let df = s.dfByComp.get(player.id);
+          if (!df) { df = { track: 1, playing: false, paused: false, volume: 20, nonce: 0, folder: 1 }; s.dfByComp.set(player.id, df); }
+          const trackCount = Math.max(1, Math.trunc(Number(player.properties?.trackCount ?? 2)) || 2);
+          const startTrack = (t: number) => {
+            const track = clamp(Math.trunc(t) || 1, 1, trackCount);
+            if (!df!.playing || df!.paused || df!.track !== track) df!.nonce++;
+            df!.track = track; df!.playing = true; df!.paused = false;
+          };
+          switch (action) {
+            case 'begin': return 1;
+            case 'volume': df.volume = clamp(Math.trunc(arg ?? 20), 0, 30); return df.volume;
+            case 'play': startTrack(arg ?? 1); return df.track;
+            case 'playFolder': df.folder = Math.max(1, Math.trunc(arg ?? 1)); startTrack(arg2 ?? 1); return df.track;
+            case 'next': startTrack(df.track >= trackCount ? 1 : df.track + 1); return df.track;
+            case 'previous': startTrack(df.track <= 1 ? trackCount : df.track - 1); return df.track;
+            case 'pause': if (df.playing) df.paused = true; return 1;
+            case 'start': if (df.playing && df.paused) { df.paused = false; df.nonce++; } else if (!df.playing) startTrack(df.track); return 1;
+            case 'stop': df.playing = false; df.paused = false; return 1;
+            default: return 1;
+          }
+        },
+        keypad(rowPins, colPins) {
+          const circuit = ensureSolved();
+          // The pad whose pressed key's row/column are wired to THIS board.
+          for (const pad of env.components.filter((c) => c.defId === 'keypad-4x4')) {
+            const key = String(pad.properties?.pressedKey || '');
+            if (!key) continue;
+            let row = -1; let col = -1;
+            KEYPAD_LAYOUT.forEach((r, ri) => r.forEach((k, ci) => { if (k === key) { row = ri; col = ci; } }));
+            if (row < 0) continue;
+            const rowMcuId = pinIdOf(mcu, rowPins[row]);
+            const colMcuId = pinIdOf(mcu, colPins[col]);
+            if (!rowMcuId || !colMcuId) continue;
+            const wired = circuit.rootOf(pad.id, `r${row + 1}`) === circuit.rootOf(mcu.id, rowMcuId) &&
+              circuit.rootOf(pad.id, `c${col + 1}`) === circuit.rootOf(mcu.id, colMcuId);
+            if (!wired) continue;
+            const counter = Number(pad.properties?.pressCounter ?? 0);
+            if (s.keypadByComp.get(pad.id) === counter) return 0; // one getKey per press
+            s.keypadByComp.set(pad.id, counter);
+            return key.charCodeAt(0);
+          }
+          return 0;
+        },
+        max30102(action) {
+          const circuit = ensureSolved();
+          // The oximeter wired to THIS board's I2C pins (A4/A5 on Uno).
+          const [sdaPin, sclPin] = i2cPins(mcu);
+          const sensor = env.components.find((c) => c.defId === 'max30102-oximeter' &&
+            circuit.rootOf(c.id, 'sda') === circuit.rootOf(mcu.id, sdaPin) &&
+            circuit.rootOf(c.id, 'scl') === circuit.rootOf(mcu.id, sclPin));
+          if (!sensor) return 0;
+          const v = circuit.netVoltage(`${sensor.id}:vin`) - circuit.netVoltage(`${sensor.id}:gnd`);
+          if (v < 3 || v > 5.6) return 0;
+          const p = sensor.properties || {};
+          const finger = p.fingerPresent !== false;
+          const bpm = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 72, 20, 220);
+          const spo2 = clamp(Number.isFinite(Number(p.spo2)) ? Number(p.spo2) : 98, 50, 100);
+          if (action === 'begin') return 1;
+          if (!finger) return action === 'getIR' ? 1200 : 0; // low IR = no finger (SparkFun style)
+          const beatMs = 60000 / bpm;
+          const phase = (s.clockMs % beatMs) / beatMs;
+          if (action === 'getIR') {
+            const pulse = Math.exp(-Math.pow((phase - 0.18) / 0.09, 2));
+            return Math.round(52000 + pulse * 26000);
+          }
+          if (action === 'checkForBeat') {
+            const beatIndex = Math.floor(s.clockMs / beatMs);
+            if (s.maxBeatByComp.get(sensor.id) === beatIndex) return 0;
+            s.maxBeatByComp.set(sensor.id, beatIndex);
+            return 1;
+          }
+          if (action === 'getBPM') return Math.round(bpm);
+          if (action === 'getSpO2') return Math.round(spo2);
+          return 0;
+        },
+        lcdInit(_address, _cols, _rows) {
+          st.lcdInitialized = true;
+        },
+        lcdPrint(text) {
+          const [col, row] = st.lcdCursor;
+          const line = st.lcdLines[row] || '';
+          const padded = line.padEnd(col, ' ');
+          st.lcdLines[row] = (padded.slice(0, col) + text + padded.slice(col + text.length)).slice(0, 16);
+          st.lcdCursor = [Math.min(16, col + text.length), row];
+          dirty = true;
+        },
+        lcdSetCursor(col, row) {
+          st.lcdCursor = [clamp(col, 0, 15), clamp(row, 0, 1)];
+        },
+        lcdClear() {
+          st.lcdLines = ['', ''];
+          st.lcdCursor = [0, 0];
+          dirty = true;
+        },
+      };
     };
 
-    // Run / advance the sketch.
-    if (code.trim().length > 0 && primaryMcu) {
-      if (!s.runtime && !s.runtimeErrorReported) {
+    /* ------------------- create + advance every sketch ----------------- */
+    const hosts = new Map<string, ArduinoHost>();
+    for (const mcu of mcuComps) {
+      const st = mcuStates.get(mcu.id)!;
+      const host = makeHost(mcu, st);
+      hosts.set(mcu.id, host);
+      if (st.code.trim().length === 0) continue;
+      if (!st.runtime && !st.runtimeErrorReported) {
         try {
-          s.runtime = new ArduinoRuntime(code, host);
-          if (!s.runtime.hasSetupAndLoop) {
-            s.logs.push({
+          st.runtime = new ArduinoRuntime(st.code, host);
+          if (!st.runtime.hasSetupAndLoop) {
+            st.logs.push({
               timestamp: new Date().toLocaleTimeString(),
               level: 'warn',
               message: 'Sketch has no setup()/loop() — nothing to run.',
@@ -706,53 +1050,90 @@ export class CircuitPhysicsEngine {
           }
         } catch (e) {
           const err = e instanceof SketchError ? e : new SketchError(String(e));
-          s.logs.push({
+          st.logs.push({
             timestamp: new Date().toLocaleTimeString(),
             level: 'error',
             message: `Compile error${err.line ? ` (line ${err.line})` : ''}: ${err.message}`,
           });
-          s.runtime = null;
-          s.runtimeErrorReported = true;
+          st.runtime = null;
+          st.runtimeErrorReported = true;
         }
       }
-      if (s.runtime) {
-        // The sketch must see the current components/wires/knobs, not the
-        // snapshot from when it was first created (live slider changes).
-        s.runtime.setHost(host);
-        // Interrupts sample the real wired nets: before the slice, so an
-        // edge that arrived while loop() was suspended in delay() fires
-        // now; after it, so edges the sketch itself drove (and the attach
-        // baseline from setup()) are captured in the same tick.
-        s.runtime.pollInterrupts(s.clockMs);
-        s.runtime.advance(s.clockMs + stepMs);
-        s.runtime.pollInterrupts(s.clockMs);
-        if (s.runtime.error && !s.runtimeErrorReported) {
-          s.runtimeErrorReported = true;
-          const err = s.runtime.error;
-          s.logs.push({
-            timestamp: new Date().toLocaleTimeString(),
-            level: 'error',
-            message: `Runtime error${err.line ? ` (line ${err.line})` : ''}: ${err.message}`,
-          });
-        }
+      // The sketch must see the current components/wires/knobs, not the
+      // snapshot from when it was first created (live slider changes).
+      // Setting every host before any board advances also means a bus
+      // callback into another board (Wire onReceive, SPI ISR) talks to
+      // this tick's circuit, not a stale one.
+      st.runtime?.setHost(host);
+    }
+
+    const advanceBoard = (mcu: Comp, untilMs: number): void => {
+      const st = mcuStates.get(mcu.id)!;
+      if (!st.runtime) return;
+      // Interrupts sample the real wired nets: before the slice, so an
+      // edge that arrived while loop() was suspended in delay() fires
+      // now; after it, so edges the sketch itself drove (and the attach
+      // baseline from setup()) are captured in the same tick.
+      st.runtime.pollInterrupts(s.clockMs);
+      st.runtime.advance(untilMs);
+      st.runtime.pollInterrupts(s.clockMs);
+      if (st.runtime.error && !st.runtimeErrorReported) {
+        st.runtimeErrorReported = true;
+        const err = st.runtime.error;
+        st.logs.push({
+          timestamp: new Date().toLocaleTimeString(),
+          level: 'error',
+          message: `Runtime error${err.line ? ` (line ${err.line})` : ''}: ${err.message}`,
+        });
       }
+    };
+
+    // All boards share one virtual clock and advance in parallel over the
+    // same window. While any board is still in setup() the window is
+    // interleaved in small slices, so a slave's Wire.begin(address) /
+    // onReceive registration lands before the master's first transmission
+    // in the same window — like two boards powering up together.
+    const booting = mcuComps.some((m) => {
+      const rt = mcuStates.get(m.id)!.runtime;
+      return rt !== null && !rt.hasStarted;
+    });
+    if (booting && mcuComps.length > 1) {
+      const sliceMs = 10;
+      for (let t = sliceMs; t <= stepMs; t += sliceMs) {
+        for (const mcu of mcuComps) advanceBoard(mcu, s.clockMs + t);
+      }
+      const remainder = stepMs % sliceMs;
+      if (remainder) for (const mcu of mcuComps) advanceBoard(mcu, s.clockMs + stepMs);
+    } else {
+      for (const mcu of mcuComps) advanceBoard(mcu, s.clockMs + stepMs);
     }
     s.clockMs += stepMs;
     s.lastTick = env.simulationTick;
     dirty = true;
     const circuit = ensureSolved();
 
+    const serialLogsByMcu: CircuitSimulationResult['serialLogsByMcu'] = {};
+    const baudRatesByMcu: CircuitSimulationResult['baudRatesByMcu'] = {};
+    for (const mcu of mcuComps) {
+      const st = mcuStates.get(mcu.id)!;
+      serialLogsByMcu[mcu.id] = st.logs;
+      baudRatesByMcu[mcu.id] = st.baudRate;
+    }
+
     return {
       nets: circuit.nets,
       elementStates: circuit.elementStates,
       mcuPins: circuit.mcuPins,
+      mcuPinsByMcu: circuit.mcuPinsByMcu,
       wireStates: circuit.wireStates,
       avometerReadout: circuit.avometerReadout,
       avometerReadouts: circuit.avometerReadouts,
-      serialLogs: s.logs,
+      serialLogs: primaryState?.logs ?? [],
+      serialLogsByMcu,
+      baudRatesByMcu,
       warnings: circuit.warnings,
       isShortCircuit: circuit.isShortCircuit,
-      detectedBaudRate: s.baudRate,
+      detectedBaudRate: primaryState?.baudRate,
       lcdText: circuit.lcdLine1 !== undefined
         ? [circuit.lcdLine1, circuit.lcdLine2].filter(Boolean).join('\n')
         : undefined,
@@ -765,6 +1146,14 @@ export class CircuitPhysicsEngine {
       relayActive: circuit.relayActive,
       virtualTimeMs: s.clockMs,
     };
+  }
+}
+
+/** Append bytes to an RX buffer, dropping overflow like a real UART FIFO. */
+function pushBytes(buffer: number[], bytes: number[]): void {
+  for (const b of bytes) {
+    if (buffer.length >= 256) break;
+    buffer.push(b & 0xff);
   }
 }
 
@@ -865,12 +1254,18 @@ export const KEYPAD_LAYOUT = [
   ['7', '8', '9', 'C'],
   ['*', '0', '#', 'D'],
 ];
+/** `${mcuCompId}:${pinNumber}` -> [mcuCompId, pinNumber] (ids may contain ':'). */
+function splitPinKey(key: string): [string, number] {
+  const idx = key.lastIndexOf(':');
+  return [key.slice(0, idx), Number(key.slice(idx + 1))];
+}
 function pwmDutyForRoot(session: Session, env: SimulationEnvironmentInput, rootOfFn: (c: string, p: string) => string, targetRoot: string): number | null {
-  const mcu = env.components.find((c) => isMcu(c.defId));
-  if (!mcu) return null;
+  const mcusById = new Map(env.components.filter((c) => isMcu(c.defId)).map((c) => [c.id, c]));
   for (const [key, rt] of session.pins.entries()) {
     if (rt.pwmValue < 0) continue;
-    const pin = Number(key.split(':')[1]);
+    const [mcuId, pin] = splitPinKey(key);
+    const mcu = mcusById.get(mcuId);
+    if (!mcu) continue;
     const pinId = mcuPinIdForNumber(mcu.defId, pin);
     if (!pinId) continue;
     const mcuRoot = rootOfFn(mcu.id, pinId);
@@ -1418,7 +1813,8 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
   let lcdLine1: string | undefined;
   let lcdLine2: string | undefined;
 
-  const primaryMcu = env.components.find((c) => isMcu(c.defId));
+  const mcuComps = env.components.filter((c) => isMcu(c.defId));
+  const primaryMcu = mcuComps[0];
 
   for (const comp of env.components) {
     const p = comp.properties || {};
@@ -1511,19 +1907,26 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         const isPowered = powered(comp, 'vcc', 'gnd', 3.5);
         const pwmRoot = rootOf(comp.id, 'pwm');
         let target: number | null = null;
-        if (isPowered && primaryMcu) {
-          // Servo command issued to the MCU pin wired to this servo's signal.
-          for (const [pin, angle] of s.servoCommandByPin.entries()) {
-            const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
-            if (pinId && rootOf(primaryMcu.id, pinId) === pwmRoot) target = angle;
+        if (isPowered) {
+          // Servo command issued to whichever MCU pin is wired to this
+          // servo's signal (each board keeps its own servo commands).
+          for (const mcu of mcuComps) {
+            const mcuState = s.mcus.get(mcu.id);
+            if (!mcuState) continue;
+            for (const [pin, angle] of mcuState.servoCommandByPin.entries()) {
+              const pinId = mcuPinIdForNumber(mcu.defId, pin);
+              if (pinId && rootOf(mcu.id, pinId) === pwmRoot) target = angle;
+            }
           }
           if (target === null) {
             // analogWrite PWM on the signal wire maps duty -> angle (approx).
             for (const [key, rt] of s.pins.entries()) {
-              if (!key.startsWith(`${primaryMcu.id}:`) || rt.pwmValue < 0) continue;
-              const pin = Number(key.split(':')[1]);
-              const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
-              if (pinId && rootOf(primaryMcu.id, pinId) === pwmRoot) {
+              if (rt.pwmValue < 0) continue;
+              const [mcuId, pin] = splitPinKey(key);
+              const mcu = mcuComps.find((c) => c.id === mcuId);
+              if (!mcu) continue;
+              const pinId = mcuPinIdForNumber(mcu.defId, pin);
+              if (pinId && rootOf(mcu.id, pinId) === pwmRoot) {
                 target = (rt.pwmValue / 255) * 180;
               }
             }
@@ -1549,26 +1952,33 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         const current = branchCurrent(comp.id);
         let freq = 0;
         let duty = 1;
-        if (primaryMcu) {
+        {
           const posRoot = rootOf(comp.id, 'pos');
-          for (const [pin, t] of s.toneByPin.entries()) {
-            if (s.clockMs >= t.untilMs) {
-              s.toneByPin.delete(pin);
-              // Duration elapsed: pin falls LOW like real tone().
-              for (const [k, rt] of s.pins.entries()) if (Number(k.split(':')[1]) === pin) rt.outputValue = 0;
-              continue;
+          for (const mcu of mcuComps) {
+            const mcuState = s.mcus.get(mcu.id);
+            if (!mcuState) continue;
+            for (const [pin, t] of mcuState.toneByPin.entries()) {
+              if (s.clockMs >= t.untilMs) {
+                mcuState.toneByPin.delete(pin);
+                // Duration elapsed: pin falls LOW like real tone().
+                const rt = s.pins.get(`${mcu.id}:${pin}`);
+                if (rt) rt.outputValue = 0;
+                continue;
+              }
+              const pinId = mcuPinIdForNumber(mcu.defId, pin);
+              if (pinId && rootOf(mcu.id, pinId) === posRoot) freq = t.freq;
             }
-            const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
-            if (pinId && rootOf(primaryMcu.id, pinId) === posRoot) freq = t.freq;
           }
           // analogWrite PWM into the buzzer: Arduino PWM carrier ~490 Hz
           // (980 Hz on pins 5/6), loudness follows the duty cycle.
           if (!freq) {
             for (const [key, rt] of s.pins.entries()) {
               if (rt.pwmValue <= 0) continue;
-              const pin = Number(key.split(':')[1]);
-              const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
-              if (pinId && rootOf(primaryMcu.id, pinId) === posRoot) {
+              const [mcuId, pin] = splitPinKey(key);
+              const mcu = mcuComps.find((c) => c.id === mcuId);
+              if (!mcu) continue;
+              const pinId = mcuPinIdForNumber(mcu.defId, pin);
+              if (pinId && rootOf(mcu.id, pinId) === posRoot) {
                 freq = (pin === 5 || pin === 6) ? 980 : 490;
                 duty = rt.pwmValue / 255;
               }
@@ -1605,27 +2015,33 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
       }
       case 'lcd-1602-i2c': {
         const isPowered = powered(comp, 'vcc', 'gnd', 3.5);
+        // The display belongs to the board wired to its SDA/SCL that ran
+        // lcd.init() — with several boards each LCD follows its own owner.
         let busConnected = false;
-        if (primaryMcu) {
-          const sdaPin = primaryMcu.defId === 'esp32-devkit' ? 'd21' : 'a4';
-          const sclPin = primaryMcu.defId === 'esp32-devkit' ? 'd22' : 'a5';
-          busConnected =
-            rootOf(comp.id, 'sda') === rootOf(primaryMcu.id, sdaPin) &&
-            rootOf(comp.id, 'scl') === rootOf(primaryMcu.id, sclPin);
+        let ownerState: McuState | undefined;
+        for (const mcu of mcuComps) {
+          const sdaPin = mcu.defId === 'esp32-devkit' ? 'd21' : 'a4';
+          const sclPin = mcu.defId === 'esp32-devkit' ? 'd22' : 'a5';
+          if (rootOf(comp.id, 'sda') === rootOf(mcu.id, sdaPin) &&
+              rootOf(comp.id, 'scl') === rootOf(mcu.id, sclPin)) {
+            busConnected = true;
+            ownerState = s.mcus.get(mcu.id);
+            break;
+          }
         }
-        const showing = isPowered && busConnected && s.lcdInitialized;
+        const showing = isPowered && busConnected && Boolean(ownerState?.lcdInitialized);
         state.voltageDrop = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
         state.currentAmps = Math.abs(branchCurrent(`${comp.id}:load`));
         state.isPowered = showing;
         state.operatingRatio = showing ? 1 : 0;
         state.customMetrics = {
-          line1: showing ? s.lcdLines[0] : '',
-          line2: showing ? s.lcdLines[1] : '',
+          line1: showing ? ownerState!.lcdLines[0] : '',
+          line2: showing ? ownerState!.lcdLines[1] : '',
           busConnected: busConnected ? 'yes' : 'no',
         };
         if (lcdLine1 === undefined) {
-          lcdLine1 = showing ? s.lcdLines[0] : '';
-          lcdLine2 = showing ? s.lcdLines[1] : '';
+          lcdLine1 = showing ? ownerState!.lcdLines[0] : '';
+          lcdLine2 = showing ? ownerState!.lcdLines[1] : '';
         }
         if (isPowered && !busConnected) {
           warnings.push('LCD is powered but SDA/SCL are not wired to A4/A5 — display stays blank');
@@ -2101,30 +2517,35 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
   }
 
   /* ----------------------------- MCU pins ----------------------------- */
-  const mcuPins: Record<string, McuPinState> = {};
-  if (primaryMcu) {
-    const logicV = mcuLogicVoltage(primaryMcu.defId);
-    const pinNumbers = primaryMcu.defId === 'arduino-uno'
+  // Pin states for every board; mcuPins stays the first board's for the
+  // existing UI (logic analyzer), mcuPinsByMcu carries them all.
+  const mcuPinsByMcu: Record<string, Record<string, McuPinState>> = {};
+  for (const mcu of mcuComps) {
+    const logicV = mcuLogicVoltage(mcu.defId);
+    const pinNumbers = mcu.defId === 'arduino-uno'
       ? [...Array(14).keys(), 14, 15, 16, 17, 18, 19]
       : [2, 4, 21, 22];
+    const pins: Record<string, McuPinState> = {};
     for (const pin of pinNumbers) {
-      const rt = s.pins.get(`${primaryMcu.id}:${pin}`) ?? { mode: 'INPUT' as const, outputValue: 0 as const, pwmValue: -1 };
-      const pinId = mcuPinIdForNumber(primaryMcu.defId, pin)!;
-      const voltage = pinVoltage(primaryMcu.id, pinId);
-      const label = pin >= 14 && primaryMcu.defId === 'arduino-uno' ? `A${pin - 14}` : String(pin);
-      mcuPins[label] = {
+      const rt = s.pins.get(`${mcu.id}:${pin}`) ?? { mode: 'INPUT' as const, outputValue: 0 as const, pwmValue: -1 };
+      const pinId = mcuPinIdForNumber(mcu.defId, pin)!;
+      const voltage = pinVoltage(mcu.id, pinId);
+      const label = pin >= 14 && mcu.defId === 'arduino-uno' ? `A${pin - 14}` : String(pin);
+      pins[label] = {
         pinNumber: label,
         mode: rt.mode,
         digitalValue: voltage > logicV * 0.5 ? 1 : 0,
-        analogValue: Math.round(clamp(voltage / logicV, 0, 1) * (primaryMcu.defId === 'esp32-devkit' ? 4095 : 1023)),
+        analogValue: Math.round(clamp(voltage / logicV, 0, 1) * (mcu.defId === 'esp32-devkit' ? 4095 : 1023)),
         pwmValue: rt.pwmValue >= 0 ? rt.pwmValue : rt.outputValue ? 255 : 0,
-        netId: netIdByRoot.get(rootOf(primaryMcu.id, pinId)),
+        netId: netIdByRoot.get(rootOf(mcu.id, pinId)),
         voltage,
       };
       // Also expose numeric key for analog pins (A0 == 14) for existing UI.
-      if (label !== String(pin)) mcuPins[String(pin)] = mcuPins[label];
+      if (label !== String(pin)) pins[String(pin)] = pins[label];
     }
+    mcuPinsByMcu[mcu.id] = pins;
   }
+  const mcuPins: Record<string, McuPinState> = primaryMcu ? mcuPinsByMcu[primaryMcu.id] : {};
 
   /* ----------------------------- avometer ----------------------------- */
   const avometerReadouts: Record<string, AvometerMeasurement> = {};
@@ -2144,6 +2565,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
     elementStates,
     wireStates,
     mcuPins,
+    mcuPinsByMcu,
     warnings: [...new Set(warnings)],
     isShortCircuit,
     rootOf,

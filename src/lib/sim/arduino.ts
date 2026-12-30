@@ -24,6 +24,40 @@ export interface ArduinoHost {
   serialBegin(baud: number): void;
   serialPrint(text: string, newline: boolean): void;
   serialAvailable(): number;
+  /** Hardware UART (Uno TX=D1 / RX=D0): real bytes on the wire, routed by
+   *  the engine only when TX is actually wired to another MCU's RX.
+   *  serialPrint above stays the Serial Monitor view of the same stream. */
+  serialWriteBytes?(bytes: number[]): void;
+  serialRead?(): number;
+  serialPeek?(): number;
+  /** SoftwareSerial port identified by its (rx, tx) pins. */
+  softSerialBegin?(rxPin: number, txPin: number, baud: number): void;
+  softSerialWrite?(rxPin: number, txPin: number, bytes: number[]): void;
+  softSerialAvailable?(rxPin: number, txPin: number): number;
+  softSerialRead?(rxPin: number, txPin: number): number;
+  softSerialPeek?(rxPin: number, txPin: number): number;
+  /** I2C Wire library (Uno SDA=A4 / SCL=A5). endTransmission returns the
+   *  Arduino status code: 0 = ACK, 2 = NACK (no slave at that address on
+   *  the wired bus). requestFrom returns how many bytes arrived. */
+  wireBegin?(address?: number): void;
+  wireBeginTransmission?(address: number): void;
+  wireWrite?(bytes: number[]): number;
+  wireEndTransmission?(): number;
+  wireRequestFrom?(address: number, quantity: number): number;
+  wireAvailable?(): number;
+  wireRead?(): number;
+  wirePeek?(): number;
+  wireOnReceive?(handler: (byteCount: number) => void): void;
+  wireOnRequest?(handler: () => void): void;
+  /** SPI library (Uno MOSI=D11 MISO=D12 SCK=D13 SS=D10). transfer returns
+   *  the byte shifted in from the selected slave (0xFF when none answers).
+   *  Slave side uses the real AVR registers SPDR/SPSR/SPCR + ISR. */
+  spiBegin?(): void;
+  spiEnd?(): void;
+  spiTransfer?(byte: number): number;
+  spiAttachInterrupt?(): void;
+  spiRegisterRead?(name: 'SPDR' | 'SPSR' | 'SPCR'): number;
+  spiRegisterWrite?(name: 'SPDR' | 'SPSR' | 'SPCR', value: number): void;
   /**
    * Real logic level on a pin's wired net, or null when nothing is wired to
    * that MCU pin (an unwired pin can never raise an interrupt).
@@ -243,6 +277,14 @@ class Parser {
           globals.push(this.parseDeclarators(type, nameTok));
           this.expect(';');
         }
+      } else if (this.at('ISR') && this.peek(1).value === '(') {
+        // ISR(SPI_STC_vect) { ... } — stored as a function the engine can
+        // invoke when the SPI slave receives a byte.
+        this.next(); this.expect('(');
+        const vector = this.expectId().value;
+        this.expect(')');
+        const body = this.parseBlock();
+        functions.set(`__isr_${vector}`, { name: `__isr_${vector}`, params: [], body, line });
       } else {
         // Object construction: Servo myServo; DHT dht(8, DHT11); OneWire ow(2);
         const classTok = this.expectId();
@@ -599,6 +641,15 @@ const BUILTIN_CONSTANTS: Record<string, number> = {
   DHT11: 11, DHT22: 22, DHT21: 21, CHANGE: 1, FALLING: 2, RISING: 3,
   LSBFIRST: 0, MSBFIRST: 1, DEFAULT: 1, INTERNAL: 2, EXTERNAL: 0,
   HEX: 16, DEC: 10, OCT: 8, BIN: 2,
+  // Uno bus pins (Arduino core constants)
+  SS: 10, MOSI: 11, MISO: 12, SCK: 13, SDA: 18, SCL: 19,
+  // SPI modes / clock dividers
+  SPI_MODE0: 0, SPI_MODE1: 4, SPI_MODE2: 8, SPI_MODE3: 12,
+  SPI_CLOCK_DIV2: 4, SPI_CLOCK_DIV4: 0, SPI_CLOCK_DIV8: 5,
+  SPI_CLOCK_DIV16: 1, SPI_CLOCK_DIV32: 6, SPI_CLOCK_DIV64: 2, SPI_CLOCK_DIV128: 3,
+  // AVR SPI register bits (SPCR / SPSR)
+  SPIE: 7, SPE: 6, DORD: 5, MSTR: 4, CPOL: 3, CPHA: 2, SPR1: 1, SPR0: 0,
+  SPIF: 7, WCOL: 6, SPI2X: 0,
 };
 
 function truthy(v: any): boolean {
@@ -755,6 +806,41 @@ export class ArduinoRuntime {
       if (fire) this.runInterruptHandler(reg.handler);
       if (this.error) return;
     }
+  }
+
+  /** True once setup() has run (engine interleaves first slices until then). */
+  get hasStarted(): boolean {
+    return this.started;
+  }
+
+  /**
+   * Run a sketch callback synchronously (Wire.onReceive/onRequest handler,
+   * SPI slave ISR) — like real hardware interrupting whatever loop() was
+   * doing. delay() yields inside the callback are ignored.
+   */
+  invokeCallback(name: string, args: any[] = []): void {
+    const fn = this.functions.get(name);
+    if (!fn || this.error) return;
+    const wasInInterrupt = this.inInterrupt;
+    this.inInterrupt = true;
+    try {
+      const gen = this.callFunction(fn, args);
+      let guard = 0;
+      let step = gen.next();
+      while (!step.done && guard++ < 10000) step = gen.next();
+    } catch (e) {
+      this.error = e instanceof SketchError ? e : new SketchError(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.inInterrupt = wasInInterrupt;
+      this.ops = 0;
+    }
+  }
+
+  /** Fire ISR(SPI_STC_vect) if the sketch defines one. Returns whether it ran. */
+  invokeSpiInterrupt(): boolean {
+    if (!this.functions.has('__isr_SPI_STC_vect')) return false;
+    this.invokeCallback('__isr_SPI_STC_vect');
+    return true;
   }
 
   private runInterruptHandler(name: string): void {
@@ -941,6 +1027,10 @@ export class ArduinoRuntime {
   private resolveName(name: string, env: Env): any {
     const value = env.get(name);
     if (value !== undefined) return value;
+    // AVR SPI registers are hardware, not variables: SPDR/SPSR/SPCR.
+    if ((name === 'SPDR' || name === 'SPSR' || name === 'SPCR') && this.host.spiRegisterRead) {
+      return this.host.spiRegisterRead(name);
+    }
     if (name in BUILTIN_CONSTANTS) return BUILTIN_CONSTANTS[name];
     if (this.macros.has(name)) {
       const raw = this.macros.get(name)!;
@@ -1032,6 +1122,11 @@ export class ArduinoRuntime {
 
   private *assignTo(target: Node, value: any, env: Env): Generator<YieldEvent, void, void> {
     if (target.kind === 'id') {
+      if ((target.name === 'SPDR' || target.name === 'SPSR' || target.name === 'SPCR') &&
+          !env.lookup(target.name) && this.host.spiRegisterWrite) {
+        this.host.spiRegisterWrite(target.name, Math.trunc(toNumber(value)) & 0xff);
+        return;
+      }
       if (env.lookup(target.name)) env.set(target.name, value);
       else env.declare(target.name, value);
       return;
@@ -1137,6 +1232,25 @@ export class ArduinoRuntime {
       return 0;
     }
 
+    // Wire.onReceive(handler) / Wire.onRequest(handler): the argument is a
+    // function name, read from the AST like attachInterrupt's ISR.
+    if (callee.kind === 'member' && callee.target.kind === 'id' && callee.target.name === 'Wire' &&
+        (callee.member === 'onReceive' || callee.member === 'onRequest')) {
+      const handlerNode = node.args[0];
+      const handler = handlerNode?.kind === 'id' ? handlerNode.name
+        : handlerNode?.kind === 'unary' && handlerNode.expr?.kind === 'id' ? handlerNode.expr.name
+        : null;
+      if (!handler || !this.functions.has(handler)) {
+        throw new SketchError(`Wire.${callee.member}: '${handler ?? '?'}' is not a function in this sketch`, node.line);
+      }
+      if (callee.member === 'onReceive') {
+        this.host.wireOnReceive?.((byteCount) => this.invokeCallback(handler, [byteCount]));
+      } else {
+        this.host.wireOnRequest?.(() => this.invokeCallback(handler, []));
+      }
+      return 0;
+    }
+
     const args: any[] = [];
     for (const a of node.args) args.push(yield* this.evalExpr(a, env));
     const num = (idx: number, fallback = 0) => (idx < args.length ? toNumber(args[idx]) : fallback);
@@ -1144,7 +1258,8 @@ export class ArduinoRuntime {
     // Method calls: Serial.println, servo.write, dht.readTemperature, lcd.print
     if (callee.kind === 'member') {
       const method = callee.member as string;
-      if (callee.target.kind === 'id' && callee.target.name === 'SPI') return 0; // SPI.begin() etc.
+      if (callee.target.kind === 'id' && callee.target.name === 'SPI') return this.spiCall(method, args);
+      if (callee.target.kind === 'id' && callee.target.name === 'Wire') return this.wireCall(method, args);
       if (callee.target.kind === 'id' && callee.target.name === 'Serial') {
         return this.serialCall(method, args);
       }
@@ -1196,6 +1311,7 @@ export class ArduinoRuntime {
       case 'isnan': return Number.isNaN(toNumber(args[0])) || args[0] === null ? 1 : 0;
       case 'bitRead': return (Math.trunc(num(0)) >> Math.trunc(num(1))) & 1;
       case 'bit': return 1 << Math.trunc(num(0));
+      case '_BV': return 1 << Math.trunc(num(0));
       case 'lowByte': return Math.trunc(num(0)) & 0xff;
       case 'highByte': return (Math.trunc(num(0)) >> 8) & 0xff;
       case 'interrupts': this.interruptsEnabled = true; return 0;
@@ -1214,15 +1330,116 @@ export class ArduinoRuntime {
     throw new SketchError(`'${name}' was not declared in this scope`, node.line);
   }
 
+  /** Text/byte/array argument -> raw bytes, like Arduino Stream.write. */
+  private toBytes(value: any): number[] {
+    if (typeof value === 'string') return [...new TextEncoder().encode(value)];
+    if (Array.isArray(value)) return value.map((v) => Math.trunc(toNumber(v)) & 0xff);
+    return [Math.trunc(toNumber(value)) & 0xff];
+  }
+
   private serialCall(method: string, args: any[]): any {
     switch (method) {
       case 'begin': this.host.serialBegin(toNumber(args[0] ?? 9600)); return 0;
-      case 'print': this.host.serialPrint(this.formatSerialArg(args), false); return 0;
-      case 'println': this.host.serialPrint(this.formatSerialArg(args), true); return 0;
-      case 'write': this.host.serialPrint(String.fromCharCode(toNumber(args[0])), false); return 0;
+      case 'print': {
+        const text = this.formatSerialArg(args);
+        this.host.serialPrint(text, false);
+        this.host.serialWriteBytes?.([...new TextEncoder().encode(text)]);
+        return text.length;
+      }
+      case 'println': {
+        const text = this.formatSerialArg(args);
+        this.host.serialPrint(text, true);
+        // Real println puts CR LF on the wire (the monitor shows one line).
+        this.host.serialWriteBytes?.([...new TextEncoder().encode(text + '\r\n')]);
+        return text.length + 2;
+      }
+      case 'write': {
+        const bytes = this.toBytes(args[0]);
+        // The monitor shows the same characters the wire carries.
+        this.host.serialPrint(new TextDecoder().decode(new Uint8Array(bytes)), false);
+        this.host.serialWriteBytes?.(bytes);
+        return bytes.length;
+      }
       case 'available': return this.host.serialAvailable();
-      case 'read': return -1;
-      case 'flush': return 0;
+      case 'read': return this.host.serialRead?.() ?? -1;
+      case 'peek': return this.host.serialPeek?.() ?? -1;
+      case 'parseInt': {
+        // Consume an optionally-signed integer from the RX buffer.
+        let sign = 1; let value = 0; let seenDigit = false;
+        for (;;) {
+          const b = this.host.serialPeek?.() ?? -1;
+          if (b === -1) break;
+          const ch = String.fromCharCode(b);
+          if (/[0-9]/.test(ch)) { seenDigit = true; value = value * 10 + (b - 48); this.host.serialRead?.(); }
+          else if (ch === '-' && !seenDigit) { sign = -1; this.host.serialRead?.(); }
+          else if (seenDigit) break;
+          else this.host.serialRead?.(); // skip leading junk like real parseInt
+        }
+        return sign * value;
+      }
+      case 'readString': {
+        let out = '';
+        for (;;) {
+          const b = this.host.serialRead?.() ?? -1;
+          if (b === -1) break;
+          out += String.fromCharCode(b);
+        }
+        return out;
+      }
+      case 'readStringUntil': {
+        const terminator = typeof args[0] === 'string' ? args[0].charCodeAt(0) : Math.trunc(toNumber(args[0]));
+        let out = '';
+        for (;;) {
+          const b = this.host.serialRead?.() ?? -1;
+          if (b === -1 || b === terminator) break;
+          out += String.fromCharCode(b);
+        }
+        return out;
+      }
+      case 'flush': case 'end': return 0;
+      default: return 0;
+    }
+  }
+
+  private wireCall(method: string, args: any[]): any {
+    const num = (idx: number, fallback = 0) => (idx < args.length ? toNumber(args[idx]) : fallback);
+    switch (method) {
+      case 'begin':
+        this.host.wireBegin?.(args.length ? Math.trunc(num(0)) : undefined);
+        return 0;
+      case 'beginTransmission':
+        this.host.wireBeginTransmission?.(Math.trunc(num(0)));
+        return 0;
+      case 'write': return this.host.wireWrite?.(this.toBytes(args[0])) ?? 0;
+      case 'print': return this.host.wireWrite?.([...new TextEncoder().encode(this.formatSerialArg(args))]) ?? 0;
+      case 'println': return this.host.wireWrite?.([...new TextEncoder().encode(this.formatSerialArg(args) + '\r\n')]) ?? 0;
+      case 'endTransmission': return this.host.wireEndTransmission?.() ?? 2;
+      case 'requestFrom': return this.host.wireRequestFrom?.(Math.trunc(num(0)), Math.trunc(num(1))) ?? 0;
+      case 'available': return this.host.wireAvailable?.() ?? 0;
+      case 'read': return this.host.wireRead?.() ?? -1;
+      case 'peek': return this.host.wirePeek?.() ?? -1;
+      case 'setClock': case 'setWireTimeout': case 'end': return 0;
+      default: return 0;
+    }
+  }
+
+  private spiCall(method: string, args: any[]): any {
+    switch (method) {
+      case 'begin': this.host.spiBegin?.(); return 0;
+      case 'end': this.host.spiEnd?.(); return 0;
+      case 'transfer': return this.host.spiTransfer?.(Math.trunc(toNumber(args[0])) & 0xff) ?? 0xff;
+      case 'transfer16': {
+        const value = Math.trunc(toNumber(args[0])) & 0xffff;
+        const hi = this.host.spiTransfer?.((value >> 8) & 0xff) ?? 0xff;
+        const lo = this.host.spiTransfer?.(value & 0xff) ?? 0xff;
+        return (hi << 8) | lo;
+      }
+      case 'attachInterrupt': this.host.spiAttachInterrupt?.(); return 0;
+      // Transaction/settings calls configure clock/mode; the simulated bus
+      // transfers whole bytes, so they are accepted as no-ops.
+      case 'beginTransaction': case 'endTransaction': case 'setClockDivider':
+      case 'setBitOrder': case 'setDataMode': case 'usingInterrupt':
+      case 'detachInterrupt': return 0;
       default: return 0;
     }
   }
@@ -1338,7 +1555,36 @@ export class ArduinoRuntime {
         return 0;
       }
       case 'SoftwareSerial': {
-        return 0; // begin(9600), write() etc. accepted; DFPlayer reads pins from constructor
+        // A real second UART on the constructor pins (rx, tx): bytes leave
+        // on the TX pin and arrive on the RX pin only when wired to the
+        // other board. It does not print to the Serial Monitor.
+        const rxPin = Math.trunc(toNumber(obj.args[0] ?? 10));
+        const txPin = Math.trunc(toNumber(obj.args[1] ?? 11));
+        switch (method) {
+          case 'begin': this.host.softSerialBegin?.(rxPin, txPin, Math.trunc(num(0, 9600))); return 0;
+          case 'print': {
+            const bytes = [...new TextEncoder().encode(this.formatSerialArg(args))];
+            this.host.softSerialWrite?.(rxPin, txPin, bytes);
+            return bytes.length;
+          }
+          case 'println': {
+            const bytes = [...new TextEncoder().encode(this.formatSerialArg(args) + '\r\n')];
+            this.host.softSerialWrite?.(rxPin, txPin, bytes);
+            return bytes.length;
+          }
+          case 'write': {
+            const bytes = this.toBytes(args[0]);
+            this.host.softSerialWrite?.(rxPin, txPin, bytes);
+            return bytes.length;
+          }
+          case 'available': return this.host.softSerialAvailable?.(rxPin, txPin) ?? 0;
+          case 'read': return this.host.softSerialRead?.(rxPin, txPin) ?? -1;
+          case 'peek': return this.host.softSerialPeek?.(rxPin, txPin) ?? -1;
+          case 'listen': return 1;
+          case 'isListening': return 1;
+          case 'flush': case 'end': case 'stopListening': return 0;
+          default: return 0;
+        }
       }
       case 'DFRobotDFPlayerMini': {
         const pins = obj.serialPins || { rx: 10, tx: 11 };
