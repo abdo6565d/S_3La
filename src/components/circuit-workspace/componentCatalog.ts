@@ -220,17 +220,28 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       tempThreshold: 30,
       humidityThreshold: 60,
       sensorValue: 25,
+      humidity: 55,
       sensorControl: {
         enabled: true,
         widgetType: 'slider',
         label: 'DHT11 Temperature & Humidity',
-        description: 'Single-bus serial digital packet streaming humidity percentage and temperature.',
+        description: 'Single-bus serial digital packet streaming humidity percentage and temperature. Temperature and humidity each have their own independent slider.',
         sliderConfig: {
           minValue: 0,
           maxValue: 50,
           defaultValue: 25,
           step: 0.5,
           unit: '°C'
+        },
+        secondarySliderConfig: {
+          label: 'Humidity',
+          propertyKey: 'humidity',
+          codeFunctionName: 'dht.readHumidity()',
+          minValue: 0,
+          maxValue: 100,
+          defaultValue: 55,
+          step: 1,
+          unit: '%RH'
         },
         signalMapping: {
           targetPinId: 'data',
@@ -442,7 +453,10 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     pins: [
       { id: 'vcc', name: 'VCC (5V)', label: 'VCC', type: 'power', x: 25, y: 78, description: '5V Supply' },
       { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 55, y: 78, description: 'Ground' },
-      { id: 'in', name: 'IN (Trigger)', label: 'IN', type: 'digital', x: 85, y: 78, description: 'Control Trigger Pin' }
+      { id: 'in', name: 'IN (Trigger)', label: 'IN', type: 'digital', x: 85, y: 78, description: 'Control Trigger Pin' },
+      { id: 'no', name: 'NO (Normally Open)', label: 'NO', type: 'signal', x: 104, y: 22, description: 'Contact: closes to COM when energised' },
+      { id: 'com', name: 'COM (Common)', label: 'COM', type: 'signal', x: 104, y: 38, description: 'Contact common terminal' },
+      { id: 'nc', name: 'NC (Normally Closed)', label: 'NC', type: 'signal', x: 104, y: 54, description: 'Contact: closed to COM when idle' }
     ]
   },
 

@@ -24,6 +24,11 @@ export interface ArduinoHost {
   serialBegin(baud: number): void;
   serialPrint(text: string, newline: boolean): void;
   serialAvailable(): number;
+  /**
+   * Real logic level on a pin's wired net, or null when nothing is wired to
+   * that MCU pin (an unwired pin can never raise an interrupt).
+   */
+  interruptPinLevel(pin: number): number | null;
   /** Advance virtual time; returns after the delay in virtual ms. */
   nowMs(): number;
   /** Register a servo object bound to a pin (angle writes go through host). */
@@ -618,8 +623,22 @@ interface LibraryObject {
   lastAngle?: number;
 }
 
+type InterruptMode = 'LOW' | 'HIGH' | 'CHANGE' | 'FALLING' | 'RISING';
+
+interface InterruptRegistration {
+  handler: string;
+  mode: InterruptMode;
+  /** Last sampled level; null until the first poll after attach (baseline). */
+  lastLevel: number | null;
+  /** Poll token at which a level-triggered ISR last fired (once per tick). */
+  lastLevelToken?: number;
+}
+
 export class ArduinoRuntime {
   private functions: Map<string, Node>;
+  private interrupts = new Map<number, InterruptRegistration>();
+  private interruptsEnabled = true;
+  private inInterrupt = false;
   private globals = new Env();
   private macros: Map<string, string>;
   private generator: Generator<YieldEvent, void, void> | null = null;
@@ -689,6 +708,74 @@ export class ArduinoRuntime {
       if (e instanceof SketchError) this.error = e;
       else this.error = new SketchError(e instanceof Error ? e.message : String(e));
     }
+  }
+
+  /**
+   * Sample every registered interrupt pin against the real wired circuit and
+   * run the ISR for any edge (RISING/FALLING/CHANGE) or active level
+   * (LOW/HIGH). The engine calls this before and after each advance() slice,
+   * so an edge that arrives while loop() is suspended in delay() still fires
+   * — like real hardware. `token` identifies one engine tick so a
+   * level-triggered ISR fires at most once per tick. Unwired pins report a
+   * null level and never fire.
+   */
+  pollInterrupts(token?: number): void {
+    if (this.error || this.inInterrupt || this.interrupts.size === 0) return;
+    for (const [pin, reg] of [...this.interrupts.entries()]) {
+      // A detach/re-attach from inside an ISR replaces the registration.
+      if (this.interrupts.get(pin) !== reg) continue;
+      const level = this.host.interruptPinLevel(pin);
+      if (level === null) continue;
+      const previous = reg.lastLevel;
+      reg.lastLevel = level;
+      if (!this.interruptsEnabled) continue;
+      let fire = false;
+      switch (reg.mode) {
+        case 'RISING': fire = previous === 0 && level === 1; break;
+        case 'FALLING': fire = previous === 1 && level === 0; break;
+        case 'CHANGE': fire = previous !== null && previous !== level; break;
+        case 'LOW':
+        case 'HIGH': {
+          const active = reg.mode === 'LOW' ? level === 0 : level === 1;
+          fire = active && reg.lastLevelToken !== token;
+          if (fire) reg.lastLevelToken = token;
+          break;
+        }
+      }
+      if (fire) this.runInterruptHandler(reg.handler);
+      if (this.error) return;
+    }
+  }
+
+  private runInterruptHandler(name: string): void {
+    const fn = this.functions.get(name);
+    if (!fn) {
+      this.error = new SketchError(`Interrupt handler '${name}' was not declared in this scope`);
+      return;
+    }
+    this.inInterrupt = true;
+    try {
+      // Drain the ISR synchronously. delay() inside an ISR is a classic
+      // Arduino mistake; here its yield is ignored so the main sketch's
+      // virtual clock is never disturbed by interrupt code.
+      const gen = this.callFunction(fn, []);
+      let guard = 0;
+      let step = gen.next();
+      while (!step.done && guard++ < 10000) step = gen.next();
+    } catch (e) {
+      this.error = e instanceof SketchError ? e : new SketchError(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.inInterrupt = false;
+      this.ops = 0;
+    }
+  }
+
+  /** Uno interrupt numbers: 0 -> pin 2, 1 -> pin 3; a pin number passes through. */
+  private interruptPinFromArg(value: number): number {
+    const n = Math.trunc(value);
+    if (n === 0) return 2;
+    if (n === 1) return 3;
+    return n;
   }
 
   private *main(): Generator<YieldEvent, void, void> {
@@ -1001,6 +1088,45 @@ export class ArduinoRuntime {
 
   private *evalCall(node: Node, env: Env): Generator<YieldEvent, any, void> {
     const callee = node.callee;
+
+    // Interrupt registration: the ISR argument is a function name, not a
+    // value, so it must be read from the AST before generic arg evaluation
+    // (which would throw "'onPress' was not declared"). The mode is also
+    // read by name when possible, because HIGH (1) and CHANGE (1) share a
+    // numeric value on AVR but mean different trigger conditions.
+    if (callee.kind === 'id' && (callee.name === 'attachInterrupt' || callee.name === 'detachInterrupt' || callee.name === 'digitalPinToInterrupt')) {
+      const pinArg = node.args.length ? toNumber(yield* this.evalExpr(node.args[0], env)) : 0;
+      if (callee.name === 'digitalPinToInterrupt') {
+        const pin = Math.trunc(pinArg);
+        return pin === 2 ? 0 : pin === 3 ? 1 : -1;
+      }
+      const pin = this.interruptPinFromArg(pinArg);
+      if (callee.name === 'detachInterrupt') {
+        this.interrupts.delete(pin);
+        return 0;
+      }
+      const handlerNode = node.args[1];
+      const handler = handlerNode?.kind === 'id' ? handlerNode.name
+        : handlerNode?.kind === 'unary' && handlerNode.expr?.kind === 'id' ? handlerNode.expr.name
+        : null;
+      if (!handler || !this.functions.has(handler)) {
+        throw new SketchError(`attachInterrupt: '${handler ?? '?'}' is not a function in this sketch`, node.line);
+      }
+      const modeNode = node.args[2];
+      let mode: InterruptMode = 'CHANGE';
+      if (modeNode?.kind === 'id' && ['LOW', 'HIGH', 'CHANGE', 'FALLING', 'RISING'].includes(modeNode.name)) {
+        mode = modeNode.name as InterruptMode;
+      } else if (modeNode) {
+        const numeric = Math.trunc(toNumber(yield* this.evalExpr(modeNode, env)));
+        mode = numeric === 0 ? 'LOW' : numeric === 2 ? 'FALLING' : numeric === 3 ? 'RISING' : 'CHANGE';
+      }
+      // lastLevel stays null: the first poll after attach only records the
+      // baseline, so attaching while the button is already pressed (or
+      // before pinMode(INPUT_PULLUP) takes effect) fires nothing spurious.
+      this.interrupts.set(pin, { handler, mode, lastLevel: null });
+      return 0;
+    }
+
     const args: any[] = [];
     for (const a of node.args) args.push(yield* this.evalExpr(a, env));
     const num = (idx: number, fallback = 0) => (idx < args.length ? toNumber(args[idx]) : fallback);
@@ -1061,8 +1187,8 @@ export class ArduinoRuntime {
       case 'bit': return 1 << Math.trunc(num(0));
       case 'lowByte': return Math.trunc(num(0)) & 0xff;
       case 'highByte': return (Math.trunc(num(0)) >> 8) & 0xff;
-      case 'attachInterrupt': case 'detachInterrupt': return 0;
-      case 'interrupts': case 'noInterrupts': return 0;
+      case 'interrupts': this.interruptsEnabled = true; return 0;
+      case 'noInterrupts': this.interruptsEnabled = false; return 0;
       case 'shiftOut': case 'shiftIn': return 0;
       case 'String': return formatArduinoValue(args[0]);
       case 'int': case 'long': case 'byte': case 'char': return Math.trunc(num(0));

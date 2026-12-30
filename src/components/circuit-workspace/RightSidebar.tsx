@@ -319,6 +319,12 @@ while True:
                       controlConfig={sensorCtrl}
                       currentValue={selectedComponent.properties.sensorValue}
                       onUpdateValue={(newVal) => onUpdateComponentProperty(selectedComponent.id, 'sensorValue', newVal)}
+                      secondaryValue={sensorCtrl.secondarySliderConfig
+                        ? selectedComponent.properties[sensorCtrl.secondarySliderConfig.propertyKey]
+                        : undefined}
+                      onUpdateSecondaryValue={sensorCtrl.secondarySliderConfig
+                        ? (newVal) => onUpdateComponentProperty(selectedComponent.id, sensorCtrl.secondarySliderConfig.propertyKey, newVal)
+                        : undefined}
                       variant="properties-panel"
                       isSimulating={isSimulating}
                     />

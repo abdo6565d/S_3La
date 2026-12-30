@@ -14,6 +14,9 @@ interface InteractiveSensorControlWidgetProps {
   controlConfig: InteractiveSensorControlConfig;
   currentValue: any;
   onUpdateValue: (newValue: any) => void;
+  /** Second independent quantity (e.g. DHT11 humidity), when configured. */
+  secondaryValue?: any;
+  onUpdateSecondaryValue?: (newValue: any) => void;
   variant?: 'canvas-overlay' | 'properties-panel';
   isSimulating?: boolean;
 }
@@ -24,6 +27,8 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
   controlConfig,
   currentValue,
   onUpdateValue,
+  secondaryValue,
+  onUpdateSecondaryValue,
   variant = 'canvas-overlay',
   isSimulating = false
 }) => {
@@ -31,7 +36,10 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
 
   if (!controlConfig || !controlConfig.enabled) return null;
 
-  const { widgetType, label, sliderConfig, toggleConfig, numericalConfig, dropdownConfig, signalMapping } = controlConfig;
+  const { widgetType, label, sliderConfig, secondarySliderConfig, toggleConfig, numericalConfig, dropdownConfig, signalMapping } = controlConfig;
+  const secondaryDisplayValue = typeof secondaryValue === 'number'
+    ? secondaryValue
+    : secondarySliderConfig?.defaultValue;
   const outputs = calculateSensorSignalOutputs(controlConfig, currentValue);
 
   const adcMax = signalMapping?.adcResolution || 1023;
@@ -169,6 +177,35 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
           </div>
         )}
 
+        {/* SECOND INDEPENDENT SLIDER (e.g. DHT11 humidity %RH) */}
+        {secondarySliderConfig && onUpdateSecondaryValue && (
+          <div className="space-y-1 pt-1.5 mt-1.5 border-t border-slate-800/80">
+            <div className="flex items-center justify-between text-[10px] font-mono">
+              <span className="text-slate-400">{secondarySliderConfig.label}:</span>
+              <span className="text-cyan-300 font-bold bg-cyan-950/60 px-1 rounded border border-cyan-800/50">
+                {secondaryDisplayValue} {secondarySliderConfig.unit}
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label={secondarySliderConfig.label}
+              min={secondarySliderConfig.minValue}
+              max={secondarySliderConfig.maxValue}
+              step={secondarySliderConfig.step}
+              value={secondaryDisplayValue}
+              onChange={(e) => onUpdateSecondaryValue(parseFloat(e.target.value))}
+              className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+            />
+            <div className="flex justify-between text-[8px] font-mono text-slate-500">
+              <span>{secondarySliderConfig.minValue} {secondarySliderConfig.unit}</span>
+              {secondarySliderConfig.codeFunctionName && (
+                <span className="text-cyan-400 font-semibold">{secondarySliderConfig.codeFunctionName}</span>
+              )}
+              <span>{secondarySliderConfig.maxValue} {secondarySliderConfig.unit}</span>
+            </div>
+          </div>
+        )}
+
         {/* Binary Toggle Alternative for Digital Sensors (PIR, Button) */}
         {widgetType === 'toggle' && toggleConfig && (
           <div className="pt-1">
@@ -259,6 +296,39 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
             <span>{sliderConfig.minValue} {sliderConfig.unit}</span>
             <span className="text-slate-400">Step: {sliderConfig.step}</span>
             <span>{sliderConfig.maxValue} {sliderConfig.unit}</span>
+          </div>
+        </div>
+      )}
+
+      {/* 1b. SECOND INDEPENDENT PHYSICAL SLIDER (e.g. DHT11 humidity) */}
+      {secondarySliderConfig && onUpdateSecondaryValue && (
+        <div className="space-y-1.5 bg-slate-900/60 p-2.5 rounded-xl border border-cyan-900/50">
+          <div className="flex justify-between text-xs font-semibold text-slate-300">
+            <span className="flex items-center gap-1.5">
+              <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+              {secondarySliderConfig.label}
+              {secondarySliderConfig.codeFunctionName && (
+                <span className="text-[10px] font-mono text-cyan-400">{secondarySliderConfig.codeFunctionName}</span>
+              )}
+            </span>
+            <span className="text-cyan-300 font-mono font-bold">
+              {secondaryDisplayValue} {secondarySliderConfig.unit}
+            </span>
+          </div>
+          <input
+            type="range"
+            aria-label={secondarySliderConfig.label}
+            min={secondarySliderConfig.minValue}
+            max={secondarySliderConfig.maxValue}
+            step={secondarySliderConfig.step}
+            value={secondaryDisplayValue}
+            onChange={(e) => onUpdateSecondaryValue(parseFloat(e.target.value))}
+            className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+          />
+          <div className="flex justify-between text-[10px] text-slate-500 font-mono">
+            <span>{secondarySliderConfig.minValue} {secondarySliderConfig.unit}</span>
+            <span className="text-slate-400">Step: {secondarySliderConfig.step}</span>
+            <span>{secondarySliderConfig.maxValue} {secondarySliderConfig.unit}</span>
           </div>
         </div>
       )}

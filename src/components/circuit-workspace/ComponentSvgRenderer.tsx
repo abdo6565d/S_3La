@@ -614,9 +614,9 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           </text>
           {isSimulating && (metrics.tempCelsius ?? (!hasElement ? simulationValues.tempCelsius : undefined)) !== undefined && (
             <g>
-              <rect x="17" y="-9" width="56" height="14" rx="4" fill={NAVY_DEEP} stroke={ORANGE} />
+              <rect x="2" y="-9" width="86" height="14" rx="4" fill={NAVY_DEEP} stroke={ORANGE} />
               <text x="45" y="1" fill={ORANGE_SOFT} fontSize="8.5" fontFamily="monospace" fontWeight="bold" textAnchor="middle">
-                {`${Number(metrics.tempCelsius ?? simulationValues.tempCelsius ?? 0).toFixed(1)} °C`}
+                {`${Number(metrics.tempCelsius ?? simulationValues.tempCelsius ?? 0).toFixed(1)} °C · ${Math.round(Number(metrics.humidity ?? props.humidity ?? 55))} %RH`}
               </text>
             </g>
           )}
@@ -1046,7 +1046,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     case 'relay-module': {
       // Catalog pins: y=78, x=25 VCC / 55 GND / 85 IN.
       const pins: Array<[number, string]> = [[25, 'VCC'], [55, 'GND'], [85, 'IN']];
-      const isOn = isSimulating && !isBurnedOut && (metrics.state !== undefined ? metrics.state === 'ON' || metrics.state === true || metrics.state === 1 : hasElement ? Boolean(elementState?.isPowered) : Boolean(simulationValues.relayActive));
+      const isOn = isSimulating && !isBurnedOut && (metrics.state !== undefined ? String(metrics.state).startsWith('ON') || metrics.state === true || metrics.state === 1 : hasElement ? Boolean(elementState?.isPowered) : Boolean(simulationValues.relayActive));
       art = (
         <svg {...svgProps}>
           {defs}

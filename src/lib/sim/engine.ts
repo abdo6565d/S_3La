@@ -455,6 +455,19 @@ export class CircuitPhysicsEngine {
       serialAvailable() {
         return 0;
       },
+      interruptPinLevel(pin) {
+        if (!primaryMcu) return null;
+        const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
+        if (!pinId) return null;
+        // Nothing wired to this MCU pin: no net can drive it, no interrupt.
+        const wired = env.wires.some((w) =>
+          (w.fromComponentId === primaryMcu.id && w.fromPinId === pinId) ||
+          (w.toComponentId === primaryMcu.id && w.toPinId === pinId));
+        if (!wired) return null;
+        const voltage = pinNetVoltage(pin);
+        if (voltage === null) return null;
+        return voltage > logicV * 0.5 ? 1 : 0;
+      },
       nowMs() {
         return s.clockMs;
       },
@@ -482,7 +495,10 @@ export class CircuitPhysicsEngine {
         if (kind === 'temperature') {
           return Number(sensor.properties?.sensorValue ?? env.sensorKnobs.tempCelsius);
         }
-        return Number(sensor.properties?.humidity ?? 55);
+        // Humidity is its own independent control (properties.humidity,
+        // the DHT11 widget's second slider) — never derived from temperature.
+        const humidity = Number(sensor.properties?.humidity ?? 55);
+        return Number.isFinite(humidity) ? clamp(humidity, 0, 100) : 55;
       },
       ds18b20Read(pin) {
         const sensor = findSensorOnPin('ds18b20-probe', 'data', pin);
@@ -538,7 +554,13 @@ export class CircuitPhysicsEngine {
         // The sketch must see the current components/wires/knobs, not the
         // snapshot from when it was first created (live slider changes).
         s.runtime.setHost(host);
+        // Interrupts sample the real wired nets: before the slice, so an
+        // edge that arrived while loop() was suspended in delay() fires
+        // now; after it, so edges the sketch itself drove (and the attach
+        // baseline from setup()) are captured in the same tick.
+        s.runtime.pollInterrupts(s.clockMs);
         s.runtime.advance(s.clockMs + stepMs);
+        s.runtime.pollInterrupts(s.clockMs);
         if (s.runtime.error && !s.runtimeErrorReported) {
           s.runtimeErrorReported = true;
           const err = s.runtime.error;
@@ -582,6 +604,19 @@ export class CircuitPhysicsEngine {
 
 /* --------------------------- circuit solving -------------------------- */
 
+function buttonPressed(p: Record<string, any>, env: SimulationEnvironmentInput): boolean {
+  if (p.isPressed === true) return true;
+  if (p.sensorValue !== undefined) {
+    const v = Number(p.sensorValue);
+    return v === 1 || v >= 50; // UI slider is 0-100%, legacy toggle is 1
+  }
+  return env.sensorKnobs.buttonPressed;
+}
+function pirMotion(p: Record<string, any>): boolean {
+  if (p.motionDetected === true) return true;
+  const v = Number(p.sensorValue ?? 0);
+  return v === 1 || v >= 50; // UI slider is 0-100%, legacy toggle is 1
+}
 function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: number): SolvedCircuit {
   const warnings: string[] = [];
   const ds = new DisjointSet();
@@ -743,8 +778,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           break;
         }
         case 'push-button': {
-          const pressed = p.isPressed === true || Number(p.sensorValue) === 1 ||
-            (p.isPressed === undefined && p.sensorValue === undefined && env.sensorKnobs.buttonPressed);
+          const pressed = buttonPressed(p, env);
           if (pressed) R(comp.id, comp.id, 'pin-1a', comp.id, 'pin-2a', 0.1);
           break;
         }
@@ -780,7 +814,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         }
         case 'pir-sensor': {
           R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 20000);
-          const motion = Number(p.sensorValue ?? 0) > 0 || p.motionDetected === true;
+          const motion = pirMotion(p);
           const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
           if (motion && poweredPrev) {
             thevenin(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 3.3, 1000);
@@ -806,6 +840,14 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         case 'relay-module': {
           R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 400);
           R(`${comp.id}:in`, comp.id, 'in', comp.id, 'gnd', 10000);
+          // Contact switching from previous iteration's coil state:
+          // energised -> COM-NO closed; idle -> COM-NC closed.
+          const coilV = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd'));
+          const inV = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'in'), rootOf(comp.id, 'gnd'));
+          const activeLow = String(p.triggerMode || 'Active LOW').toLowerCase().includes('low');
+          const energized = coilV >= 3.5 && (activeLow ? inV < 1.5 : inV > 3);
+          if (energized) R(`${comp.id}:contact`, comp.id, 'com', comp.id, 'no', 0.1);
+          else R(`${comp.id}:contact`, comp.id, 'com', comp.id, 'nc', 0.1);
           break;
         }
         case 'lcd-1602-i2c': {
@@ -1063,7 +1105,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         if (comp.defId === 'dht11-sensor') {
           state.customMetrics = {
             tempCelsius: Number(p.sensorValue ?? env.sensorKnobs.tempCelsius),
-            humidity: Number(p.humidity ?? 55),
+            humidity: clamp(Number.isFinite(Number(p.humidity ?? 55)) ? Number(p.humidity ?? 55) : 55, 0, 100),
           };
         }
         if (comp.defId === 'ds18b20-probe') {
@@ -1080,7 +1122,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         if (comp.defId === 'pir-sensor') {
           state.customMetrics = {
             outVoltage: Math.round(pinVoltage(comp.id, 'out') * 100) / 100,
-            motion: Number(p.sensorValue ?? 0) > 0 ? 'yes' : 'no',
+            motion: pirMotion(p) ? 'yes' : 'no',
           };
         }
         break;
@@ -1093,8 +1135,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         break;
       }
       case 'push-button': {
-        const pressed = p.isPressed === true || Number(p.sensorValue) === 1 ||
-          (p.isPressed === undefined && p.sensorValue === undefined && env.sensorKnobs.buttonPressed);
+        const pressed = buttonPressed(p, env);
         state.currentAmps = pressed ? Math.abs(branchCurrent(comp.id)) : 0;
         state.isPowered = pressed;
         state.operatingRatio = pressed ? 1 : 0;
@@ -1141,6 +1182,25 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
             warnings.push(`Pin ${pin} current ${(current * 1000).toFixed(0)}mA exceeds the 40mA pin limit`);
           }
         }
+        break;
+      }
+      case 'regulator-5v': {
+        const vin = pinVoltage(comp.id, 'in') - pinVoltage(comp.id, 'gnd');
+        const vout = pinVoltage(comp.id, 'out') - pinVoltage(comp.id, 'gnd');
+        state.voltageDrop = vin;
+        state.currentAmps = Math.abs(branchCurrent(`${comp.id}:reg`));
+        state.isPowered = vout > 4.5;
+        state.operatingRatio = clamp(vout / 5, 0, 1);
+        state.customMetrics = { vin: Math.round(vin * 100) / 100, vout: Math.round(vout * 100) / 100 };
+        if (vin > 0.5 && vin < 6.5) warnings.push(`LM7805 input ${vin.toFixed(1)}V is below ~7V — output will sag below 5V`);
+        break;
+      }
+      case 'breadboard-half': {
+        const railV = pinVoltage(comp.id, 'rail-top-pos') - pinVoltage(comp.id, 'rail-top-neg');
+        state.voltageDrop = railV;
+        state.isPowered = Math.abs(railV) > 0.5;
+        state.operatingRatio = state.isPowered ? 1 : 0;
+        state.customMetrics = { railVoltage: Math.round(railV * 100) / 100 };
         break;
       }
       case 'avometer-dmm': {

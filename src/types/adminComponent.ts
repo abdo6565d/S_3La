@@ -89,6 +89,16 @@ export interface InteractiveSensorControlConfig {
   label: string;
   description?: string;
   sliderConfig?: SliderControlConfig;
+  /**
+   * Optional second, independent physical quantity with its own slider
+   * (e.g. DHT11 humidity %RH beside temperature °C). Its value lives in
+   * component properties under `propertyKey`, separate from sensorValue.
+   */
+  secondarySliderConfig?: SliderControlConfig & {
+    label: string;          // e.g. 'Humidity'
+    propertyKey: string;    // e.g. 'humidity'
+    codeFunctionName?: string; // e.g. 'dht.readHumidity()'
+  };
   toggleConfig?: ToggleControlConfig;
   numericalConfig?: NumericalControlConfig;
   dropdownConfig?: DropdownControlConfig;
