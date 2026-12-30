@@ -760,13 +760,13 @@ export default function LineFollower3D() {
                   className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${category === c.id ? 'bg-orange-500' : 'bg-slate-800 hover:bg-slate-700'}`}>{c.name}</button>
               ))}
             </div>
-            <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
+            <div className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1">
               {palette.map((c) => {
                 const spec = specFor(c.id);
                 return (
-                  <button key={c.id} onClick={() => { setPlacing(c.id); setGhostYaw(0); }}
-                    className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11px] font-bold ${placing === c.id ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700'}`}>
-                    <span className="h-3 w-3 shrink-0 rounded-sm border border-black/40" style={{ background: spec.body }} />
+                  <button key={c.id} onClick={() => { setPlacing(c.id); setGhostYaw(0); }} title={c.name}
+                    className={`flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl p-2 text-center text-[11px] font-bold ${placing === c.id ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700'}`}>
+                    <span className="h-8 w-8 shrink-0 rounded-md border border-black/40" style={{ background: spec.body }} />
                     <span className="leading-tight">{c.name}</span>
                   </button>
                 );

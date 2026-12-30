@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
-  Search, ChevronDown, ChevronRight, ChevronLeft, Plus,
-  Cpu, Radio, Zap, Grid, BatteryCharging, X, Sliders, Wifi
+  Search, ChevronDown, ChevronRight, ChevronLeft,
+  Cpu, Radio, Zap, Grid, BatteryCharging, X, Wifi
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ComponentDefinition, WorkspaceCategory } from '../../types/circuitWorkspace';
@@ -289,89 +289,48 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
                 )}
               </button>
 
-              {/* Category Items Grid */}
+              {/* Category Items Grid: simple square tiles, two per row, name only */}
               {!isCollapsed && (
-                <div className="grid grid-cols-1 gap-2.5">
-                  {compsInCat.map(comp => {
-                    const protocols: string[] = comp.defaultProperties?.protocols || comp.defaultProperties?.behavior?.protocols || [];
-                    const sensorCtrl = comp.defaultProperties?.sensorControl || comp.defaultProperties?.behavior?.sensorControl;
-
-                    return (
-                      <div
-                        key={comp.id}
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData('application/json', JSON.stringify({ defId: comp.id, name: comp.name }));
-                          e.dataTransfer.effectAllowed = 'copy';
-                        }}
-                        className="group bg-slate-950/70 hover:bg-slate-800/80 border border-slate-800/90 hover:border-sky-500/50 rounded-xl p-2.5 flex items-center gap-3 transition-all shadow-sm hover:shadow-sky-500/5 cursor-grab active:cursor-grabbing"
-                      >
-                        {/* Component Clean Preview Image / SVG */}
-                        <div className="w-16 h-14 bg-slate-900 rounded-lg border border-slate-800 flex items-center justify-center p-1 overflow-hidden shrink-0 group-hover:border-slate-700 transition-colors">
-                          {comp.previewImage ? (
-                            <img src={comp.previewImage} alt={comp.name} className="max-w-full max-h-full object-contain" />
-                          ) : (
-                            <div className="scale-50 origin-center pointer-events-none">
-                              <ComponentSvgRenderer
-                                component={{
-                                  id: 'preview',
-                                  defId: comp.id,
-                                  name: comp.name,
-                                  category: comp.category,
-                                  x: 0,
-                                  y: 0,
-                                  rotation: 0,
-                                  properties: comp.defaultProperties
-                                }}
-                                definition={comp}
-                              />
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Info & Add Button */}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
-                            <h4 className="text-xs font-semibold text-slate-200 group-hover:text-sky-300 truncate">
-                              {highlightMatch(comp.name, searchQuery)}
-                            </h4>
-                            <span className="text-[10px] text-slate-500 font-mono shrink-0">
-                              {comp.pins.length} pins
-                            </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {compsInCat.map(comp => (
+                    <button
+                      key={comp.id}
+                      type="button"
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('application/json', JSON.stringify({ defId: comp.id, name: comp.name }));
+                        e.dataTransfer.effectAllowed = 'copy';
+                      }}
+                      onClick={() => onAddComponent(comp, comp.previewImage)}
+                      title={comp.name}
+                      className="group flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-800/90 bg-slate-950/70 p-2 text-center shadow-sm transition-all hover:border-sky-500/50 hover:bg-slate-800/80 cursor-grab active:cursor-grabbing"
+                    >
+                      <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
+                        {comp.previewImage ? (
+                          <img src={comp.previewImage} alt={comp.name} className="max-h-full max-w-full object-contain" />
+                        ) : (
+                          <div className="scale-50 origin-center pointer-events-none">
+                            <ComponentSvgRenderer
+                              component={{
+                                id: 'preview',
+                                defId: comp.id,
+                                name: comp.name,
+                                category: comp.category,
+                                x: 0,
+                                y: 0,
+                                rotation: 0,
+                                properties: comp.defaultProperties
+                              }}
+                              definition={comp}
+                            />
                           </div>
-                          <p className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">
-                            {comp.description}
-                          </p>
-                          <div className="flex items-center justify-between mt-1.5">
-                            <div className="flex items-center gap-1 truncate max-w-[140px]">
-                              <span className="text-[9px] uppercase font-bold text-slate-500 tracking-wider">
-                                {comp.category}
-                              </span>
-                              {sensorCtrl?.enabled && (
-                                <span className="text-[8.5px] px-1 py-0.2 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-semibold flex items-center gap-0.5" title="Has interactive simulation controls">
-                                  <Sliders className="w-2.5 h-2.5 text-emerald-400" />
-                                  <span>Sensor</span>
-                                </span>
-                              )}
-                              {protocols.slice(0, 1).map(pr => pr !== 'None/Standard' && (
-                                <span key={pr} className="text-[8.5px] px-1 py-0.2 rounded bg-purple-950 text-purple-300 border border-purple-800 font-mono">
-                                  {pr}
-                                </span>
-                              ))}
-                            </div>
-                            <button
-                              onClick={() => onAddComponent(comp, comp.previewImage)}
-                              className="flex items-center gap-1 text-[10px] font-semibold text-sky-400 hover:text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 px-2 py-0.5 rounded transition-colors"
-                              title="Add to canvas"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>Add</span>
-                            </button>
-                          </div>
-                        </div>
+                        )}
                       </div>
-                    );
-                  })}
+                      <span className="w-full text-[11px] font-semibold leading-tight text-slate-200 group-hover:text-sky-300">
+                        {highlightMatch(comp.name, searchQuery)}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
