@@ -38,6 +38,7 @@ export type SensorControlWidgetType = 'slider' | 'toggle' | 'numerical' | 'dropd
 export type DataSignalMappingType = 'raw_analog' | 'calculated_digital' | 'signal_state';
 
 export interface SliderControlConfig {
+  label?: string; // e.g. 'Person distance'
   minValue: number;
   maxValue: number;
   defaultValue: number;
@@ -99,6 +100,16 @@ export interface InteractiveSensorControlConfig {
     propertyKey: string;    // e.g. 'humidity'
     codeFunctionName?: string; // e.g. 'dht.readHumidity()'
   };
+  /** Extra independent physical sliders beyond primary+secondary
+   * (e.g. PIR hold time beside person distance and detection range). */
+  extraSliders?: Array<SliderControlConfig & {
+    label: string;
+    propertyKey: string;
+    codeFunctionName?: string;
+  }>;
+  /** Boolean physical state stored under its own property (e.g. PIR
+   * motionActive) instead of overwriting the primary slider value. */
+  toggleProperty?: { propertyKey: string; label: string; onLabel: string; offLabel: string };
   toggleConfig?: ToggleControlConfig;
   numericalConfig?: NumericalControlConfig;
   dropdownConfig?: DropdownControlConfig;

@@ -17,6 +17,12 @@ interface InteractiveSensorControlWidgetProps {
   /** Second independent quantity (e.g. DHT11 humidity), when configured. */
   secondaryValue?: any;
   onUpdateSecondaryValue?: (newValue: any) => void;
+  /** Extra independent quantities (e.g. PIR hold time), by propertyKey. */
+  extraValues?: Record<string, any>;
+  onUpdateExtraValue?: (propertyKey: string, newValue: any) => void;
+  /** Boolean physical state (e.g. PIR motionActive), when configured. */
+  toggleValue?: boolean;
+  onUpdateToggleValue?: (newValue: boolean) => void;
   variant?: 'canvas-overlay' | 'properties-panel';
   isSimulating?: boolean;
 }
@@ -29,6 +35,10 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
   onUpdateValue,
   secondaryValue,
   onUpdateSecondaryValue,
+  extraValues,
+  onUpdateExtraValue,
+  toggleValue,
+  onUpdateToggleValue,
   variant = 'canvas-overlay',
   isSimulating = false
 }) => {
@@ -36,7 +46,10 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
 
   if (!controlConfig || !controlConfig.enabled) return null;
 
-  const { widgetType, label, sliderConfig, secondarySliderConfig, toggleConfig, numericalConfig, dropdownConfig, signalMapping } = controlConfig;
+  const { widgetType, label, sliderConfig, secondarySliderConfig, extraSliders, toggleProperty, toggleConfig, numericalConfig, dropdownConfig, signalMapping } = controlConfig;
+  // Multi-quantity physical sensors (PIR: distance/range/hold/motion) have
+  // no meaningful ADC number; their OUT is a plain digital HIGH/LOW.
+  const hideAdc = Boolean(extraSliders?.length || toggleProperty);
   const secondaryDisplayValue = typeof secondaryValue === 'number'
     ? secondaryValue
     : secondarySliderConfig?.defaultValue;
@@ -91,7 +104,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
           </div>
 
           {/* Mode Switcher: Physical vs Digital ADC */}
-          <div className="flex items-center bg-slate-900 rounded-md p-0.5 border border-slate-800 text-[9px] shrink-0 font-mono">
+          {!hideAdc && (<div className="flex items-center bg-slate-900 rounded-md p-0.5 border border-slate-800 text-[9px] shrink-0 font-mono">
             <button
               type="button"
               onClick={() => setSliderMode('physical')}
@@ -114,15 +127,15 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
             >
               ADC #{outputs.adcValue}
             </button>
-          </div>
+          </div>)}
         </div>
 
         {/* PRIMARY SLIDER: Swappable Physical or Digital ADC Mode */}
-        {sliderMode === 'physical' ? (
+        {hideAdc || sliderMode === 'physical' ? (
           /* Physical Slider Mode */
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[10px] font-mono">
-              <span className="text-slate-400">Sensor Reading:</span>
+              <span className="text-slate-400">{sliderConfig?.label || 'Sensor Reading'}:</span>
               <span className="text-emerald-400 font-bold bg-emerald-950/60 px-1 rounded border border-emerald-800/50">
                 {outputs.displayValue}
               </span>
@@ -142,7 +155,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
 
             <div className="flex justify-between text-[8px] font-mono text-slate-500">
               <span>{sliderConfig?.minValue ?? 0} {sliderConfig?.unit}</span>
-              <span className="text-sky-400 font-semibold">{outputs.outputVoltage.toFixed(2)}V</span>
+              {!hideAdc && <span className="text-sky-400 font-semibold">{outputs.outputVoltage.toFixed(2)}V</span>}
               <span>{sliderConfig?.maxValue ?? 100} {sliderConfig?.unit}</span>
             </div>
           </div>
@@ -203,6 +216,37 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
               )}
               <span>{secondarySliderConfig.maxValue} {secondarySliderConfig.unit}</span>
             </div>
+          </div>
+        )}
+
+        {/* EXTRA INDEPENDENT SLIDERS (e.g. PIR hold time) */}
+        {extraSliders?.map((cfg) => {
+          const val = typeof extraValues?.[cfg.propertyKey] === 'number' ? extraValues[cfg.propertyKey] : cfg.defaultValue;
+          return (
+            <div key={cfg.propertyKey} className="space-y-1 pt-1.5 mt-1.5 border-t border-slate-800/80">
+              <div className="flex items-center justify-between text-[10px] font-mono">
+                <span className="text-slate-400">{cfg.label}:</span>
+                <span className="text-amber-300 font-bold bg-amber-950/60 px-1 rounded border border-amber-800/50">{val} {cfg.unit}</span>
+              </div>
+              <input type="range" aria-label={cfg.label} min={cfg.minValue} max={cfg.maxValue} step={cfg.step} value={val}
+                onChange={(e) => onUpdateExtraValue?.(cfg.propertyKey, parseFloat(e.target.value))}
+                className="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400" />
+              <div className="flex justify-between text-[8px] font-mono text-slate-500">
+                <span>{cfg.minValue} {cfg.unit}</span><span>{cfg.maxValue} {cfg.unit}</span>
+              </div>
+            </div>
+          );
+        })}
+
+        {/* BOOLEAN PHYSICAL STATE (e.g. PIR person motion) */}
+        {toggleProperty && onUpdateToggleValue && (
+          <div className="pt-1.5 mt-1.5 border-t border-slate-800/80">
+            <button type="button" onClick={() => onUpdateToggleValue(!toggleValue)}
+              className={cn("w-full py-1 px-2 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs cursor-pointer",
+                toggleValue ? "bg-orange-600 text-white shadow-orange-500/30 ring-1 ring-orange-400" : "bg-slate-800 text-slate-400 hover:text-white")}>
+              {toggleValue ? <ToggleRight className="w-3.5 h-3.5" /> : <ToggleLeft className="w-3.5 h-3.5" />}
+              <span className="truncate">{toggleProperty.label}: {toggleValue ? toggleProperty.onLabel : toggleProperty.offLabel}</span>
+            </button>
           </div>
         )}
 
@@ -277,7 +321,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
           <div className="flex justify-between text-xs font-semibold text-slate-300">
             <span className="flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5 text-sky-400" />
-              Physical Measurement
+              {sliderConfig.label || 'Physical Measurement'}
             </span>
             <span className="text-sky-400 font-mono font-bold">
               {currentValue ?? sliderConfig.defaultValue} {sliderConfig.unit}
@@ -334,7 +378,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
       )}
 
       {/* 2. DEDICATED DIGITAL NUMBER (ADC 0-1023 / VOLTAGE) SLIDER */}
-      <div className="space-y-2 bg-purple-950/30 p-2.5 rounded-xl border border-purple-900/40">
+      {!hideAdc && (<div className="space-y-2 bg-purple-950/30 p-2.5 rounded-xl border border-purple-900/40">
         <div className="flex items-center justify-between text-xs font-semibold text-purple-200">
           <span className="flex items-center gap-1.5">
             <Binary className="w-3.5 h-3.5 text-purple-400" />
@@ -379,7 +423,45 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
             </button>
           ))}
         </div>
-      </div>
+      </div>)}
+
+      {/* EXTRA INDEPENDENT SLIDERS (e.g. PIR hold time) */}
+      {extraSliders?.map((cfg) => {
+        const val = typeof extraValues?.[cfg.propertyKey] === 'number' ? extraValues[cfg.propertyKey] : cfg.defaultValue;
+        return (
+          <div key={cfg.propertyKey} className="space-y-1.5 bg-slate-900/60 p-2.5 rounded-xl border border-amber-900/50">
+            <div className="flex justify-between text-xs font-semibold text-slate-300">
+              <span className="flex items-center gap-1.5"><Sliders className="w-3.5 h-3.5 text-amber-400" />{cfg.label}</span>
+              <span className="text-amber-300 font-mono font-bold">{val} {cfg.unit}</span>
+            </div>
+            <input type="range" aria-label={cfg.label} min={cfg.minValue} max={cfg.maxValue} step={cfg.step} value={val}
+              onChange={(e) => onUpdateExtraValue?.(cfg.propertyKey, parseFloat(e.target.value))}
+              className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400" />
+            <div className="flex justify-between text-[10px] text-slate-500 font-mono">
+              <span>{cfg.minValue} {cfg.unit}</span><span className="text-slate-400">Step: {cfg.step}</span><span>{cfg.maxValue} {cfg.unit}</span>
+            </div>
+          </div>
+        );
+      })}
+
+      {/* BOOLEAN PHYSICAL STATE (e.g. PIR person motion) */}
+      {toggleProperty && onUpdateToggleValue && (
+        <div className="space-y-2 pt-1">
+          <label className="block text-xs font-semibold text-slate-300">{toggleProperty.label}</label>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => onUpdateToggleValue(false)}
+              className={cn("py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer",
+                !toggleValue ? "bg-slate-800 border-slate-600 text-white shadow-xs" : "bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300")}>
+              {toggleProperty.offLabel}
+            </button>
+            <button type="button" onClick={() => onUpdateToggleValue(true)}
+              className={cn("py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer",
+                toggleValue ? "bg-orange-600 border-orange-500 text-white shadow-md shadow-orange-600/30" : "bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300")}>
+              {toggleProperty.onLabel}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Binary / Digital Switch Alternative */}
       {widgetType === 'toggle' && toggleConfig && (

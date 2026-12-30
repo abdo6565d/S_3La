@@ -1060,6 +1060,12 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                     onUpdateSecondaryValue={sensorCtrl.secondarySliderConfig
                       ? (newVal) => onUpdateComponentProperty?.(comp.id, sensorCtrl.secondarySliderConfig.propertyKey, newVal)
                       : undefined}
+                    extraValues={Object.fromEntries((sensorCtrl.extraSliders || []).map((c: any) => [c.propertyKey, comp.properties?.[c.propertyKey]]))}
+                    onUpdateExtraValue={(key, newVal) => onUpdateComponentProperty?.(comp.id, key, newVal)}
+                    toggleValue={sensorCtrl.toggleProperty ? Boolean(comp.properties?.[sensorCtrl.toggleProperty.propertyKey]) : undefined}
+                    onUpdateToggleValue={sensorCtrl.toggleProperty
+                      ? (newVal) => onUpdateComponentProperty?.(comp.id, sensorCtrl.toggleProperty.propertyKey, newVal)
+                      : undefined}
                     variant="canvas-overlay"
                     isSimulating={isSimulating}
                   />

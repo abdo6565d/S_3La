@@ -629,10 +629,35 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     case 'pir-sensor': {
       // Catalog pins: y=76, x=28 VCC / 55 OUT / 82 GND.
       const pins: Array<[number, string]> = [[28, 'VCC'], [55, 'OUT'], [82, 'GND']];
-      const motion = isSimulating && !isBurnedOut && Boolean(metrics.motion ?? (!hasElement && elementState?.isPowered));
+      const motion = isSimulating && !isBurnedOut && Boolean(metrics.motion === 'yes' || (!hasElement && props.motionActive));
+      // Detection area in front of the dome (upwards): radius follows the
+      // board SENS range (3-7 m), the person marker sits at their distance
+      // and moves while motion is on. Orange = triggered, sky = idle area.
+      const rangeM = Math.min(7, Math.max(3, Number(metrics.detectionRangeM ?? props.detectionRangeM ?? 5)));
+      const personM = Math.min(10, Math.max(0, Number(metrics.personDistanceM ?? props.sensorValue ?? 3)));
+      const detected = isSimulating && !isBurnedOut && metrics.detected === 'yes';
+      const pxPerM = 22;
+      const coneR = rangeM * pxPerM;
+      const personY = 37 - personM * pxPerM;
+      const coneColor = detected ? ORANGE : '#38bdf8';
       art = (
         <svg {...svgProps}>
           {defs}
+          {/* detection area cone */}
+          <path d={`M55 37 L${55 - coneR * 0.72} ${37 - coneR * 0.7} A${coneR} ${coneR} 0 0 1 ${55 + coneR * 0.72} ${37 - coneR * 0.7} Z`}
+            fill={coneColor} opacity={detected ? 0.28 : 0.13} stroke={coneColor} strokeWidth="1.4" strokeDasharray="5 4" />
+          <text x={55 + coneR * 0.72} y={37 - coneR * 0.7 - 4} fill={coneColor} fontSize="9" fontWeight="800" fontFamily="monospace" textAnchor="end">
+            {rangeM}m
+          </text>
+          {/* person marker at their distance */}
+          <g className={motion ? 'animate-bounce' : undefined} opacity={personM <= rangeM ? 1 : 0.45}>
+            <circle cx="55" cy={personY - 8} r="5" fill={detected ? ORANGE : '#e2e8f0'} stroke="#0c2236" strokeWidth="1.2" />
+            <path d={`M55 ${personY - 3} L55 ${personY + 7} M47 ${personY + 1} L63 ${personY + 1} M55 ${personY + 7} L48 ${personY + 15} M55 ${personY + 7} L62 ${personY + 15}`}
+              stroke={detected ? ORANGE : '#e2e8f0'} strokeWidth="2.6" strokeLinecap="round" fill="none" />
+            <text x="66" y={personY + 3} fill={detected ? ORANGE : '#cbd5e1'} fontSize="9" fontWeight="800" fontFamily="monospace">
+              {personM}m
+            </text>
+          </g>
           <rect x="6" y="6" width="98" height="78" rx="6" fill={`url(#${uid}-pcb-green)`} stroke="#0f4d24" strokeWidth="2" />
           {motion && (
             <g fill="none" stroke={ORANGE} strokeWidth="2.2" strokeLinecap="round" className="animate-pulse">
@@ -668,8 +693,8 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
               <line x1={cx - 4.5} y1="58" x2={cx + 4.5} y2="66" stroke="#7c2d12" strokeWidth="2" strokeLinecap="round" />
             </g>
           ))}
-          {silk(18, 76, 'TIME', 5, 'middle', SILK_DIM)}
-          {silk(92, 76, 'SENS', 5, 'middle', SILK_DIM)}
+          {silk(18, 76, `TIME ${Number(metrics.holdSeconds ?? props.holdSeconds ?? 3)}s`, 5, 'middle', SILK_DIM)}
+          {silk(92, 76, `SENS ${rangeM}m`, 5, 'middle', SILK_DIM)}
           <text x="55" y="13" fill="#ffffff" fontSize="7.5" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
             PIR · HC-SR501
           </text>

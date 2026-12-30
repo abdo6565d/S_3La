@@ -325,6 +325,12 @@ while True:
                       onUpdateSecondaryValue={sensorCtrl.secondarySliderConfig
                         ? (newVal) => onUpdateComponentProperty(selectedComponent.id, sensorCtrl.secondarySliderConfig.propertyKey, newVal)
                         : undefined}
+                      extraValues={Object.fromEntries((sensorCtrl.extraSliders || []).map((c: any) => [c.propertyKey, selectedComponent.properties[c.propertyKey]]))}
+                      onUpdateExtraValue={(key, newVal) => onUpdateComponentProperty(selectedComponent.id, key, newVal)}
+                      toggleValue={sensorCtrl.toggleProperty ? Boolean(selectedComponent.properties[sensorCtrl.toggleProperty.propertyKey]) : undefined}
+                      onUpdateToggleValue={sensorCtrl.toggleProperty
+                        ? (newVal) => onUpdateComponentProperty(selectedComponent.id, sensorCtrl.toggleProperty.propertyKey, newVal)
+                        : undefined}
                       variant="properties-panel"
                       isSimulating={isSimulating}
                     />

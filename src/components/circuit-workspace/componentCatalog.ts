@@ -263,25 +263,55 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     id: 'pir-sensor',
     name: 'PIR Motion Detector',
     category: 'sensors',
-    description: 'Passive Infrared sensor detecting human or pet movement within 7 meters.',
+    description: 'HC-SR501 passive infrared motion sensor. Detection range (3-7 m) and hold time are set manually on the board, like its real trim pots; OUT goes HIGH only when a moving person is inside that range.',
     width: 110,
     height: 90,
-    tags: ['PIR', 'Motion', 'Security', 'Infrared'],
+    tags: ['PIR', 'Motion', 'Security', 'Infrared', 'HC-SR501'],
     defaultProperties: {
-      sensitivity: 'High',
-      delaySeconds: 3,
-      sensorValue: 0,
+      // Person distance in metres (primary slider / sensorValue).
+      sensorValue: 3,
+      // Board configuration, like the HC-SR501 trim pots:
+      detectionRangeM: 5,   // SENS pot: 3-7 m detection range
+      holdSeconds: 3,       // TIME pot: OUT stays HIGH this long after motion
+      motionActive: false,  // is the person moving right now?
       sensorControl: {
         enabled: true,
         widgetType: 'slider',
-        label: 'PIR Motion Detection & Proximity',
-        description: 'Passive infrared sensor: slider controls motion intensity (>= 50% triggers digital HIGH / 1).',
+        label: 'PIR Motion — Person & Detection Area',
+        description: 'Set the detection range on the board (SENS, 3-7 m) and the hold time (TIME). OUT triggers HIGH only when the person moves inside the detection area; outside the range it never triggers.',
         sliderConfig: {
+          label: 'Person distance',
           minValue: 0,
-          maxValue: 100,
-          defaultValue: 0,
-          step: 5,
-          unit: '%'
+          maxValue: 10,
+          defaultValue: 3,
+          step: 0.5,
+          unit: 'm'
+        },
+        secondarySliderConfig: {
+          label: 'Detection range (board SENS)',
+          propertyKey: 'detectionRangeM',
+          minValue: 3,
+          maxValue: 7,
+          defaultValue: 5,
+          step: 0.5,
+          unit: 'm'
+        },
+        extraSliders: [
+          {
+            label: 'Hold time (board TIME)',
+            propertyKey: 'holdSeconds',
+            minValue: 1,
+            maxValue: 30,
+            defaultValue: 3,
+            step: 1,
+            unit: 's'
+          }
+        ],
+        toggleProperty: {
+          propertyKey: 'motionActive',
+          label: 'Person motion',
+          onLabel: 'Moving — motion in the area',
+          offLabel: 'Still — no motion'
         },
         toggleConfig: {
           activeState: 'HIGH',

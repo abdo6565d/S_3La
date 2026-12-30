@@ -198,6 +198,7 @@ interface Session {
   toneByPin: Map<number, number>;
   trigHighSeen: Set<string>; // hc-sr04 comp ids whose trig went HIGH
   trigReady: Set<string>; // trig completed a HIGH->LOW pulse
+  pirHoldUntilByComp: Map<string, number>; // PIR comp id -> virtual ms OUT stays HIGH
   lcdLines: [string, string];
   lcdCursor: [number, number];
   lcdInitialized: boolean;
@@ -222,6 +223,7 @@ function freshSession(codeKey: string): Session {
     toneByPin: new Map(),
     trigHighSeen: new Set(),
     trigReady: new Set(),
+    pirHoldUntilByComp: new Map(),
     lcdLines: ['', ''],
     lcdCursor: [0, 0],
     lcdInitialized: false,
@@ -612,10 +614,45 @@ function buttonPressed(p: Record<string, any>, env: SimulationEnvironmentInput):
   }
   return env.sensorKnobs.buttonPressed;
 }
-function pirMotion(p: Record<string, any>): boolean {
-  if (p.motionDetected === true) return true;
-  const v = Number(p.sensorValue ?? 0);
-  return v === 1 || v >= 50; // UI slider is 0-100%, legacy toggle is 1
+/**
+ * HC-SR501 PIR model. The board is configured manually, like the real
+ * trim pots: detection range (SENS, 3-7 m) and hold time (TIME).
+ * OUT triggers HIGH only when a moving person is INSIDE the detection
+ * area (distance <= range); outside the range it never triggers.
+ * After motion stops, OUT stays HIGH for the hold time, then falls.
+ * Legacy projects (sensorValue as 0-100% motion intensity, no
+ * motionActive) keep working: >=50% means moving, person at 3 m.
+ */
+interface PirState {
+  motion: boolean;
+  personDistanceM: number;
+  detectionRangeM: number;
+  holdSeconds: number;
+  inRange: boolean;
+  triggered: boolean; // motion inside the area right now
+}
+function pirState(p: Record<string, any>): PirState {
+  const legacy = p.motionActive === undefined && p.detectionRangeM === undefined;
+  const raw = Number(p.sensorValue ?? 3);
+  const motion = p.motionActive === true || p.motionDetected === true ||
+    (legacy && (raw === 1 || raw >= 50));
+  const personDistanceM = legacy ? 3 : clamp(Number.isFinite(raw) ? raw : 3, 0, 10);
+  const rangeRaw = Number(p.detectionRangeM ?? 5);
+  const detectionRangeM = clamp(Number.isFinite(rangeRaw) ? rangeRaw : 5, 3, 7);
+  const holdRaw = Number(p.holdSeconds ?? p.delaySeconds ?? 3);
+  const holdSeconds = clamp(Number.isFinite(holdRaw) ? holdRaw : 3, 0, 300);
+  const inRange = personDistanceM <= detectionRangeM;
+  return { motion, personDistanceM, detectionRangeM, holdSeconds, inRange, triggered: motion && inRange };
+}
+/** OUT level for this solve: trigger (re)arms the hold timer. */
+function pirOutputHigh(compId: string, p: Record<string, any>, powered: boolean, powerKnown: boolean, s: Session): boolean {
+  // First stamp iteration has no previous solve to judge power from;
+  // assume powered there (the next iteration corrects it) so the hold
+  // timer is not wiped by an unknown, only by a real power loss.
+  if (powerKnown && !powered) { s.pirHoldUntilByComp.delete(compId); return false; }
+  const st = pirState(p);
+  if (st.triggered) s.pirHoldUntilByComp.set(compId, s.clockMs + st.holdSeconds * 1000);
+  return st.triggered || s.clockMs < (s.pirHoldUntilByComp.get(compId) ?? 0);
 }
 function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: number): SolvedCircuit {
   const warnings: string[] = [];
@@ -704,6 +741,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
   const ledOn = new Map<string, boolean>();
   let result = { nodeVoltages: [] as number[], branchCurrents: {} as Record<string, number>, ok: true };
   let stamps: Stamp = { resistors: [], sources: [] };
+  let stampIteration = 0; // 0 = no previous solve yet (power unknown)
 
   const buildStamps = (): Stamp => {
     const resistors: MnaResistor[] = [];
@@ -814,9 +852,8 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         }
         case 'pir-sensor': {
           R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 20000);
-          const motion = pirMotion(p);
           const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
-          if (motion && poweredPrev) {
+          if (pirOutputHigh(comp.id, p, poweredPrev, stampIteration > 0, s)) {
             thevenin(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 3.3, 1000);
           } else {
             R(`${comp.id}:out`, comp.id, 'out', comp.id, 'gnd', 10000);
@@ -875,6 +912,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
 
   // Iterate for LED piecewise model + regulator/PIR voltage-dependent stamps.
   for (let iteration = 0; iteration < 8; iteration++) {
+    stampIteration = iteration;
     stamps = buildStamps();
     const nodeCount = nextIndex;
     result = solveMna(nodeCount, stamps.resistors, stamps.sources);
@@ -1120,9 +1158,16 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           };
         }
         if (comp.defId === 'pir-sensor') {
+          const st = pirState(p);
+          const outV = pinVoltage(comp.id, 'out');
           state.customMetrics = {
-            outVoltage: Math.round(pinVoltage(comp.id, 'out') * 100) / 100,
-            motion: pirMotion(p) ? 'yes' : 'no',
+            outVoltage: Math.round(outV * 100) / 100,
+            motion: st.motion ? 'yes' : 'no',
+            personDistanceM: st.personDistanceM,
+            detectionRangeM: st.detectionRangeM,
+            holdSeconds: st.holdSeconds,
+            inRange: st.inRange ? 'yes' : 'no',
+            detected: state.isPowered && outV > 1.5 ? 'yes' : 'no',
           };
         }
         break;
