@@ -1,11 +1,10 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
-  Search, ChevronDown, ChevronRight, ChevronLeft, Plus, Upload, Image as ImageIcon,
-  Cpu, Radio, Zap, Grid, BatteryCharging, X, Check, Info, Code, FileText, Sparkles,
-  Activity, Sliders
+  Search, ChevronDown, ChevronRight, ChevronLeft, Plus,
+  Cpu, Radio, Zap, Grid, BatteryCharging, X, Sliders
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { ComponentDefinition, WorkspaceCategory, PlacedComponent, ComponentPin } from '../../types/circuitWorkspace';
+import { ComponentDefinition, WorkspaceCategory } from '../../types/circuitWorkspace';
 import { COMPONENT_CATEGORIES, WORKSPACE_COMPONENTS } from './componentCatalog';
 import { ComponentSvgRenderer } from './ComponentSvgRenderer';
 
@@ -40,23 +39,16 @@ function highlightMatch(text: string, query: string) {
 
 interface ComponentLibrarySidebarProps {
   onAddComponent: (def: ComponentDefinition, customImage?: string) => void;
-  onCustomComponentCreated: (def: ComponentDefinition) => void;
-  customComponents: ComponentDefinition[];
-  onOpenAdminStudio?: () => void;
   onCollapse?: () => void;
 }
 
 export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = ({
   onAddComponent,
-  onCustomComponentCreated,
-  customComponents,
-  onOpenAdminStudio,
   onCollapse
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<WorkspaceCategory | 'all' | 'custom'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<WorkspaceCategory | 'all'>('all');
   const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Keyboard shortcut listener for quick search focus (Cmd+K, Ctrl+K, or '/')
@@ -76,28 +68,13 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Custom Upload Modal State
-  const [customName, setCustomName] = useState('');
-  const [customCategory, setCustomCategory] = useState<WorkspaceCategory>('sensors');
-  const [customDescription, setCustomDescription] = useState('');
-  const [customImagePreview, setCustomImagePreview] = useState<string | null>(null);
-  const [customAssetPath, setCustomAssetPath] = useState('');
-  const [customPinsCount, setCustomPinsCount] = useState(3);
-  const [showCodeSnippet, setShowCodeSnippet] = useState(true);
-
-  // Combined standard + custom components
-  const allComponents = useMemo(() => {
-    return [...WORKSPACE_COMPONENTS, ...customComponents];
-  }, [customComponents]);
+  const allComponents = WORKSPACE_COMPONENTS;
 
   // Real-time filtered components by search query, pins, category, and tags
   const filteredComponents = useMemo(() => {
     return allComponents.filter(comp => {
-      const isCustomComp = comp.tags?.includes('admin-custom') || comp.defaultProperties?.customComponent || comp.id.startsWith('custom-') || comp.id.startsWith('admin-');
-      const matchesCategory = 
-        selectedCategory === 'all' ? true :
-        selectedCategory === 'custom' ? isCustomComp :
-        comp.category === selectedCategory;
+      const matchesCategory =
+        selectedCategory === 'all' ? true : comp.category === selectedCategory;
 
       const q = searchQuery.toLowerCase().trim();
       if (!q) return matchesCategory;
@@ -144,61 +121,6 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
     }
   };
 
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const result = event.target?.result as string;
-        setCustomImagePreview(result);
-        setCustomAssetPath(file.name);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const handleCreateCustomComponent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customName.trim()) return;
-
-    // Generate standard default pins based on count
-    const defaultPins: ComponentPin[] = Array.from({ length: customPinsCount }).map((_, i) => ({
-      id: `pin-${i + 1}`,
-      name: i === 0 ? 'VCC' : i === customPinsCount - 1 ? 'GND' : `SIG_${i}`,
-      label: i === 0 ? 'VCC' : i === customPinsCount - 1 ? 'GND' : `P${i}`,
-      type: i === 0 ? 'power' : i === customPinsCount - 1 ? 'gnd' : 'digital',
-      x: 20 + i * (100 / Math.max(1, customPinsCount - 1)),
-      y: 70,
-      description: `Terminal ${i + 1}`
-    }));
-
-    const newDef: ComponentDefinition = {
-      id: `custom-${Date.now()}`,
-      name: customName.trim(),
-      category: customCategory,
-      description: customDescription.trim() || 'Custom user electronic component',
-      width: 140,
-      height: 90,
-      tags: ['Custom', customCategory, customName],
-      pins: defaultPins,
-      defaultProperties: {
-        custom: true,
-        assetPath: customAssetPath || 'custom_asset.png',
-        uploadedAt: new Date().toISOString()
-      },
-      previewImage: customImagePreview || undefined
-    };
-
-    onCustomComponentCreated(newDef);
-    setIsUploadModalOpen(false);
-
-    // Reset modal form
-    setCustomName('');
-    setCustomDescription('');
-    setCustomImagePreview(null);
-    setCustomAssetPath('');
-  };
-
   return (
     <aside className="w-80 bg-slate-900/95 border-r border-slate-800 flex flex-col h-full select-none shrink-0 z-20">
       {/* Search & Filter Header */}
@@ -208,17 +130,6 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
             Component Library
           </span>
           <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => {
-                if (onOpenAdminStudio) onOpenAdminStudio();
-                else setIsUploadModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-gradient-to-r from-indigo-500/20 to-sky-500/20 hover:from-indigo-500/30 hover:to-sky-500/30 text-sky-300 border border-sky-500/30 transition-all hover:scale-105 active:scale-95 shadow-sm"
-              title="Open Admin Component Creator & Pin Mapping Studio"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-              <span>Admin Studio</span>
-            </button>
             {onCollapse && (
               <button
                 onClick={onCollapse}
@@ -302,18 +213,6 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
             >
               All ({allComponents.length})
             </button>
-            <button
-              onClick={() => setSelectedCategory('custom')}
-              className={cn(
-                "px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-colors flex items-center gap-1",
-                selectedCategory === 'custom'
-                  ? "bg-indigo-600 text-white shadow-sm font-bold"
-                  : "text-indigo-400 hover:text-indigo-300 hover:bg-indigo-950/40"
-              )}
-            >
-              <Sparkles className="w-3 h-3" />
-              <span>Custom ({customComponents.length})</span>
-            </button>
             {COMPONENT_CATEGORIES.map(cat => {
               const countInCat = allComponents.filter(c => c.category === cat.id).length;
               return (
@@ -360,9 +259,8 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
       <div className="flex-1 overflow-y-auto p-3 space-y-4">
         {COMPONENT_CATEGORIES.map(category => {
           const compsInCat = filteredComponents.filter(c => c.category === category.id);
-          if (selectedCategory !== 'all' && selectedCategory !== 'custom' && selectedCategory !== category.id) return null;
+          if (selectedCategory !== 'all' && selectedCategory !== category.id) return null;
           if (compsInCat.length === 0 && searchQuery) return null;
-          if (compsInCat.length === 0 && selectedCategory === 'custom') return null;
 
           // Auto-expand all categories when searching, otherwise respect user toggle
           const isCollapsed = searchQuery.trim() ? false : !!collapsedCategories[category.id];
@@ -394,7 +292,6 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
               {!isCollapsed && (
                 <div className="grid grid-cols-1 gap-2.5">
                   {compsInCat.map(comp => {
-                    const isCustom = comp.tags?.includes('admin-custom') || comp.defaultProperties?.customComponent || comp.id.startsWith('custom-') || comp.id.startsWith('admin-');
                     const protocols: string[] = comp.defaultProperties?.protocols || comp.defaultProperties?.behavior?.protocols || [];
                     const sensorCtrl = comp.defaultProperties?.sensorControl || comp.defaultProperties?.behavior?.sensorControl;
 
@@ -446,15 +343,9 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
                           </p>
                           <div className="flex items-center justify-between mt-1.5">
                             <div className="flex items-center gap-1 truncate max-w-[140px]">
-                              {isCustom ? (
-                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-950 text-indigo-400 border border-indigo-800 font-bold uppercase tracking-wider">
-                                  Custom
-                                </span>
-                              ) : (
-                                <span className="text-[9px] uppercase font-bold text-slate-500 tracking-wider">
-                                  {comp.category}
-                                </span>
-                              )}
+                              <span className="text-[9px] uppercase font-bold text-slate-500 tracking-wider">
+                                {comp.category}
+                              </span>
                               {sensorCtrl?.enabled && (
                                 <span className="text-[8.5px] px-1 py-0.2 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-semibold flex items-center gap-0.5" title="Has interactive simulation controls">
                                   <Sliders className="w-2.5 h-2.5 text-emerald-400" />
@@ -524,193 +415,6 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
         )}
       </div>
 
-      {/* Upload Custom Component / Image Modal */}
-      {isUploadModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-sky-500/20 text-sky-400">
-                  <Upload className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-white">Add Custom Component</h3>
-                  <p className="text-xs text-slate-400">Upload a custom PNG/SVG or bind an asset path to component state</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsUploadModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateCustomComponent} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Component Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={customName}
-                    onChange={(e) => setCustomName(e.target.value)}
-                    placeholder="e.g. NeoPixel RGB Ring"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Category</label>
-                  <select
-                    value={customCategory}
-                    onChange={(e) => setCustomCategory(e.target.value as WorkspaceCategory)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
-                  >
-                    {COMPONENT_CATEGORIES.map(c => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Description</label>
-                <input
-                  type="text"
-                  value={customDescription}
-                  onChange={(e) => setCustomDescription(e.target.value)}
-                  placeholder="e.g. 16-LED addressable circular WS2812B display"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
-                />
-              </div>
-
-              {/* Image Upload Area */}
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-slate-300">
-                  Custom PNG / SVG Image
-                </label>
-                <div className="border-2 border-dashed border-slate-700 hover:border-sky-500/60 rounded-xl p-4 text-center transition-colors bg-slate-950/50">
-                  {customImagePreview ? (
-                    <div className="space-y-3">
-                      <div className="w-24 h-24 mx-auto bg-slate-900 rounded-lg p-2 border border-slate-700 flex items-center justify-center">
-                        <img src={customImagePreview} alt="Preview" className="max-w-full max-h-full object-contain" />
-                      </div>
-                      <div className="flex items-center justify-center gap-2">
-                        <span className="text-xs text-emerald-400 flex items-center gap-1 font-medium">
-                          <Check className="w-3.5 h-3.5" /> Image Loaded ({customAssetPath || 'base64'})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => { setCustomImagePreview(null); setCustomAssetPath(''); }}
-                          className="text-xs text-red-400 hover:underline"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <label className="cursor-pointer block space-y-2">
-                      <ImageIcon className="w-8 h-8 mx-auto text-slate-500" />
-                      <div>
-                        <span className="text-xs font-semibold text-sky-400 hover:underline">Click to upload file</span>
-                        <span className="text-xs text-slate-400"> or drag and drop</span>
-                      </div>
-                      <p className="text-[10px] text-slate-500">Supports PNG, SVG, JPG, WebP</p>
-                      <input
-                        type="file"
-                        accept="image/png,image/svg+xml,image/jpeg,image/webp"
-                        onChange={handleImageFileChange}
-                        className="hidden"
-                      />
-                    </label>
-                  )}
-                </div>
-              </div>
-
-              {/* Number of connection pins */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Pins / Terminals Count: {customPinsCount}
-                </label>
-                <input
-                  type="range"
-                  min="2"
-                  max="8"
-                  value={customPinsCount}
-                  onChange={(e) => setCustomPinsCount(parseInt(e.target.value))}
-                  className="w-full accent-sky-500 cursor-pointer"
-                />
-                <div className="flex justify-between text-[10px] text-slate-500">
-                  <span>2 pins (Basic)</span>
-                  <span>4 pins (Sensor)</span>
-                  <span>8 pins (Module)</span>
-                </div>
-              </div>
-
-              {/* Educational Code Logic Explainer */}
-              <div className="bg-slate-950 rounded-xl p-3 border border-slate-800 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCodeSnippet(!showCodeSnippet)}
-                  className="w-full flex items-center justify-between text-xs font-semibold text-slate-300"
-                >
-                  <span className="flex items-center gap-1.5 text-sky-400">
-                    <Code className="w-3.5 h-3.5" />
-                    How Asset Path Binds to Component Object State
-                  </span>
-                  <span className="text-[10px] text-slate-500">
-                    {showCodeSnippet ? 'Hide Code' : 'Show Code'}
-                  </span>
-                </button>
-
-                {showCodeSnippet && (
-                  <pre className="text-[10px] font-mono text-slate-300 bg-slate-900 p-2.5 rounded-lg overflow-x-auto leading-relaxed border border-slate-800/80">
-{`// Component State Definition
-interface PlacedComponent {
-  id: string;             // Unique placement instance
-  defId: string;          // Catalog definition
-  name: string;           // Display title
-  customImageUrl?: string;// Data URI (data:image/...) or local /assets path
-  category: WorkspaceCategory;
-  pins: ComponentPin[];   // Live interactive wire anchor points
-  properties: Record<string, any>;
-}
-
-// Handler binding uploaded asset:
-const newComponent: PlacedComponent = {
-  id: "custom-" + Date.now(),
-  defId: "custom-${customName.toLowerCase().replace(/\\s+/g, '-') || 'component'}",
-  name: "${customName || 'Custom Sensor'}",
-  customImageUrl: imageBase64String, // Bound to state!
-  category: "${customCategory}",
-  x: 250, y: 150,
-  pins: defaultPins
-};`}
-                  </pre>
-                )}
-              </div>
-
-              {/* Form Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsUploadModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white shadow-md shadow-sky-500/20 transition-all"
-                >
-                  Create & Add to Library
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </aside>
   );
 };

@@ -90,6 +90,8 @@ export interface SimulationState {
     servoAngle: number;
     motorSpeed: number;
     buzzerActive: boolean;
+    buzzerFrequency?: number;
+    buzzerDuty?: number;
     relayActive: boolean;
     lcdText: string;
     lcdLine1?: string;

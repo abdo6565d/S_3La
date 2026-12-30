@@ -972,6 +972,11 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     case 'piezo-buzzer': {
       // Catalog pins: y=68, x=28 (+) / 52 (−).
       const isBeeping = isSimulating && !isBurnedOut && (hasElement ? Boolean(elementState?.isPowered) : Boolean(simulationValues.buzzerActive));
+      // Vibration + sound rings follow the actual frequency: higher tone
+      // shakes faster and rings expand quicker.
+      const buzzFreq = Number(metrics.frequencyHz || 2000);
+      const buzzDuration = Math.min(0.25, Math.max(0.03, 60 / buzzFreq));
+      const ringDuration = Math.min(1.4, Math.max(0.35, 900 / buzzFreq));
       art = (
         <svg {...svgProps}>
           {defs}
@@ -989,10 +994,10 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
                 stroke={ORANGE}
                 strokeWidth="2.2"
                 className="mindivora-sound-ring"
-                style={{ animationDelay: `${i * 0.45}s` }}
+                style={{ animationDelay: `${i * ringDuration * 0.5}s`, animationDuration: `${ringDuration}s` }}
               />
             ))}
-          <g className={isBeeping ? 'mindivora-buzz' : undefined}>
+          <g className={isBeeping ? 'mindivora-buzz' : undefined} style={isBeeping ? { animationDuration: `${buzzDuration}s` } : undefined}>
             <circle cx="40" cy="32" r="27" fill="#101d29" stroke="#000" strokeWidth="2" />
             <circle cx="40" cy="32" r="23" fill="#232326" stroke="#3a3a3e" strokeWidth="1.2" />
             <circle cx="40" cy="32" r="23" fill="none" stroke={ORANGE} strokeWidth="1.6" strokeDasharray="4 5" opacity="0.85" />

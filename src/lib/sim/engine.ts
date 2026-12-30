@@ -195,7 +195,7 @@ interface Session {
   servoCommandByPin: Map<number, number>;
   servoAngleByComp: Map<string, number>;
   motorSpeedByComp: Map<string, number>; // -1..1 signed ratio
-  toneByPin: Map<number, number>;
+  toneByPin: Map<number, { freq: number; untilMs: number }>;
   trigHighSeen: Set<string>; // hc-sr04 comp ids whose trig went HIGH
   trigReady: Set<string>; // trig completed a HIGH->LOW pulse
   pirHoldUntilByComp: Map<string, number>; // PIR comp id -> virtual ms OUT stays HIGH
@@ -429,8 +429,9 @@ export class CircuitPhysicsEngine {
         if (!Number.isFinite(distance) || distance <= 0) return 0;
         return Math.round(clamp(distance, 2, 400) * 58.2);
       },
-      tone(pin, freq, _durationMs) {
-        s.toneByPin.set(pin, freq);
+      tone(pin, freq, durationMs) {
+        // tone(pin, freq, duration): stops by itself after duration.
+        s.toneByPin.set(pin, { freq, untilMs: durationMs && durationMs > 0 ? s.clockMs + durationMs : Infinity });
         const rt = pinRuntime(pin);
         rt.mode = 'OUTPUT';
         rt.outputValue = freq > 0 ? 1 : 0;
@@ -1064,23 +1065,45 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         const v = pinVoltage(comp.id, 'pos') - pinVoltage(comp.id, 'gnd');
         const current = branchCurrent(comp.id);
         let freq = 0;
+        let duty = 1;
         if (primaryMcu) {
           const posRoot = rootOf(comp.id, 'pos');
-          for (const [pin, f] of s.toneByPin.entries()) {
+          for (const [pin, t] of s.toneByPin.entries()) {
+            if (s.clockMs >= t.untilMs) {
+              s.toneByPin.delete(pin);
+              // Duration elapsed: pin falls LOW like real tone().
+              for (const [k, rt] of s.pins.entries()) if (Number(k.split(':')[1]) === pin) rt.outputValue = 0;
+              continue;
+            }
             const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
-            if (pinId && rootOf(primaryMcu.id, pinId) === posRoot) freq = f;
+            if (pinId && rootOf(primaryMcu.id, pinId) === posRoot) freq = t.freq;
+          }
+          // analogWrite PWM into the buzzer: Arduino PWM carrier ~490 Hz
+          // (980 Hz on pins 5/6), loudness follows the duty cycle.
+          if (!freq) {
+            for (const [key, rt] of s.pins.entries()) {
+              if (rt.pwmValue <= 0) continue;
+              const pin = Number(key.split(':')[1]);
+              const pinId = mcuPinIdForNumber(primaryMcu.defId, pin);
+              if (pinId && rootOf(primaryMcu.id, pinId) === posRoot) {
+                freq = (pin === 5 || pin === 6) ? 980 : 490;
+                duty = rt.pwmValue / 255;
+              }
+            }
           }
         }
+        // Sounding only while actually wired with voltage across it:
+        // disconnecting signal or ground stops it immediately.
         const active = v > 1.5;
         state.voltageDrop = v;
         state.currentAmps = current;
         state.powerWatts = Math.abs(v * current);
         state.isPowered = active;
         state.operatingRatio = clamp(v / 5, 0, 1);
-        state.customMetrics = { frequencyHz: active ? (freq || Number(p.frequencyHz ?? 1000)) : 0 };
+        state.customMetrics = { frequencyHz: active ? (freq || Number(p.frequencyHz ?? 2000)) : 0, duty: active ? Math.round(duty * 100) / 100 : 0 };
         if (active && !buzzerActive) {
           buzzerActive = true;
-          buzzerFrequency = freq || Number(p.frequencyHz ?? 1000);
+          buzzerFrequency = freq || Number(p.frequencyHz ?? 2000);
         }
         break;
       }

@@ -34,18 +34,14 @@ import { ArduinoLibraryManagerModal } from './ArduinoLibraryManagerModal';
 import { DHT11DiagnosticVisualizerModal } from '../DHT11DiagnosticVisualizerModal';
 import { CircuitPhysicsEngine } from '../../lib/circuitPhysicsEngine';
 import { serialBridge } from '../../lib/serialCommunicationBridge';
+import { buzzerAudio } from '../../lib/buzzerAudio';
 import { SavedProject } from '../../constants';
 import { UserAccount } from '../../types/auth';
-import { 
-  loadAllAdminComponents, 
-  subscribeAdminComponents, 
-  adminComponentToWorkspaceDef 
-} from '../../lib/adminComponentStore';
 
 interface CircuitWorkspaceProps {
   onSaveToPlatformProjects?: (project: SavedProject) => void;
   onSwitchToGuidedWiring?: () => void;
-  onNavigateTab?: (tab: 'circuit-workspace' | 'admin-components' | 'admin-accounts' | 'wiring' | 'saved' | 'context' | 'activity') => void;
+  onNavigateTab?: (tab: 'circuit-workspace' | 'admin-accounts' | 'wiring' | 'saved' | 'context' | 'activity') => void;
   currentUser?: UserAccount | null;
   onOpenSignIn?: () => void;
   onSignOut?: () => void;
@@ -146,7 +142,13 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
       ];
     }
 
-    return [{ placedComponents: comps, wires: wrs }];
+    // Custom components were removed: drop any legacy custom part (and its
+    // wires) from a saved canvas instead of breaking the project.
+    const knownDefIds = new Set(WORKSPACE_COMPONENTS.map(c => c.id));
+    const keptComps = comps.filter(c => knownDefIds.has(c.defId));
+    const keptIds = new Set(keptComps.map(c => c.id));
+    const keptWires = wrs.filter(w => keptIds.has(w.fromComponentId) && keptIds.has(w.toComponentId));
+    return [{ placedComponents: keptComps, wires: keptWires }];
   });
 
   const [historyIndex, setHistoryIndex] = useState(0);
@@ -189,53 +191,6 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
   const handleComponentDragEnd = useCallback(() => {
     pushHistory(placedComponents, wires);
   }, [placedComponents, wires, pushHistory]);
-
-  // Custom components created by admin/user
-  const [customComponents, setCustomComponents] = useState<ComponentDefinition[]>(() => {
-    try {
-      const allAdmin = loadAllAdminComponents();
-      return allAdmin.map(adminComponentToWorkspaceDef);
-    } catch (e) {
-      return [];
-    }
-  });
-
-  // Sync with Admin Component Store dynamically
-  useEffect(() => {
-    const handleSync = () => {
-      const allAdmin = loadAllAdminComponents();
-      setCustomComponents(allAdmin.map(adminComponentToWorkspaceDef));
-    };
-    handleSync();
-    const unsubscribe = subscribeAdminComponents(handleSync);
-    return unsubscribe;
-  }, []);
-
-  // Handle incoming test component placement from Admin Studio
-  useEffect(() => {
-    const testDefId = localStorage.getItem('steam_test_component_def_id');
-    if (testDefId) {
-      localStorage.removeItem('steam_test_component_def_id');
-      const allDefs = [...WORKSPACE_COMPONENTS, ...customComponents];
-      const targetDef = allDefs.find(c => c.id === testDefId);
-      if (targetDef) {
-        const newComp: PlacedComponent = {
-          id: `comp-test-${Date.now()}`,
-          defId: targetDef.id,
-          name: targetDef.name,
-          category: targetDef.category,
-          x: 360,
-          y: 180,
-          rotation: 0,
-          customImageUrl: targetDef.previewImage,
-          properties: { ...targetDef.defaultProperties }
-        };
-        const nextComps = [...placedComponents, newComp];
-        pushHistory(nextComps, wires);
-        setSelectedComponentId(newComp.id);
-      }
-    }
-  }, [customComponents]);
 
   // Selection states
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
@@ -326,6 +281,8 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
       servoAngle: 90,
       motorSpeed: 0,
       buzzerActive: false,
+      buzzerFrequency: 0,
+      buzzerDuty: 1,
       relayActive: false,
       lcdText: 'STEAM LAB 2026'
     },
@@ -348,9 +305,8 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
   const definitionsMap = useMemo(() => {
     const map: Record<string, ComponentDefinition> = {};
     WORKSPACE_COMPONENTS.forEach(c => { map[c.id] = c; });
-    customComponents.forEach(c => { map[c.id] = c; });
     return map;
-  }, [customComponents]);
+  }, []);
 
   // Selected Placed Component
   const selectedComponent = useMemo(() => {
@@ -415,8 +371,29 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     }, 400);
   };
 
+  // Buzzer sound: mute + volume, persisted; audio unlocks on user gesture.
+  const [buzzerMuted, setBuzzerMuted] = useState(() => localStorage.getItem('steam_buzzer_muted') === '1');
+  const [buzzerVolume, setBuzzerVolume] = useState(() => {
+    const v = Number(localStorage.getItem('steam_buzzer_volume'));
+    return Number.isFinite(v) && v > 0 ? Math.min(1, v) : 0.7;
+  });
+  useEffect(() => {
+    const a = simulationState.actuatorStates;
+    buzzerAudio.update(
+      simulationState.isRunning && a.buzzerActive,
+      a.buzzerFrequency || 0,
+      a.buzzerDuty ?? 1,
+      buzzerMuted,
+      buzzerVolume,
+    );
+  }, [simulationState.isRunning, simulationState.actuatorStates.buzzerActive,
+      simulationState.actuatorStates.buzzerFrequency, simulationState.actuatorStates.buzzerDuty,
+      buzzerMuted, buzzerVolume]);
+  useEffect(() => () => buzzerAudio.silence(), []);
+
   // Compile & Start/Stop Simulation
   const handleToggleSimulation = () => {
+    buzzerAudio.unlock(); // user gesture: browsers allow audio from here
     if (simulationState.isRunning) {
       // Stop Simulation
       setSimulationState(prev => ({
@@ -469,6 +446,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
 
   // Verify and run sketch from code editor
   const handleTriggerCompile = useCallback(() => {
+    buzzerAudio.unlock();
     setIsCompiling(true);
     addLog('info', 'Verifying code editor sketch & compiling for ATmega328P MCU...');
 
@@ -613,6 +591,8 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
               ...prev.actuatorStates,
               ledLit,
               buzzerActive,
+              buzzerFrequency: solveResult.buzzerFrequency || 0,
+              buzzerDuty: Number(buzzerElem?.customMetrics?.duty ?? 1),
               motorSpeed,
               servoAngle: newServoAngle,
               relayActive: solveResult.relayActive !== undefined ? solveResult.relayActive : (solveResult.mcuPins?.['7']?.digitalValue === 1),
@@ -651,12 +631,6 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     pushHistory(nextComps, wires);
     setSelectedComponentId(newComponent.id);
     addLog('info', `Added "${def.name}" to circuit canvas.`);
-  };
-
-  const handleCustomComponentCreated = (def: ComponentDefinition) => {
-    setCustomComponents(prev => [...prev, def]);
-    localStorage.setItem('steam_circuit_custom_defs', JSON.stringify([...customComponents, def]));
-    handleAddComponent(def, def.previewImage);
   };
 
   const handleUpdateComponentPosition = (id: string, x: number, y: number) => {
@@ -1149,6 +1123,38 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
 
       {/* Middle Row: Left Library + Center Canvas + Right Properties & Code */}
       <div className="flex-1 flex overflow-hidden relative">
+        {/* Buzzer sound control */}
+        <div className="absolute bottom-3 right-3 z-40 flex items-center gap-2 bg-slate-900/95 border border-slate-700 rounded-xl px-2.5 py-1.5 shadow-xl" title="Buzzer sound">
+          <button
+            type="button"
+            aria-label={buzzerMuted ? 'Unmute buzzer' : 'Mute buzzer'}
+            onClick={() => {
+              buzzerAudio.unlock();
+              const next = !buzzerMuted;
+              setBuzzerMuted(next);
+              localStorage.setItem('steam_buzzer_muted', next ? '1' : '0');
+            }}
+            className="text-sm leading-none"
+          >
+            {buzzerMuted || buzzerVolume === 0 ? '🔇' : '🔊'}
+          </button>
+          <input
+            type="range" min="0" max="1" step="0.05" value={buzzerMuted ? 0 : buzzerVolume}
+            aria-label="Buzzer volume"
+            onChange={(e) => {
+              buzzerAudio.unlock();
+              const v = parseFloat(e.target.value);
+              setBuzzerVolume(v);
+              setBuzzerMuted(v === 0);
+              localStorage.setItem('steam_buzzer_volume', String(v));
+              localStorage.setItem('steam_buzzer_muted', v === 0 ? '1' : '0');
+            }}
+            className="w-20 h-1.5 accent-orange-500 cursor-pointer"
+          />
+          {simulationState.isRunning && simulationState.actuatorStates.buzzerActive && (
+            <span className="text-[10px] font-mono text-orange-300">{Math.round(simulationState.actuatorStates.buzzerFrequency || 0)} Hz</span>
+          )}
+        </div>
         {/* 2. Left Sidebar (Component Library & Filters) with smooth collapse */}
         <div 
           className={`transition-all duration-300 ease-in-out flex-shrink-0 relative z-20 ${
@@ -1158,9 +1164,6 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
           <div className="w-80 h-full">
             <ComponentLibrarySidebar
               onAddComponent={handleAddComponent}
-              onCustomComponentCreated={handleCustomComponentCreated}
-              customComponents={customComponents}
-              onOpenAdminStudio={() => onNavigateTab?.('admin-components')}
               onCollapse={() => setIsLeftSidebarOpen(false)}
             />
           </div>

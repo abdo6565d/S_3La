@@ -9,7 +9,6 @@ import WiringBridge from './components/WiringBridge';
 import ContextEngine from './components/ContextEngine';
 import ActivityGenerator from './components/ActivityGenerator';
 import ShareProjectModal from './components/ShareProjectModal';
-import { AdminComponentDashboard } from './components/admin/AdminComponentDashboard';
 import { AdminAccountManager } from './components/admin/AdminAccountManager';
 import { SignInModal } from './components/auth/SignInModal';
 import { UserAccount } from './types/auth';
@@ -30,7 +29,7 @@ const Logo = ({ className }: { className?: string }) => (
 );
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'circuit-workspace' | 'admin-components' | 'admin-accounts' | 'wiring' | 'context' | 'activity' | 'saved'>('circuit-workspace');
+  const [activeTab, setActiveTab] = useState<'circuit-workspace' | 'admin-accounts' | 'wiring' | 'context' | 'activity' | 'saved'>('circuit-workspace');
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(loadCurrentUser);
   const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -247,7 +246,6 @@ export default function App() {
 
   const tabs = [
     { id: 'circuit-workspace', label: 'Circuit Workspace', icon: Cpu },
-    { id: 'admin-components', label: 'Admin Studio', icon: Shield },
     { id: 'wiring', label: 'Guided Wiring', icon: LayoutDashboard },
     { id: 'saved', label: 'Saved Projects', icon: FolderOpen },
     { id: 'context', label: 'Context Engine', icon: Beaker },
@@ -273,24 +271,6 @@ export default function App() {
           onClose={() => setIsSignInModalOpen(false)}
           onSuccessfulLogin={(usr) => setCurrentUser(usr)}
         />
-      </TimerProvider>
-    );
-  }
-
-  // Dedicated Full-Page Admin Component Management Dashboard View
-  if (activeTab === 'admin-components') {
-    return (
-      <TimerProvider>
-        <AdminComponentDashboard
-          onNavigateToWorkspace={(testDefId) => {
-            if (testDefId) {
-              localStorage.setItem('steam_test_component_def_id', testDefId);
-            }
-            setActiveTab('circuit-workspace');
-          }}
-          onNavigateTab={(tab) => setActiveTab(tab as any)}
-        />
-        <FloatingTimer />
       </TimerProvider>
     );
   }
