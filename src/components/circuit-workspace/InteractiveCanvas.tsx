@@ -15,6 +15,7 @@ import {
 } from '../../types/circuitWorkspace';
 import { ComponentSvgRenderer } from './ComponentSvgRenderer';
 import { InteractiveSensorControlWidget } from './InteractiveSensorControlWidget';
+import { QuickControlsOverlay } from './QuickControlsOverlay';
 
 interface InteractiveCanvasProps {
   components: PlacedComponent[];
@@ -1071,6 +1072,13 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   />
                 );
               })()}
+
+              {/* Quick controls beside the component: RFID cards/tap, DFPlayer
+                  SD upload, LED colour, resistor/pot value — no sidebar hunt */}
+              {isSelected && (
+                <QuickControlsOverlay comp={comp} elementState={elementStates?.[comp.id]}
+                  onUpdateComponentProperty={onUpdateComponentProperty} />
+              )}
 
               {/* Realistic Visual SVG or Custom Image */}
               <ComponentSvgRenderer

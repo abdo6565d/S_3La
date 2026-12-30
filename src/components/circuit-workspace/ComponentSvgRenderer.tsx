@@ -756,7 +756,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             <circle cx="45" cy="26.5" r="2.4" fill={ORANGE} />
           </g>
           <circle cx="45" cy="42" r="4" fill={`url(#${uid}-metal)`} stroke="#64798e" />
-          {silk(45, 15, metrics.wiperVoltage !== undefined && isSimulating ? `10kΩ · ${Number(metrics.wiperVoltage).toFixed(2)}V` : '10kΩ POT', 6.5)}
+          {silk(45, 15, (() => { const tot = Number(metrics.totalOhms ?? 0); const totTxt = tot >= 1e6 ? `${tot / 1e6}MΩ` : tot >= 1000 ? `${tot / 1000}kΩ` : tot > 0 ? `${tot}Ω` : `${props.resistanceValue ?? 10}${props.resistanceUnit ?? 'kΩ'}`; return metrics.wiperVoltage !== undefined && isSimulating ? `${totTxt} · ${Number(metrics.wiperVoltage).toFixed(2)}V` : `${totTxt} POT`; })(), 6.5)}
           {pins.map(([x, label]) => (
             <React.Fragment key={label}>
               <rect x={x - 1.6} y="66" width="3.2" height="12" fill="#c3cedb" />
@@ -1673,7 +1673,14 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             {silk(31, 34, String(card.uid || ''), 5.4, 'middle', card.shape === 'fob' ? '#dbeafe' : '#33506b')}
             {present && <circle cx="31" cy="19" r="24" fill="none" stroke={ORANGE} strokeWidth="2" opacity="0.8" className="animate-ping" />}
           </g>
-          {silk(64, 149, present ? 'CARD PRESENT' : 'RC522', 6, 'middle', '#33506b')}
+          {present ? (
+            <g>
+              <rect x="14" y="104" width="92" height="14" rx="4" fill={metrics.access === 'denied' ? '#dc2626' : '#16a34a'} />
+              <text x="60" y="114" fill="#fff" fontSize="8" fontWeight="900" fontFamily="sans-serif" textAnchor="middle">
+                {metrics.access === 'denied' ? '✕ ACCESS DENIED' : '✓ ACCESS GRANTED'}
+              </text>
+            </g>
+          ) : silk(64, 146, '👆 TAP A CARD →', 6.4, 'middle', '#b45309')}
         </svg>
       );
       break;
@@ -1709,27 +1716,46 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     }
 
     case 'flex-sensor': {
+      // Vertical strip (like a finger standing up); increasing bend angle
+      // folds the tip DOWN over the strip — not sideways — so the angle
+      // reads clearly. Pins stay at the base (14,68)/(38,68).
       const bend = Math.min(90, Math.max(0, Number(props.sensorValue ?? 0)));
       const t = bend / 90;
-      const endX = 132 - t * 46;
-      const endY = 34 - t * 26;
-      const ctrlX = 78;
-      const ctrlY = 34 - t * 34;
       const kohm = metrics.resistanceKohm ?? Math.round((10 + t * 30) * 10) / 10;
+      // Centreline: base (26,46) up to tip; tip swings forward (+x) and
+      // down as bend grows: 0deg -> (26,8) straight up, 90deg -> (92,40).
+      const tipX = 26 + Math.sin(t * Math.PI / 2) * 54;
+      const tipY = 8 + (1 - Math.cos(t * Math.PI / 2)) * 40;
+      const c1x = 26 + t * 6, c1y = 24;
+      const c2x = 26 + Math.sin(t * Math.PI / 2) * 30, c2y = 8 + t * 10;
+      const centre = `M26 46 C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tipX} ${tipY}`;
+      // Stripes across the strip along the bend (approx. positions).
+      const stripes = [0.25, 0.45, 0.65, 0.85].map((f) => {
+        const x = 26 + Math.sin(t * Math.PI / 2) * 54 * f * f;
+        const y = 46 - (46 - tipY) * f - Math.sin(f * Math.PI) * (1 - t) * 2;
+        return { x, y, rot: t * 80 * f };
+      });
       art = (
         <svg {...svgProps}>
           {defs}
-          <path d="M14 68 V44 M38 68 V44" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
+          <path d="M14 68 V46 M38 68 V46" stroke="#b8c6d4" strokeWidth="3" strokeLinecap="round" />
           {hole(14, 68, 2.2)}{hole(38, 68, 2.2)}
-          <path d={`M8 44 Q ${ctrlX} ${ctrlY} ${endX} ${endY} L ${endX + 4} ${endY + 13} Q ${ctrlX} ${ctrlY + 15} 44 50 L 44 44 Z`}
-            fill="#cbd5e1" stroke="#64748b" strokeWidth="1.4" />
-          {[0.18, 0.34, 0.5, 0.66, 0.82].map((f, i) => {
-            const x = 20 + f * (endX - 24);
-            const y = 40 - Math.sin(f * Math.PI * 0.62) * t * 30;
-            return <line key={i} x1={x} y1={y - 3} x2={x + 3} y2={y + 9} stroke="#475569" strokeWidth="2.4" opacity="0.8" />;
-          })}
-          <path d={`M14 42 Q ${ctrlX} ${ctrlY + 2} ${endX - 2} ${endY + 2}`} fill="none" stroke="#94a3b8" strokeWidth="2" />
-          {silk(75, 76, `FLEX ${Math.round(bend)}° · ${kohm}kΩ`, 7, 'middle', '#33506b')}
+          {/* base block the strip grows from */}
+          <rect x="8" y="42" width="36" height="10" rx="2" fill="#94a3b8" stroke="#64748b" strokeWidth="1.2" />
+          {/* the strip itself: thick centreline = vertical finger folding down */}
+          <path d={centre} fill="none" stroke="#64748b" strokeWidth="25" strokeLinecap="round" />
+          <path d={centre} fill="none" stroke="#cbd5e1" strokeWidth="21" strokeLinecap="round" />
+          <path d={centre} fill="none" stroke="#e2e8f0" strokeWidth="9" strokeLinecap="round" opacity="0.85" />
+          {stripes.map((st, i) => (
+            <line key={i} x1={st.x - 8} y1={st.y} x2={st.x + 8} y2={st.y} stroke="#475569" strokeWidth="2.4" opacity="0.75"
+              transform={`rotate(${st.rot} ${st.x} ${st.y})`} />
+          ))}
+          {/* bend direction arrow */}
+          {bend > 2 && (
+            <path d={`M52 12 A 34 34 0 0 1 ${52 + t * 30} ${12 + t * 26}`} fill="none" stroke={ORANGE} strokeWidth="2" strokeDasharray="4 3" />
+          )}
+          {silk(95, 72, `FLEX ${Math.round(bend)}° · ${kohm}kΩ`, 7.5, 'middle', '#33506b')}
+          {silk(26, 78, bend === 0 ? 'STRAIGHT' : 'BENDING ↓', 5.6, 'middle', '#64748b')}
         </svg>
       );
       break;
@@ -1864,7 +1890,10 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           <circle cx="31" cy="62" r="7" fill="#2563eb" stroke="#172554" />
           <line x1="31" y1="62" x2={31 + Math.cos((range / 50) * 4 - 2) * 5} y2={62 + Math.sin((range / 50) * 4 - 2) * 5} stroke="#fff" strokeWidth="1.8" />
           {silk(31, 76, 'RANGE', 4.8)}
-          <circle cx="46" cy="62" r="3" fill={detected ? '#22c55e' : '#14532d'} className={detected ? 'animate-pulse' : undefined} />
+          {detected && <circle cx="46" cy="60" r="9" fill="#22c55e" opacity="0.35" className="animate-pulse" />}
+          <circle cx="46" cy="60" r="4.6" fill={detected ? '#22c55e' : '#14532d'} stroke={detected ? '#bbf7d0' : '#052e16'} strokeWidth="1.2" className={detected ? 'animate-pulse' : undefined} />
+          {silk(46, 72, 'TEST', 4.6)}
+          {silk(46, 78, detected ? '● DETECTED' : '○ clear', 4.8, 'middle', detected ? '#15803d' : '#64748b')}
           {([[30, 'VCC'], [52, 'GND'], [74, 'OUT']] as Array<[number, string]>).map(([x, label]) => (
             <g key={label}><line x1={x} y1="88" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 86, label, 5.4)}</g>
           ))}
@@ -1897,7 +1926,10 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           {silk(31, 62, 'FLAME IR', 5)}
           <circle cx="20" cy="76" r="6" fill="#2563eb" stroke="#172554" />
           <line x1="20" y1="76" x2={20 + Math.cos((range / 100) * 4 - 2) * 4} y2={76 + Math.sin((range / 100) * 4 - 2) * 4} stroke="#fff" strokeWidth="1.6" />
-          <circle cx="42" cy="76" r="3" fill={detected ? '#ef4444' : '#450a0a'} className={detected ? 'animate-pulse' : undefined} />
+          {detected && <circle cx="42" cy="74" r="9" fill="#ef4444" opacity="0.35" className="animate-pulse" />}
+          <circle cx="42" cy="74" r="4.6" fill={detected ? '#ef4444' : '#450a0a'} stroke={detected ? '#fecaca' : '#2a0505'} strokeWidth="1.2" className={detected ? 'animate-pulse' : undefined} />
+          {silk(42, 86, 'TEST', 4.6)}
+          {silk(42, 92, detected ? '● DETECTED' : '○ clear', 4.8, 'middle', detected ? '#b91c1c' : '#64748b')}
           {([[30, 'VCC'], [52, 'GND'], [74, 'DO'], [96, 'AO']] as Array<[number, string]>).map(([x, label]) => (
             <g key={label}><line x1={x} y1="98" x2={x} y2="111" stroke={GOLD} strokeWidth="2.2" />{hole(x, 110, 2)}{silk(x, 96, label, 5.4)}</g>
           ))}
@@ -1910,7 +1942,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     case 'water-pump': {
       const flow = Number(metrics.flowPercent ?? 0) / 100;
       const pumping = metrics.pumping === 'yes';
-      const tank = Number(metrics.tankPercent ?? 15);
+      const tank = Number(metrics.tankPercent ?? 0);
       const tankH = (tank / 100) * 52;
       art = (
         <svg {...svgProps}>

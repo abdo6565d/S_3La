@@ -432,6 +432,13 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
       setSimulationState(prev => ({
         ...prev,
         isRunning: false,
+        // Stopping the circuit empties the pump tank so the next run
+        // repeats the fill from zero.
+        elementStates: Object.fromEntries(Object.entries(prev.elementStates || {}).map(([id, e]: [string, any]) =>
+          e?.defId === 'water-pump'
+            ? [id, { ...e, isPowered: false, operatingRatio: 0, customMetrics: { ...e.customMetrics, tankPercent: 0, flowPercent: 0, pumping: 'no' } }]
+            : [id, e])),
+
         actuatorStates: {
           ...prev.actuatorStates,
           ledLit: false,
@@ -684,10 +691,15 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
   }, [definitionsMap, pushHistory, addLog, showShortcutFeedback]);
 
   const handleUpdateComponentPosition = (id: string, x: number, y: number) => {
-    const nextComps = placedComponents.map(c => c.id === id ? { ...c, x, y } : c);
+    // Functional update on the LATEST snapshot so back-to-back updates in
+    // one event compose instead of overwriting each other.
     setHistory(prev => {
       const copy = [...prev];
-      copy[historyIndex] = { placedComponents: nextComps, wires };
+      const snap = copy[historyIndex] || copy[copy.length - 1];
+      copy[historyIndex] = {
+        placedComponents: snap.placedComponents.map(c => c.id === id ? { ...c, x, y } : c),
+        wires: snap.wires,
+      };
       return copy;
     });
   };
@@ -771,16 +783,23 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
   }, [placedComponents, wires, pushHistory]);
 
   const handleUpdateComponentProperty = (compId: string, key: string, value: any) => {
-    const nextComps = placedComponents.map(c => {
-      if (c.id === compId) {
-        return {
-          ...c,
-          properties: { ...c.properties, [key]: value }
-        };
-      }
-      return c;
+    // CRITICAL: apply to the latest snapshot functionally. Several controls
+    // update two+ properties in one event (joystick X+Y, RFID tap =
+    // cardPresent+tapCounter, resistor value+unit+label, keypad key+counter);
+    // building nextComps from the render-time placedComponents made every
+    // update except the last silently revert — the joystick circle moved
+    // only in Y, RFID cards never became present, resistor edits bounced back.
+    setHistory(prev => {
+      const copy = [...prev];
+      const snap = copy[historyIndex] || copy[copy.length - 1];
+      copy[historyIndex] = {
+        placedComponents: snap.placedComponents.map(c => c.id === compId
+          ? { ...c, properties: { ...c.properties, [key]: value } }
+          : c),
+        wires: snap.wires,
+      };
+      return copy;
     });
-    pushHistory(nextComps, wires);
   };
 
   const handleUpdateComponentName = (compId: string, name: string) => {

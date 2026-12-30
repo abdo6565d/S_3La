@@ -37,7 +37,7 @@ interface RightSidebarProps {
 }
 
 
-const DfPlayerSoundsPanel: React.FC<{
+export const DfPlayerSoundsPanel: React.FC<{
   componentId: string;
   onUpdateComponentProperty: (compId: string, key: string, value: any) => void;
 }> = ({ componentId, onUpdateComponentProperty }) => {
@@ -402,6 +402,8 @@ while True:
                               : "border-slate-800 text-slate-400 hover:border-slate-700"
                           )}
                         >
+                          <span className="inline-block w-3 h-3 rounded-full border border-black/40 mr-1.5 align-[-2px]"
+                            style={{ backgroundColor: ({ Red: '#ef4444', Green: '#22c55e', Blue: '#3b82f6', Yellow: '#eab308', White: '#f8fafc', Orange: '#f97316' } as any)[col] }} />
                           {col}
                         </button>
                       ))}
@@ -496,7 +498,7 @@ while True:
                   const setCards = (next: any[]) => onUpdateComponentProperty(selectedComponent.id, 'rfidCards', next);
                   return (
                     <div className="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
-                      <label className="block text-xs font-semibold text-slate-300">RFID Cards (SD… no, your pocket)</label>
+                      <label className="block text-xs font-semibold text-slate-300">💳 RFID Cards — tap one on the reader</label>
                       {cards.map((card, i) => (
                         <div key={i} className={cn('p-2 rounded-lg border space-y-1.5', i === sel ? 'border-sky-500 bg-slate-900' : 'border-slate-800')}>
                           <div className="flex items-center gap-1.5">
@@ -517,10 +519,15 @@ while True:
                           <input value={card.uid || ''} placeholder="UID hex e.g. DE AD BE EF"
                             onChange={(e) => setCards(cards.map((c, j) => j === i ? { ...c, uid: e.target.value.toUpperCase() } : c))}
                             className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-white" />
+                          <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                            <input type="checkbox" checked={card.authorized !== false}
+                              onChange={(e) => setCards(cards.map((c, j) => j === i ? { ...c, authorized: e.target.checked } : c))} />
+                            Authorized card (access granted)
+                          </label>
                         </div>
                       ))}
                       <div className="flex gap-1.5">
-                        <button onClick={() => setCards([...cards, { uid: '01 02 03 04', shape: 'card', label: `Card ${cards.length + 1}` }])}
+                        <button onClick={() => setCards([...cards, { uid: '01 02 03 04', shape: 'card', label: `Card ${cards.length + 1}`, authorized: false }])}
                           className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">+ Add card</button>
                         <button onClick={() => {
                             onUpdateComponentProperty(selectedComponent.id, 'cardPresent', true);
@@ -554,9 +561,9 @@ while True:
                 )}
 
                 {/* Resistor Properties: numeric value + unit, bands follow */}
-                {(selectedComponent.defId === 'resistor-220' || selectedComponent.defId === 'resistor-10k') && (() => {
+                {(selectedComponent.defId === 'resistor-220' || selectedComponent.defId === 'resistor-10k' || selectedComponent.defId === 'potentiometer') && (() => {
                   const props = selectedComponent.properties;
-                  const ohms = resistanceOhmsFromProps(props, selectedComponent.defId === 'resistor-10k' ? 10000 : 220);
+                  const ohms = resistanceOhmsFromProps(props, selectedComponent.defId === 'resistor-220' ? 220 : 10000);
                   const bands = resistorBands(ohms);
                   const setValue = (value: number, unit: string) => {
                     const mult = unit.startsWith('M') ? 1_000_000 : unit.startsWith('k') ? 1000 : 1;
@@ -564,11 +571,11 @@ while True:
                     onUpdateComponentProperty(selectedComponent.id, 'resistanceUnit', unit);
                     onUpdateComponentProperty(selectedComponent.id, 'resistance', formatResistance(value * mult));
                   };
-                  const curValue = Number(props.resistanceValue ?? (selectedComponent.defId === 'resistor-10k' ? 10 : 220));
-                  const curUnit = String(props.resistanceUnit ?? (selectedComponent.defId === 'resistor-10k' ? 'kΩ' : 'Ω'));
+                  const curValue = Number(props.resistanceValue ?? (selectedComponent.defId === 'resistor-220' ? 220 : 10));
+                  const curUnit = String(props.resistanceUnit ?? (selectedComponent.defId === 'resistor-220' ? 'Ω' : 'kΩ'));
                   return (
                     <div className="space-y-3 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
-                      <label className="block text-xs font-semibold text-slate-300">Resistance Value</label>
+                      <label className="block text-xs font-semibold text-slate-300">{selectedComponent.defId === 'potentiometer' ? 'Potentiometer Total Value' : 'Resistance Value'}</label>
                       <div className="flex gap-1.5">
                         <input type="number" min="0.1" step="any" value={curValue}
                           onChange={(e) => setValue(Math.max(0.1, parseFloat(e.target.value) || 0.1), curUnit)}

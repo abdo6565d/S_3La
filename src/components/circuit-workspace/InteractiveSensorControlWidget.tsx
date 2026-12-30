@@ -122,9 +122,10 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
           <div>Y (VRy): <span className="text-cyan-300 font-bold">{Math.round(jy)}</span></div>
           <button
             type="button"
-            onClick={() => onUpdateValue(512)}
+            onClick={() => { onUpdateValue(512); onUpdateSecondaryValue?.(512); }}
             className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
-          >Centre X</button>
+          >Centre X+Y</button>
+          <div className="text-slate-500">Drag diagonally — X &amp; Y together</div>
         </div>
       </div>
     );

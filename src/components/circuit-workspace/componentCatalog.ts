@@ -339,12 +339,12 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     id: 'potentiometer',
     name: 'Rotary Potentiometer',
     category: 'sensors',
-    description: '10kΩ variable resistor with smooth control dial for analog tuning.',
+    description: 'Variable resistor with smooth control dial for analog tuning. Total value is editable (Ω/kΩ/MΩ, e.g. 10kΩ or 1MΩ); the wiper splits it in the engine.',
     width: 90,
     height: 90,
     tags: ['Potentiometer', 'Knob', 'Analog', '10k'],
     defaultProperties: {
-      resistance: '10kΩ',
+      resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ',
       currentValue: 512,
       sensorValue: 512,
       sensorControl: {
@@ -467,8 +467,8 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     tags: ['RFID', 'RC522', 'MFRC522', 'SPI', 'Card'],
     defaultProperties: {
       rfidCards: [
-        { uid: 'DE AD BE EF', shape: 'card', label: 'White card' },
-        { uid: '04 A3 1F 2B', shape: 'fob', label: 'Blue fob' }
+        { uid: 'DE AD BE EF', shape: 'card', label: 'White card', authorized: true },
+        { uid: '04 A3 1F 2B', shape: 'fob', label: 'Blue fob', authorized: false }
       ],
       selectedCardIndex: 0,
       cardPresent: false,

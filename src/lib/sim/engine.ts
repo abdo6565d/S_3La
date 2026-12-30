@@ -1064,7 +1064,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           break;
         }
         case 'potentiometer': {
-          const total = parseResistance(p.resistance, 10000);
+          const total = resistanceOhms(p, 10000);
           const raw = Number(p.sensorValue ?? p.currentValue ?? env.sensorKnobs.potentiometerVal);
           const fraction = clamp(raw > 1 ? raw / 1023 : raw, 0.001, 0.999);
           R(`${comp.id}:upper`, comp.id, 'vcc', comp.id, 'wiper', total * (1 - fraction));
@@ -1643,7 +1643,17 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         state.voltageDrop = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
         state.isPowered = Math.abs(state.voltageDrop) > 0.5;
         state.operatingRatio = state.isPowered ? 1 : 0;
-        state.customMetrics = { wiperVoltage: Math.round(pinVoltage(comp.id, 'wiper') * 100) / 100 };
+        const potTotal = resistanceOhms(p, 10000);
+        const potRaw = Number(p.sensorValue ?? p.currentValue ?? env.sensorKnobs.potentiometerVal);
+        const potFrac = clamp(potRaw > 1 ? potRaw / 1023 : potRaw, 0.001, 0.999);
+        state.currentAmps = Math.abs(state.voltageDrop) / potTotal;
+        state.customMetrics = {
+          wiperVoltage: Math.round(pinVoltage(comp.id, 'wiper') * 100) / 100,
+          totalOhms: Math.round(potTotal),
+          upperOhms: Math.round(potTotal * (1 - potFrac)),
+          lowerOhms: Math.round(potTotal * potFrac),
+          wiperPercent: Math.round(potFrac * 100),
+        };
         break;
       }
       case 'push-button': {
@@ -1772,6 +1782,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         state.customMetrics = {
           supplyVoltage: Math.round(v33 * 100) / 100,
           cardPresent: p.cardPresent ? 'yes' : 'no',
+          access: !p.cardPresent ? 'none' : (card && (card as any).authorized !== false && ((card as any).authorized === true || (Array.isArray(p.rfidCards) && p.rfidCards[0]?.uid === card.uid)) ? 'granted' : 'denied'),
           selectedUid: card ? card.uid : '',
           cardShape: card?.shape || 'card',
           tapCounter: Number(p.tapCounter ?? 0),
@@ -1905,9 +1916,11 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
       case 'water-pump': {
         const v = pinVoltage(comp.id, 'pos') - pinVoltage(comp.id, 'neg');
         const flow = clamp(v / 3.5, 0, 1.2);
-        const prevTank = session.tankLevelByComp.get(comp.id) ?? 15;
-        // Tank fills while pumping (faster with more flow), drains very slowly.
-        const nextTank = clamp(prevTank + (flow > 0.05 ? flow * stepMs / 120 : -stepMs / 4000), 0, 100);
+        const prevTank = session.tankLevelByComp.get(comp.id) ?? 0;
+        // Tank fills while pumping; the moment the pump stops (power/code
+        // off) the tank empties back to zero so the same fill simulation
+        // can be repeated from the start.
+        const nextTank = flow > 0.05 ? clamp(prevTank + flow * stepMs / 120, 0, 100) : 0;
         session.tankLevelByComp.set(comp.id, nextTank);
         state.voltageDrop = v;
         state.currentAmps = Math.abs(branchCurrent(comp.id));
