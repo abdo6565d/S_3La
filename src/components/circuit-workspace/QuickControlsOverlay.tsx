@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '../../lib/utils';
 import { resistorBands, formatResistance, resistanceOhmsFromProps } from '../../lib/resistorBands';
 import { DfPlayerSoundsPanel } from './RightSidebar';
@@ -276,13 +277,51 @@ export const QuickControlsOverlay: React.FC<Props> = ({ comp, elementState, onUp
   }
 
   if (comp.defId === 'gy87-imu') {
-    return (
-      <div className={shell + ' min-w-[300px] max-w-[330px] max-h-[86vh] overflow-y-auto'} {...stop}>
-        <Gy87TiltPanel comp={comp} elementState={elementState}
-          onUpdateComponentProperty={onUpdateComponentProperty} />
-      </div>
-    );
+    // Near-fullscreen overlay (portal to body, escaping the canvas
+    // transform): the little beside-the-component panel was far too
+    // small to tilt the board and read the compass comfortably.
+    return <Gy87FullscreenOverlay comp={comp} elementState={elementState}
+      onUpdateComponentProperty={onUpdateComponentProperty} />;
   }
 
   return null;
+};
+
+/** GY-87 near-fullscreen control overlay: huge draggable 3D board,
+ * compass rose, height/temperature sliders and live readings.
+ * Closes with the ✕ button, Esc, or a click on the backdrop; the
+ * component stays selected, so re-clicking it reopens the panel. */
+const Gy87FullscreenOverlay: React.FC<Props> = ({ comp, elementState, onUpdateComponentProperty }) => {
+  const [closed, setClosed] = React.useState(false);
+  React.useEffect(() => { setClosed(false); }, [comp.id]);
+  React.useEffect(() => {
+    if (closed) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setClosed(true); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [closed]);
+  if (closed || !onUpdateComponentProperty) return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/80 p-2 backdrop-blur-sm sm:p-3"
+      onClick={(e) => { e.stopPropagation(); setClosed(true); }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div
+        role="dialog" aria-label="GY-87 IMU control panel"
+        className="relative flex h-[96vh] w-[98vw] max-w-[1800px] flex-col rounded-2xl border-2 border-orange-500/70 bg-slate-950/95 p-4 shadow-2xl sm:p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button type="button" aria-label="Close GY-87 panel" title="Close (Esc)"
+          onClick={() => setClosed(true)}
+          className="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-red-600 text-xl font-black text-white shadow-lg hover:bg-red-500">
+          ✕
+        </button>
+        <Gy87TiltPanel large comp={comp} elementState={elementState}
+          onUpdateComponentProperty={onUpdateComponentProperty} />
+      </div>
+    </div>,
+    document.body,
+  );
 };
