@@ -17,6 +17,10 @@ interface Props {
   onUpdateComponentProperty?: (compId: string, key: string, value: any) => void;
 }
 
+// Potentiometers whose total value was already confirmed with OK in
+// this page session: reopening them goes straight to position control.
+const potValueConfirmed = new Set<string>();
+
 const shell = 'absolute left-[calc(100%+14px)] top-0 min-w-[240px] max-w-[300px] bg-slate-950/95 border border-orange-500/60 rounded-xl p-2.5 shadow-2xl backdrop-blur-md pointer-events-auto z-40 select-none space-y-2';
 const stop = {
   onClick: (e: React.MouseEvent) => e.stopPropagation(),
@@ -125,7 +129,12 @@ export const QuickControlsOverlay: React.FC<Props> = ({ comp, elementState, onUp
     );
   }
 
-  if (comp.defId === 'resistor-220' || comp.defId === 'resistor-10k' || comp.defId === 'potentiometer') {
+  if (comp.defId === 'potentiometer') {
+    return <PotentiometerQuickControls comp={comp} elementState={elementState}
+      onUpdateComponentProperty={onUpdateComponentProperty} />;
+  }
+
+  if (comp.defId === 'resistor-220' || comp.defId === 'resistor-10k') {
     const isPot = comp.defId === 'potentiometer';
     const fallback = comp.defId === 'resistor-220' ? 220 : 10000;
     const ohms = resistanceOhmsFromProps(comp.properties, fallback);
@@ -323,5 +332,132 @@ const Gy87FullscreenOverlay: React.FC<Props> = ({ comp, elementState, onUpdateCo
       </div>
     </div>,
     document.body,
+  );
+};
+
+/** Potentiometer: step 1 choose the TOTAL value, press OK; step 2 the
+ *  position control appears — a big slider plus a rotary knob you drag
+ *  in a circle. Position drives sensorValue (0-1023) live in the
+ *  engine, so the wiper voltage/resistance split changes while the
+ *  simulation runs. (Before, this panel only had the total value and
+ *  covered the separate position-slider panel underneath it.) */
+const PotentiometerQuickControls: React.FC<Props> = ({ comp, elementState, onUpdateComponentProperty }) => {
+  const [confirmed, setConfirmed] = React.useState(() => potValueConfirmed.has(comp.id));
+  React.useEffect(() => { setConfirmed(potValueConfirmed.has(comp.id)); }, [comp.id]);
+  if (!onUpdateComponentProperty) return null;
+  const set = (key: string, value: any) => onUpdateComponentProperty(comp.id, key, value);
+  const metrics = elementState?.customMetrics || {};
+  const ohms = resistanceOhmsFromProps(comp.properties, 10000);
+  const curValue = Number(comp.properties.resistanceValue ?? 10);
+  const curUnit = String(comp.properties.resistanceUnit ?? 'kΩ');
+  const setValue = (value: number, unit: string) => {
+    const mult = unit.startsWith('M') ? 1_000_000 : unit.startsWith('k') ? 1000 : 1;
+    set('resistanceValue', value);
+    set('resistanceUnit', unit);
+    set('resistance', formatResistance(value * mult));
+  };
+  const rawPos = Number(comp.properties.sensorValue ?? comp.properties.currentValue ?? 512);
+  const pos = Math.round(Math.min(1023, Math.max(0, rawPos <= 1 ? rawPos * 1023 : rawPos)));
+  const frac = pos / 1023;
+  const setPos = (v: number) => {
+    const clamped = Math.round(Math.min(1023, Math.max(0, v)));
+    set('sensorValue', clamped);
+    set('currentValue', clamped);
+  };
+  const knobAngle = -135 + frac * 270;
+  const setPosFromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+    // Screen angle -> knob angle: 0% points to -135deg (lower-left),
+    // 50% straight up, 100% to +135deg (lower-right).
+    let deg = Math.atan2(e.clientX - cx, -(e.clientY - cy)) * 180 / Math.PI;
+    deg = Math.min(135, Math.max(-135, deg));
+    setPos(((deg + 135) / 270) * 1023);
+  };
+
+  return (
+    <div className={shell} {...stop}>
+      <div className="text-[11px] font-bold text-sky-300">🎛️ Potentiometer</div>
+
+      {!confirmed ? (
+        <>
+          <div className="text-[11px] font-semibold text-slate-200">1) Choose the total value</div>
+          <div className="flex gap-1.5">
+            <input type="number" min="0.1" step="any" value={curValue} aria-label="Potentiometer total value"
+              onChange={(e) => setValue(Math.max(0.1, parseFloat(e.target.value) || 0.1), curUnit)}
+              className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-sm text-white font-mono" />
+            <select value={curUnit} aria-label="Potentiometer total unit"
+              onChange={(e) => setValue(curValue, e.target.value)}
+              className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-sm text-white">
+              <option value="Ω">Ω ohm</option>
+              <option value="kΩ">kΩ kilo</option>
+              <option value="MΩ">MΩ mega</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {([[100, 'Ω'], [220, 'Ω'], [1, 'kΩ'], [4.7, 'kΩ'], [10, 'kΩ'], [100, 'kΩ'], [1, 'MΩ']] as Array<[number, string]>).map(([v, u]) => (
+              <button key={`${v}${u}`} type="button" onClick={() => setValue(v, u)}
+                className={cn('px-2 py-1 rounded text-[11px] font-mono font-bold',
+                  Math.abs(ohms - v * (u === 'MΩ' ? 1e6 : u === 'kΩ' ? 1000 : 1)) < 0.5
+                    ? 'bg-orange-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200')}>
+                {v}{u}
+              </button>
+            ))}
+          </div>
+          <button type="button"
+            onClick={() => { potValueConfirmed.add(comp.id); setConfirmed(true); }}
+            className="w-full py-2 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-sm font-black">
+            OK — control the position ✓
+          </button>
+          <p className="text-[10px] text-slate-400 leading-relaxed">
+            Total <b className="text-slate-200">{formatResistance(ohms)}</b>. After OK, a slider + rotary knob
+            appear to turn the wiper.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-slate-200">Turn the wiper</span>
+            <button type="button"
+              onClick={() => { potValueConfirmed.delete(comp.id); setConfirmed(false); }}
+              className="text-[10px] font-mono text-sky-300 hover:text-sky-200 underline">
+              total {formatResistance(ohms)} — change
+            </button>
+          </div>
+          <div className="flex items-center gap-3">
+            {/* Rotary knob: drag in a circle */}
+            <div role="slider" aria-label="Potentiometer knob" aria-valuemin={0} aria-valuemax={1023} aria-valuenow={pos}
+              title="Drag in a circle to turn the knob"
+              className="relative w-20 h-20 shrink-0 rounded-full bg-slate-900 border-2 border-slate-600 cursor-grab active:cursor-grabbing touch-none shadow-inner"
+              onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId); setPosFromPointer(e); }}
+              onPointerMove={(e) => { if (e.buttons) setPosFromPointer(e); }}
+            >
+              <div className="absolute inset-[7px] rounded-full bg-[#2a6db0] border border-[#1d4e79]" />
+              <div className="absolute left-1/2 top-1/2 w-[3px] h-[30px] -ml-[1.5px] origin-bottom rounded bg-orange-500"
+                style={{ transform: `translateY(-100%) rotate(${knobAngle}deg)`, transformOrigin: '50% 100%' }} />
+              <div className="absolute left-1/2 top-1/2 w-3 h-3 -ml-1.5 -mt-1.5 rounded-full bg-slate-300 border border-slate-500" />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1 font-mono text-[11px]">
+              <div className="text-slate-300">Position <b className="text-emerald-300">{Math.round(frac * 100)}%</b> · {pos}/1023</div>
+              <div className="text-slate-300">SIG (wiper) <b className="text-amber-300">
+                {typeof metrics.wiperVoltage === 'number' ? `${Number(metrics.wiperVoltage).toFixed(2)}V` : `${(frac * 5).toFixed(2)}V if 5V→GND`}
+              </b></div>
+              <div className="text-slate-400 text-[10px]">
+                upper {formatResistance(ohms * (1 - frac))} + lower {formatResistance(ohms * frac)}
+              </div>
+            </div>
+          </div>
+          <input type="range" min="0" max="1023" step="1" value={pos} aria-label="Potentiometer position"
+            onChange={(e) => setPos(parseInt(e.target.value))}
+            className="w-full h-2 accent-orange-500 cursor-pointer" />
+          <div className="flex justify-between text-[9px] font-mono text-slate-500">
+            <span>0% · SIG→GND</span><span>50%</span><span>100% · SIG→5V</span>
+          </div>
+          <p className="text-[10px] text-slate-400 leading-relaxed">
+            Drag the knob (here or on the canvas) or use the slider — it turns live while the simulation runs.
+          </p>
+        </>
+      )}
+    </div>
   );
 };

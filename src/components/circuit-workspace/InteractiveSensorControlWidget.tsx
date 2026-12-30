@@ -25,6 +25,13 @@ interface InteractiveSensorControlWidgetProps {
   onUpdateToggleValue?: (newValue: boolean) => void;
   variant?: 'canvas-overlay' | 'properties-panel';
   isSimulating?: boolean;
+  /** Component definition id, so output readouts can show the REAL
+   *  DO/AO voltages of threshold sensors instead of a generic
+   *  slider-ratio voltage (which read backwards for flame/IR). */
+  defId?: string;
+  /** Live engine metrics for this component (doState, doVoltage,
+   *  aoVoltage, outState, outVoltage, digitalOut, sigVoltage). */
+  liveMetrics?: Record<string, any>;
 }
 
 export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWidgetProps> = ({
@@ -40,7 +47,9 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
   toggleValue,
   onUpdateToggleValue,
   variant = 'canvas-overlay',
-  isSimulating = false
+  isSimulating = false,
+  defId,
+  liveMetrics
 }) => {
   const [sliderMode, setSliderMode] = useState<'physical' | 'digital'>('physical');
   // Canvas overlay: sits BESIDE the component (never covering it), can be
@@ -54,11 +63,85 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
   const { widgetType, label, sliderConfig, secondarySliderConfig, extraSliders, toggleProperty, toggleConfig, numericalConfig, dropdownConfig, signalMapping } = controlConfig;
   // Multi-quantity physical sensors (PIR: distance/range/hold/motion) have
   // no meaningful ADC number; their OUT is a plain digital HIGH/LOW.
-  const hideAdc = Boolean(extraSliders?.length || toggleProperty);
+  const hideAdc = Boolean(extraSliders?.length || toggleProperty || defId === 'flame-sensor' || defId === 'ir-obstacle-sensor' || defId === 'sound-sensor-ky038' || defId === 'water-level-sensor');
   const secondaryDisplayValue = typeof secondaryValue === 'number'
     ? secondaryValue
     : secondarySliderConfig?.defaultValue;
   const outputs = calculateSensorSignalOutputs(controlConfig, currentValue);
+
+  // REAL output voltages for threshold sensors. The generic widget maths
+  // (slider ratio x 5V) reads backwards for flame/IR distance sensors:
+  // flame far away showed "5.00V HIGH" while AO was really 0V and DO was
+  // the 5V pin; flame close showed ~0V while AO was ~4.5V. Show the
+  // actual DO (full 5V HIGH / 0V LOW) and AO pins, live from the engine
+  // metrics when wired+powered, previewed from the sliders otherwise.
+  const realOut = (() => {
+    const m = liveMetrics || {};
+    const cur = typeof currentValue === 'number' ? currentValue : undefined;
+    const sec = typeof secondaryValue === 'number' ? secondaryValue : secondarySliderConfig?.defaultValue;
+    const mk = (digitalLabel: string, high: boolean, analogLabel: string | undefined, analogVolts: number | undefined, note: string) => {
+      const liveState = m.doState || m.outState || m.digitalOut;
+      const liveDigV = m.doVoltage ?? m.outVoltage;
+      const liveAnaV = m.aoVoltage ?? m.sigVoltage;
+      return {
+        digitalLabel,
+        digitalState: (liveState === 'HIGH' || liveState === 'LOW' || liveState === 'OFF')
+          ? liveState : (high ? 'HIGH' : 'LOW'),
+        digitalVolts: typeof liveDigV === 'number' ? liveDigV : (high ? 5 : 0),
+        analogLabel,
+        analogVolts: typeof liveAnaV === 'number' ? liveAnaV : analogVolts,
+        powered: liveState !== 'OFF' && m.powered !== 'no',
+        note,
+      };
+    };
+    switch (defId) {
+      case 'flame-sensor': {
+        const dist = cur ?? 25, range = sec ?? 50, det = dist <= range;
+        return mk('DO', !det, 'AO', det ? Math.max(0, 1 - dist / range) * 5 : 0,
+          det ? 'Flame detected: DO = LOW 0V, AO rises as flame gets closer' : 'No flame: DO = HIGH 5V, AO = 0V');
+      }
+      case 'ir-obstacle-sensor': {
+        const dist = cur ?? 18, range = sec ?? 30, det = dist <= range;
+        return mk('OUT', !det, undefined, undefined,
+          det ? 'Obstacle inside range: OUT = LOW 0V' : 'Clear: OUT = HIGH 5V');
+      }
+      case 'sound-sensor-ky038': {
+        const level = cur ?? 20, thr = sec ?? 60, loud = level >= thr;
+        return mk('DO', loud, 'AO', level / 100 * 5,
+          loud ? 'Loud (above threshold): DO = HIGH 5V' : 'Quiet (below threshold): DO = LOW 0V');
+      }
+      case 'water-level-sensor': {
+        const level = cur ?? 40;
+        return mk('DO', level >= 50, 'S (analog)', level / 100 * 5,
+          level >= 50 ? 'Level above half: DO = HIGH 5V' : 'Level below half: DO = LOW 0V');
+      }
+      case 'pir-sensor': {
+        const high = typeof m.outVoltage === 'number' ? m.outVoltage > 2.5
+          : Boolean(toggleValue) && (cur ?? 3) <= (sec ?? 5);
+        return mk('OUT', high, undefined, undefined,
+          high ? 'Motion inside range: OUT = HIGH 5V' : 'No motion in range: OUT = LOW 0V');
+      }
+      default: return null;
+    }
+  })();
+  const realOutStrip = realOut && (
+    <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1">
+      <div className="flex items-center gap-1.5 font-mono text-[10px]">
+        <span className={cn('flex-1 text-center px-1.5 py-1 rounded border font-bold',
+          !realOut.powered ? 'bg-slate-900 border-slate-700 text-slate-400'
+            : realOut.digitalState === 'HIGH' ? 'bg-emerald-950/70 border-emerald-700 text-emerald-300'
+            : 'bg-slate-900 border-slate-700 text-slate-200')}>
+          {realOut.digitalLabel} = {realOut.powered ? `${realOut.digitalState} · ${realOut.digitalVolts.toFixed(2)}V` : 'OFF — wire VCC+GND'}
+        </span>
+        {realOut.analogLabel && (
+          <span className="flex-1 text-center px-1.5 py-1 rounded border font-bold bg-amber-950/50 border-amber-800 text-amber-300">
+            {realOut.analogLabel} = {(realOut.analogVolts ?? 0).toFixed(2)}V
+          </span>
+        )}
+      </div>
+      <p className="text-[9px] text-slate-400 leading-snug">{realOut.note}</p>
+    </div>
+  );
 
   const adcMax = signalMapping?.adcResolution || 1023;
   const vScale = signalMapping?.voltageScale || 5.0;
@@ -343,6 +426,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
           </div>
         )}
 
+        {realOut ? realOutStrip : (<>
         {/* Bottom Signal Telemetry Strip: Shows Exact Digital Number going to Arduino */}
         <div className="mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[9px] font-mono">
           <span className="text-slate-400 flex items-center gap-1">
@@ -357,6 +441,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
             {outputs.digitalValue === 1 ? 'HIGH (1)' : 'LOW (0)'}
           </span>
         </div>
+        </>)}
       </div>
     );
   }
@@ -571,8 +656,9 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
         </div>
       )}
 
+      {realOut && realOutStrip}
       {/* Real-time Hardware Pin Signal Telemetry Grid */}
-      <div className="grid grid-cols-4 gap-1.5 pt-1 text-center font-mono">
+      {!realOut && (<div className="grid grid-cols-4 gap-1.5 pt-1 text-center font-mono">
         <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2">
           <span className="text-[9px] text-slate-500 block uppercase">Voltage</span>
           <span className="text-xs font-bold text-amber-400">{outputs.outputVoltage.toFixed(2)} V</span>
@@ -598,7 +684,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
             }
           </span>
         </div>
-      </div>
+      </div>)}
 
       {/* Code Loop Integration Note */}
       {signalMapping?.codeFunctionName && (

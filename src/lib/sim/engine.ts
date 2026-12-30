@@ -2641,7 +2641,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         }
         if (comp.defId === 'pir-sensor') {
           const st = pirState(p);
-          const outV = pinVoltage(comp.id, 'out');
+          const outV = pinVoltage(comp.id, 'out') - pinVoltage(comp.id, 'gnd');
           state.customMetrics = {
             outVoltage: Math.round(outV * 100) / 100,
             motion: st.motion ? 'yes' : 'no',
@@ -2663,7 +2663,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         const potFrac = clamp(potRaw > 1 ? potRaw / 1023 : potRaw, 0.001, 0.999);
         state.currentAmps = Math.abs(state.voltageDrop) / potTotal;
         state.customMetrics = {
-          wiperVoltage: Math.round(pinVoltage(comp.id, 'wiper') * 100) / 100,
+          wiperVoltage: Math.round((pinVoltage(comp.id, 'wiper') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
           totalOhms: Math.round(potTotal),
           upperOhms: Math.round(potTotal * (1 - potFrac)),
           lowerOhms: Math.round(potTotal * potFrac),
@@ -2764,9 +2764,11 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         state.operatingRatio = state.isPowered ? level / 100 : 0;
         state.customMetrics = {
           levelPercent: level,
-          sigVoltage: Math.round(pinVoltage(comp.id, 'sig') * 100) / 100,
-          adc: Math.round(clamp(pinVoltage(comp.id, 'sig') / 5, 0, 1) * 1023),
+          sigVoltage: Math.round((pinVoltage(comp.id, 'sig') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
+          doVoltage: Math.round((pinVoltage(comp.id, 'do') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
+          adc: Math.round(clamp((pinVoltage(comp.id, 'sig') - pinVoltage(comp.id, 'gnd')) / 5, 0, 1) * 1023),
           digitalOut: state.isPowered && level >= 50 ? 'HIGH' : 'LOW',
+          powered: state.isPowered ? 'yes' : 'no',
         };
         break;
       }
@@ -2926,6 +2928,7 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         state.customMetrics = {
           obstacleCm: dist, rangeCm: range,
           detected: detected ? 'yes' : 'no',
+          outVoltage: Math.round((pinVoltage(comp.id, 'out') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
           outState: !state.isPowered ? 'OFF' : detected ? 'LOW' : 'HIGH',
         };
         break;
@@ -2942,8 +2945,9 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         state.customMetrics = {
           flameCm: dist, rangeCm: range,
           detected: detected ? 'yes' : 'no',
-          aoVoltage: Math.round(pinVoltage(comp.id, 'ao') * 100) / 100,
-          adc: Math.round(clamp(pinVoltage(comp.id, 'ao') / 5, 0, 1) * 1023),
+          aoVoltage: Math.round((pinVoltage(comp.id, 'ao') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
+          doVoltage: Math.round((pinVoltage(comp.id, 'do') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
+          adc: Math.round(clamp((pinVoltage(comp.id, 'ao') - pinVoltage(comp.id, 'gnd')) / 5, 0, 1) * 1023),
           doState: !state.isPowered ? 'OFF' : detected ? 'LOW' : 'HIGH',
         };
         break;
@@ -2980,8 +2984,9 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         state.customMetrics = {
           soundPercent: level, thresholdPercent: threshold,
           triggered: triggered ? 'yes' : 'no',
-          aoVoltage: Math.round(pinVoltage(comp.id, 'ao') * 100) / 100,
-          adc: Math.round(clamp(pinVoltage(comp.id, 'ao') / 5, 0, 1) * 1023),
+          aoVoltage: Math.round((pinVoltage(comp.id, 'ao') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
+          doVoltage: Math.round((pinVoltage(comp.id, 'do') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
+          adc: Math.round(clamp((pinVoltage(comp.id, 'ao') - pinVoltage(comp.id, 'gnd')) / 5, 0, 1) * 1023),
           doState: !state.isPowered ? 'OFF' : triggered ? 'HIGH' : 'LOW',
         };
         break;

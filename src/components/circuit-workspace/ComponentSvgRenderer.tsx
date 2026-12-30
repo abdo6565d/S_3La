@@ -721,10 +721,10 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
       // Catalog pins: y=78, x=20 5V / 45 SIG / 70 GND.
       const pins: Array<[number, string]> = [[20, '5V'], [45, 'SIG'], [70, 'GND']];
       const raw = props.sensorValue ?? props.currentValue ?? 512;
-      const frac =
-        metrics.wiperVoltage !== undefined
-          ? Math.min(1, Math.max(0, Number(metrics.wiperVoltage) / 5))
-          : Math.min(1, Math.max(0, raw <= 1 ? raw : raw / 1023));
+      // Knob angle shows the wiper POSITION. It used to follow the wiper
+      // voltage, so a pot fed from a sensor DO (0V/5V) looked frozen at
+      // one end no matter how the position slider moved.
+      const frac = Math.min(1, Math.max(0, raw <= 1 ? raw : raw / 1023));
       const knobAngle = -135 + frac * 270;
       art = (
         <svg {...svgProps}>
@@ -760,7 +760,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             <circle cx="45" cy="26.5" r="2.4" fill={ORANGE} />
           </g>
           <circle cx="45" cy="42" r="4" fill={`url(#${uid}-metal)`} stroke="#64798e" />
-          {silk(45, 15, (() => { const tot = Number(metrics.totalOhms ?? 0); const totTxt = tot >= 1e6 ? `${tot / 1e6}MΩ` : tot >= 1000 ? `${tot / 1000}kΩ` : tot > 0 ? `${tot}Ω` : `${props.resistanceValue ?? 10}${props.resistanceUnit ?? 'kΩ'}`; return metrics.wiperVoltage !== undefined && isSimulating ? `${totTxt} · ${Number(metrics.wiperVoltage).toFixed(2)}V` : `${totTxt} POT`; })(), 6.5)}
+          {silk(45, 15, (() => { const tot = Number(metrics.totalOhms ?? 0); const totTxt = tot >= 1e6 ? `${tot / 1e6}MΩ` : tot >= 1000 ? `${tot / 1000}kΩ` : tot > 0 ? `${tot}Ω` : `${props.resistanceValue ?? 10}${props.resistanceUnit ?? 'kΩ'}`; return metrics.wiperVoltage !== undefined && isSimulating ? `${totTxt} · ${Math.round(frac * 100)}% · SIG ${Number(metrics.wiperVoltage).toFixed(2)}V` : `${totTxt} POT · ${Math.round(frac * 100)}%`; })(), 6.5)}
           {pins.map(([x, label]) => (
             <React.Fragment key={label}>
               <rect x={x - 1.6} y="66" width="3.2" height="12" fill="#c3cedb" />
@@ -1930,7 +1930,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           {([[30, 'VCC'], [52, 'GND'], [74, 'OUT']] as Array<[number, string]>).map(([x, label]) => (
             <g key={label}><line x1={x} y1="88" x2={x} y2="101" stroke={GOLD} strokeWidth="2.2" />{hole(x, 100, 2)}{silk(x, 86, label, 5.4)}</g>
           ))}
-          {silk(65, 109, !outLive ? (detected ? `OBSTACLE ${dist}cm · wire VCC+GND` : `CLEAR ${dist}cm · wire VCC+GND`) : detected ? `OBSTACLE ${dist}cm · OUT LOW` : `CLEAR ${dist}cm · OUT HIGH`, 6, 'middle', '#33506b')}
+          {silk(65, 109, !outLive ? (detected ? `OBSTACLE ${dist}cm · wire VCC+GND` : `CLEAR ${dist}cm · wire VCC+GND`) : detected ? `OBSTACLE ${dist}cm · OUT LOW 0V` : `CLEAR ${dist}cm · OUT HIGH 5V`, 6, 'middle', '#33506b')}
         </svg>
       );
       break;
@@ -1970,7 +1970,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           {([[30, 'VCC'], [52, 'GND'], [74, 'DO'], [96, 'AO']] as Array<[number, string]>).map(([x, label]) => (
             <g key={label}><line x1={x} y1="98" x2={x} y2="111" stroke={GOLD} strokeWidth="2.2" />{hole(x, 110, 2)}{silk(x, 96, label, 5.4)}</g>
           ))}
-          {silk(65, 119, !doLive ? (detected ? `FLAME ${dist}cm · wire VCC+GND` : `NO FLAME ${dist}cm · wire VCC+GND`) : detected ? `FLAME ${dist}cm · AO ${metrics.aoVoltage ?? aoPreview}V` : `NO FLAME ${dist}cm`, 6, 'middle', '#33506b')}
+          {silk(65, 119, !doLive ? (detected ? `FLAME ${dist}cm · wire VCC+GND` : `NO FLAME ${dist}cm · wire VCC+GND`) : detected ? `FLAME ${dist}cm · DO LOW 0V · AO ${metrics.aoVoltage ?? aoPreview}V` : `NO FLAME ${dist}cm · DO HIGH 5V · AO 0V`, 6, 'middle', '#33506b')}
         </svg>
       );
       break;
@@ -2067,7 +2067,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           <path d={`M${thrX - 3.5} ${barY + 14} L${thrX + 3.5} ${barY + 14} L${thrX} ${barY + 10.5} Z`} fill="#ef4444" />
           {silk(60, barY + 24, !doLive
             ? (triggered ? 'LOUD · wire VCC+GND' : 'quiet · wire VCC+GND')
-            : triggered ? 'LOUD! · DO HIGH' : 'quiet · DO LOW', 6.5, 'middle', triggered ? '#c2410c' : '#33506b')}
+            : triggered ? 'LOUD! · DO HIGH 5V' : 'quiet · DO LOW 0V', 6.5, 'middle', triggered ? '#c2410c' : '#33506b')}
         </svg>
       );
       break;

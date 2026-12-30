@@ -1075,6 +1075,38 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   onUpdateComponentProperty?.(comp.id, 'pressCounter', Number(comp.properties?.pressCounter ?? 0) + 1);
                 }}
               />
+              {/* Potentiometer knob: drag in a circle on the canvas to
+                  turn the wiper (click still selects the component). */}
+              {comp.defId === 'potentiometer' && (
+                <div
+                  role="slider" aria-label="Potentiometer knob on canvas"
+                  title="Drag in a circle to turn the knob"
+                  className="absolute rounded-full cursor-grab active:cursor-grabbing touch-none z-30"
+                  style={{ left: 45 - 24, top: 42 - 24, width: 48, height: 48 }}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    onSelectComponent(comp.id);
+                    const el = e.currentTarget as HTMLDivElement;
+                    const rect = el.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+                    const apply = (clientX: number, clientY: number) => {
+                      let deg = Math.atan2(clientX - cx, -(clientY - cy)) * 180 / Math.PI;
+                      deg = Math.min(135, Math.max(-135, deg));
+                      const v = Math.round(((deg + 135) / 270) * 1023);
+                      onUpdateComponentProperty?.(comp.id, 'sensorValue', v);
+                      onUpdateComponentProperty?.(comp.id, 'currentValue', v);
+                    };
+                    apply(e.clientX, e.clientY);
+                    const move = (ev: MouseEvent) => apply(ev.clientX, ev.clientY);
+                    const up = () => {
+                      window.removeEventListener('mousemove', move);
+                      window.removeEventListener('mouseup', up);
+                    };
+                    window.addEventListener('mousemove', move);
+                    window.addEventListener('mouseup', up);
+                  }}
+                />
+              )}
 
             </div>
           );
@@ -1494,6 +1526,11 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   def.defaultProperties?.behavior?.sensorControl;
 
                 if (comp.defId === 'push-button') return null; // a button is just pressed, no panel
+                // Potentiometer: the quick-controls panel owns value +
+                // position; this slider panel used to render in the exact
+                // same spot underneath it, so the position slider was
+                // covered and unreachable.
+                if (comp.defId === 'potentiometer') return null;
                 if (!sensorCtrl || !sensorCtrl.enabled) return null;
                 // Show only when selected, so controls never cover the component
                 if (!isSelected) return null;
@@ -1519,6 +1556,8 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                       : undefined}
                     variant="canvas-overlay"
                     isSimulating={isSimulating}
+                    defId={comp.defId}
+                    liveMetrics={elementStates?.[comp.id]?.customMetrics}
                   />
                 );
               })()}

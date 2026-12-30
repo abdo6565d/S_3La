@@ -528,6 +528,8 @@ while True:
                         : undefined}
                       variant="properties-panel"
                       isSimulating={isSimulating}
+                      defId={selectedComponent.defId}
+                      liveMetrics={consolePanel?.simulationState?.elementStates?.[selectedComponent.id]?.customMetrics}
                     />
                   );
                 })()}
