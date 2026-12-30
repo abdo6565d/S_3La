@@ -1,5 +1,5 @@
-import { UnifiedRuleConfig, ActionMapping, MultiStageTableConfig, RangeStage, ActuatorTargetAction, SensorOperator } from '../types/ruleEngine';
-import { ResistorValueCount } from '../constants';
+import type { UnifiedRuleConfig, ActionMapping, MultiStageTableConfig, RangeStage, ActuatorTargetAction, SensorOperator } from '../types/ruleEngine.ts';
+import type { ResistorValueCount } from '../constants.ts';
 
 export interface ParsedMission {
   componentIds: string[];
@@ -47,9 +47,10 @@ export function parseMissionIntent(intent: string): ParsedMission {
   if (
     lower.includes('temp') || 
     lower.includes('ds18b20') || 
-    lower.includes('celsius') || 
-    lower.includes('°c') || 
-    lower.includes('degree') || 
+    lower.includes('celsius') ||
+    lower.includes('°c') ||
+    // Bare "degrees" is a servo angle ("servo to 90 degrees"), not temperature.
+    /degrees?\s*(?:c\b|celsius)/i.test(lower) ||
     lower.includes('heat') || 
     lower.includes('thermal') ||
     lower.includes('weather') ||
@@ -312,9 +313,17 @@ export function parseMissionIntent(intent: string): ParsedMission {
 
   // Extract explicit numerical values based on sensor type
   if (sensorId === 'ultrasonic' && !extractedThreshold) {
-    // Look for e.g. "25cm", "15 cm", "closer than 20", "under 30"
-    const distMatch = lower.match(/(?:closer\s*than|less\s*than|below|<|under|>|greater\s*than|distance\s*(?:of|is)?\s*|<=\s*)?\s*(\d+(?:\.\d+)?)\s*(?:cm|centimeters?|m|meters?|inches?|in)?\b/i);
-    const specificCm = lower.match(/(\d+(?:\.\d+)?)\s*cm\b/i);
+    // Only a number tied to a distance unit or a comparison phrase is a
+    // threshold. Model names and servo angles are not: in "sweeping SG90
+    // servo motor ... HC-SR04 ultrasonic" the old first-number match turned
+    // SG90 into `distanceCm < 90`, the same 90 as servo.write(90).
+    const scrubbed = lower
+      .replace(/\b(?:sg90|hc-?sr04|dht11|dht22|ds18b20|mq-?2|l298n|28byj(?:-48)?|uln2003|hc-?05|16x2|tcs3200|mpu6050)\b/gi, ' ')
+      .replace(/\b\d{1,3}\s*(?:deg|degrees?|°)\b/gi, ' ')
+      .replace(/\bservo(?:\s+motor)?\s+(?:to\s+)?\d{1,3}\b/gi, 'servo')
+      .replace(/\b[da]\d{1,2}\b/gi, ' ');
+    const specificCm = scrubbed.match(/(\d+(?:\.\d+)?)\s*(?:cm|centimeters?)\b/i);
+    const distMatch = scrubbed.match(/(?:closer\s*than|less\s*than|below|under|greater\s*than|more\s*than|above|distance\s*(?:of|is)?|<=|>=|<|>)\s*(\d+(?:\.\d+)?)/i);
     if (specificCm) {
       extractedThreshold = parseFloat(specificCm[1]);
     } else if (distMatch && parseFloat(distMatch[1]) > 0 && parseFloat(distMatch[1]) <= 400) {

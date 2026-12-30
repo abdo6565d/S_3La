@@ -666,6 +666,23 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
     addLog('info', `Added "${def.name}" to circuit canvas.`);
   };
 
+  // Ready-circuit template (e.g. attachInterrupt): replace the canvas with
+  // the template's placed + wired components. Catalog defaults are merged
+  // under the template's properties so interactive controls (button press,
+  // sensor sliders) work exactly as if each part was added from the library.
+  // pushHistory keeps the previous canvas one Undo away.
+  const handleLoadTemplateCircuit = useCallback((components: PlacedComponent[], templateWires: CircuitWire[]) => {
+    const comps = components.map(c => ({
+      ...c,
+      properties: { ...(definitionsMap[c.defId]?.defaultProperties || {}), ...c.properties }
+    }));
+    pushHistory(comps, templateWires.map(w => ({ ...w })));
+    setSelectedComponentId(null);
+    setSelectedWireId(null);
+    addLog('info', 'Template circuit placed & wired on the canvas (Undo restores your previous circuit).');
+    showShortcutFeedback('Template circuit placed & wired', 'Undo: Ctrl+Z');
+  }, [definitionsMap, pushHistory, addLog, showShortcutFeedback]);
+
   const handleUpdateComponentPosition = (id: string, x: number, y: number) => {
     const nextComps = placedComponents.map(c => c.id === id ? { ...c, x, y } : c);
     setHistory(prev => {
@@ -1318,6 +1335,7 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
               onDeleteComponent={handleDeleteComponent}
               userCode={userCode}
               onUpdateCode={handleUpdateCode}
+              onLoadTemplateCircuit={handleLoadTemplateCircuit}
               isSimulating={simulationState.isRunning}
               onTriggerCompile={handleTriggerCompile}
               onOpenLibraries={() => setIsLibrariesModalOpen(true)}
@@ -1414,6 +1432,9 @@ export const CircuitWorkspace: React.FC<CircuitWorkspaceProps> = ({
       <DHT11DiagnosticVisualizerModal
         isOpen={isDhtDiagnosticsOpen}
         onClose={() => setIsDhtDiagnosticsOpen(false)}
+        components={placedComponents}
+        wires={wires}
+        userCode={userCode}
       />
     </div>
   );

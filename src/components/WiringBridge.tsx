@@ -70,6 +70,10 @@ interface WiringBridgeProps {
 export default function WiringBridge({ onSave, initialProject, onProjectChange }: WiringBridgeProps) {
   // Custom Builder State
   const [projectId, setProjectId] = useState<string>(() => initialProject?.id || Math.random().toString(36).substring(2, 11));
+  // Id of the project/template already loaded into local state. Auto-save
+  // echoes the same project back through initialProject; reloading it would
+  // overwrite in-progress edits (and clear freshly burned code).
+  const loadedProjectIdRef = useRef<string | null>(null);
   const [selectedPopularIds, setSelectedPopularIds] = useState<string[]>([]);
   const [intent, setIntent] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -188,7 +192,16 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
   // Load a Pre-Built Starter Template into the workspace
   const handleLoadStarterTemplate = (template: StarterTemplate) => {
     const newId = Math.random().toString(36).substring(2, 11);
+    loadedProjectIdRef.current = newId;
     setProjectId(newId);
+    // Drop the previous project's burned sketch/pins: burnedCode takes
+    // precedence over the new template's generated code in the simulator,
+    // so leaving it set kept running (and benching) the old project.
+    setBurnedCode(null);
+    setLastBurnedTime(null);
+    setBurnFeedback(null);
+    setCustomPinOverrides({});
+    setDraftRestoredBanner(false);
     setProjectName(template.name);
     setIntent(template.intent);
     setSelectedPopularIds(template.selectedComponentIds);
@@ -218,9 +231,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
 
     setAiResult(generatedCircuit);
     setShowManualSimulator(true);
-    if (template.selectedComponentIds?.some(id => id.includes('dht11'))) {
-      setShowDht11Diagnostic(true);
-    }
+    setShowDht11Diagnostic(!!template.selectedComponentIds?.some(id => id.includes('dht11')));
     setIsSaved(true);
     setAutoSaveStatus('saved');
     setTemplateNotification(`Loaded "${template.name}" starter template!`);
@@ -435,9 +446,24 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
     setIsSaved(false);
   };
 
-  // Load initial project if provided, or restore draft from localStorage
+  // Load initial project if provided, or restore draft from localStorage.
+  // Only a genuine project switch reloads: auto-save echoes the current
+  // project back through initialProject with a new object identity, and
+  // reloading that snapshot overwrote in-progress state with stale data.
   useEffect(() => {
     if (initialProject) {
+      if (loadedProjectIdRef.current === initialProject.id) return;
+      loadedProjectIdRef.current = initialProject.id;
+      setBurnedCode(null);
+      setLastBurnedTime(null);
+      setBurnFeedback(null);
+      setCustomPinOverrides(initialProject.customPinOverrides || {});
+      setRuleConfig(buildDefaultRuleConfig(
+        initialProject.selectedComponentIds || [],
+        initialProject.intent || '',
+        initialProject.ledColors || ['Red', 'Green', 'Blue'],
+        initialProject.componentCounts || {}
+      ));
       setProjectId(initialProject.id);
       setSelectedPopularIds(initialProject.selectedComponentIds || []);
       setIntent(initialProject.intent || '');
@@ -477,12 +503,16 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
         resistorValueCounts: initialProject.resistorValueCounts || []
       });
     } else {
+      // A template/project is already loaded in this mount; a localStorage
+      // draft must not overwrite it.
+      if (loadedProjectIdRef.current) return;
       // Check if there is an existing draft in localStorage to prevent data loss
       try {
         const draftStr = localStorage.getItem('steam_custom_builder_draft');
         if (draftStr) {
           const draft = JSON.parse(draftStr);
           if (draft && ((draft.selectedComponentIds && draft.selectedComponentIds.length > 0) || (draft.intent && draft.intent.trim().length > 0) || draft.result)) {
+            loadedProjectIdRef.current = draft.id || 'draft';
             if (draft.id) setProjectId(draft.id);
             if (draft.selectedComponentIds) setSelectedPopularIds(draft.selectedComponentIds);
             if (draft.intent) setIntent(draft.intent);
@@ -1693,6 +1723,7 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
 
             {selectedPopularIds.length > 0 ? (
               <BlockBasedCodingSection
+                key={projectId}
                 selectedComponentIds={selectedPopularIds}
                 ledColors={ledColors}
                 initialCode={burnedCode || aiResult?.code}
@@ -1730,6 +1761,8 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
             className="pt-2"
           >
             <TemperatureLedSimulator
+              key={projectId}
+              projectKey={projectId}
               intent={intent}
               aiResult={aiResult}
               selectedComponentIds={selectedPopularIds}
@@ -1775,6 +1808,8 @@ export default function WiringBridge({ onSave, initialProject, onProjectChange }
                   {/* Universal Hardware Simulation Component */}
                   <div id="temperature-led-simulator" className="lg:col-span-3">
                     <TemperatureLedSimulator
+                      key={projectId}
+                      projectKey={projectId}
                       intent={intent}
                       aiResult={aiResult}
                       selectedComponentIds={selectedPopularIds}

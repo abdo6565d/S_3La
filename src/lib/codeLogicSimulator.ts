@@ -7,9 +7,9 @@
  * Every simulated component's state is strictly driven by the Arduino code logic.
  */
 
-import { CircuitResult } from '../constants';
-import { UnifiedRuleConfig } from '../types/ruleEngine';
-import { HAL } from './HAL';
+import type { CircuitResult } from '../constants.ts';
+import type { UnifiedRuleConfig } from '../types/ruleEngine.ts';
+import { HAL } from './HAL.ts';
 
 export interface SensorStateValues {
   tempC: number;
@@ -89,6 +89,14 @@ export interface CodeSyncResult {
   isCodeDriven: boolean;
   activeVariables?: Record<string, string | number>;
   matchedBranchDescription?: string;
+}
+
+/** Serial Monitor keeps a bounded scrollback; streaming appends never stop at the cap. */
+export const SERIAL_LOG_CAP = 100;
+
+export function appendSerialLog<T>(logs: T[], entry: T, cap: number = SERIAL_LOG_CAP): T[] {
+  const next = [...logs, entry];
+  return next.length > cap ? next.slice(next.length - cap) : next;
 }
 
 export const KNOWN_SENSORS = new Set([
@@ -441,7 +449,8 @@ export interface SymbolResolution {
   sensorMap: Record<string, { sensorId: string; sensorVariable: string }>; // e.g. PIN_BUTTON -> push-button, PIN_TRIG -> ultrasonic
   pinToSensor: Record<number, { sensorId: string; sensorVariable: string }>; // e.g. 2 -> push-button
   variableBindings: Record<string, { sensorId: string; sensorVariable: string }>; // e.g. "dist" -> ultrasonic.distanceCm
-  variableExpressions: Record<string, string>; // e.g. "val" -> "map(potVal, 0, 1023, 0, 180)"
+  variableExpressions: Record<string, string>; // e.g. "val" -> "map(potVal, 0, 1023, 0, 180)", "angle" -> "90"
+  numericVariables: Record<string, number>; // e.g. "angle" -> 90, "ledState" -> 1 (HIGH)
   servoObjects: Set<string>; // e.g. "myServo", "servo", "arm"
   pullupPins: Set<number>;
   pullupVars: Set<string>;
@@ -489,6 +498,63 @@ function findMatchingBrace(code: string, openIndex: number): number {
 }
 
 /**
+ * Find the ')' matching the '(' at openIndex. Conditions such as
+ * `if ((distanceCm > 0 && distanceCm < 20))` and calls such as
+ * `servo.write(constrain(angle, 0, 180))` nest parentheses, so a
+ * `[^)]+` regex stops early and loses the rest of the statement.
+ */
+function findMatchingParen(code: string, openIndex: number): number {
+  let depth = 0;
+  for (let i = openIndex; i < code.length; i++) {
+    const char = code[i];
+    if (char === '(') {
+      depth++;
+    } else if (char === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** Split a call argument list on commas that are not nested in ()/[]/{} or quotes. */
+function splitTopLevelArgs(argList: string): string[] {
+  const args: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < argList.length; i++) {
+    const char = argList[i];
+    if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === '(' || char === '[' || char === '{') {
+      depth++;
+    } else if (char === ')' || char === ']' || char === '}') {
+      depth--;
+    } else if (char === ',' && depth === 0) {
+      args.push(argList.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const last = argList.slice(start).trim();
+  if (last) args.push(last);
+  return args;
+}
+
+/** Extract the balanced argument list of `name(...)` starting the search at fromIndex. */
+function extractCallArgs(code: string, callRegex: RegExp): { args: string[]; index: number } | null {
+  const match = callRegex.exec(code);
+  if (!match) return null;
+  const openParen = code.indexOf('(', match.index);
+  if (openParen === -1) return null;
+  const closeParen = findMatchingParen(code, openParen);
+  if (closeParen === -1) return null;
+  return { args: splitTopLevelArgs(code.slice(openParen + 1, closeParen)), index: match.index };
+}
+
+/**
  * Two-pass Symbol & Variable Binding Engine
  */
 function buildSymbolTable(code: string, customPins?: Record<string, string>): SymbolResolution {
@@ -506,6 +572,7 @@ function buildSymbolTable(code: string, customPins?: Record<string, string>): Sy
   const pinToSensor: Record<number, { sensorId: string; sensorVariable: string }> = {};
   const variableBindings: Record<string, { sensorId: string; sensorVariable: string }> = {};
   const variableExpressions: Record<string, string> = {};
+  const numericVariables: Record<string, number> = {};
   const servoObjects = new Set<string>(['servo', 'myservo']);
   const pullupPins = new Set<number>();
   const pullupVars = new Set<string>();
@@ -598,6 +665,10 @@ function buildSymbolTable(code: string, customPins?: Record<string, string>): Sy
     }
     if (valStr === 'LED_BUILTIN') {
       pinNum = 13;
+    }
+    // Plain numeric constants double as values: `const int ANGLE = 90; servo.write(ANGLE);`
+    if (/^-?\d+(?:\.\d+)?$/.test(valStr.trim())) {
+      numericVariables[varName] = parseFloat(valStr);
     }
 
     // Actuators
@@ -693,6 +764,33 @@ function buildSymbolTable(code: string, customPins?: Record<string, string>): Sy
       variableExpressions[varName] = aMatch[2].trim();
     }
 
+    // Record plain numeric / arithmetic initializers so servo.write(angle),
+    // analogWrite(pin, speed) and digitalWrite(pin, ledState) can resolve the
+    // variable. First assignment wins: it is the declaration/initializer
+    // (e.g. `int angle = 90;`, `for (int angle = 15; ...)`); branch-local
+    // reassignments are handled where the action is parsed. Comparisons,
+    // ternaries and sensor reads are not numeric initializers.
+    const rawExpr = aMatch[2].trim();
+    if (!(varName in numericVariables)) {
+      if (/^-?\d+(?:\.\d+)?$/.test(rawExpr)) {
+        numericVariables[varName] = parseFloat(rawExpr);
+        variableExpressions[varName] = rawExpr;
+      } else if (/^(HIGH|true)$/i.test(rawExpr)) {
+        numericVariables[varName] = 1;
+        variableExpressions[varName] = '1';
+      } else if (/^(LOW|false)$/i.test(rawExpr)) {
+        numericVariables[varName] = 0;
+        variableExpressions[varName] = '0';
+      } else if (
+        /^[A-Za-z0-9_.\s()+\-*/%]+$/.test(rawExpr) &&
+        !/^(?:analogRead|digitalRead|pulseIn)\b/i.test(rawExpr) &&
+        !(varName in variableExpressions)
+      ) {
+        // e.g. `int target = baseAngle + 10;` or `int target = constrain(x, 0, 180);`
+        variableExpressions[varName] = rawExpr;
+      }
+    }
+
     // Ultrasonic
     if (
       expr.includes('pulsein') || expr.includes('ping') || expr.includes('duration') || 
@@ -779,6 +877,7 @@ function buildSymbolTable(code: string, customPins?: Record<string, string>): Sy
     pinToSensor,
     variableBindings,
     variableExpressions,
+    numericVariables,
     servoObjects,
     pullupPins,
     pullupVars,
@@ -793,16 +892,36 @@ function parseActionsFromBlock(block: string, symbols: SymbolResolution): Extrac
   const actions: ExtractedStatement[] = [];
   // Split on ';' and '\n' to catch multi-statement single lines
   const statements = block.split(/[;\n]/).map(s => s.trim()).filter(Boolean);
+  // Assignments seen earlier in this same block, so `angle = 90; servo.write(angle);`
+  // (and the `for (int angle = 15; ...)` sweep header) resolve at the write.
+  const localAssignments: Record<string, string> = {};
+  const resolveArg = (arg: string): string => {
+    const trimmed = arg.trim();
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(trimmed) && localAssignments[trimmed]) {
+      return localAssignments[trimmed];
+    }
+    return trimmed;
+  };
 
   for (const stmt of statements) {
     if (stmt.startsWith('//') || stmt.startsWith('/*')) continue;
     const lower = stmt.toLowerCase();
 
-    // 1. digitalWrite(pin, HIGH/LOW)
-    const dwMatch = stmt.match(/digitalWrite\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)\s*\)/i);
-    if (dwMatch) {
-      const pinOrVar = dwMatch[1];
-      const stateStr = dwMatch[2].toUpperCase();
+    const assignMatch = stmt.match(/^(?:for\s*\(\s*)?(?:const\s+)?(?:int|float|long|double|bool|byte|auto|uint8_t|uint16_t)?\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.+)$/);
+    if (assignMatch && !/digitalWrite|analogWrite|\.write\s*\(|tone\s*\(/i.test(assignMatch[2])) {
+      const assignedExpr = assignMatch[2].trim().replace(/\)\s*\{?\s*$/, '');
+      if (/^[A-Za-z0-9_.\s()+\-*/%]+$/.test(assignedExpr) || /^(HIGH|LOW|true|false)$/i.test(assignedExpr)) {
+        localAssignments[assignMatch[1]] = assignedExpr;
+      }
+    }
+
+    // 1. digitalWrite(pin, HIGH/LOW/stateVariable/(cond ? HIGH : LOW))
+    const dwCall = extractCallArgs(stmt, /\bdigitalWrite\s*\(/i);
+    if (dwCall && dwCall.args.length >= 2) {
+      const pinOrVar = dwCall.args[0].trim();
+      const stateArg = resolveArg(dwCall.args[1]);
+      const stateStr = stateArg.toUpperCase();
+      const isLiteralState = ['HIGH', 'LOW', '1', '0', 'TRUE', 'FALSE'].includes(stateStr);
       const isHigh = stateStr === 'HIGH' || stateStr === '1' || stateStr === 'TRUE';
       const pinNum = parseInt(pinOrVar, 10);
 
@@ -830,16 +949,18 @@ function parseActionsFromBlock(block: string, symbols: SymbolResolution): Extrac
         actions.push({
           targetActuator: target,
           action: isHigh ? 'HIGH' : 'LOW',
+          // Variable/ternary state: evaluated against live sensors at apply time.
+          expression: isLiteralState ? undefined : stateArg,
           codeLine: stmt
         });
       }
     }
 
     // 2. tone(pin, freq) or tone(pin, freq, duration)
-    const toneMatch = stmt.match(/tone\s*\(\s*([^,]+)\s*(?:,\s*([^,)]+))?/i);
-    if (toneMatch) {
-      const freqArg = toneMatch[2] ? toneMatch[2].trim() : '1000';
-      const freq = parseInt(freqArg, 10) || 1000;
+    const toneCall = extractCallArgs(stmt, /\btone\s*\(/i);
+    if (toneCall && !lower.includes('notone(')) {
+      const freqArg = toneCall.args[1] ? resolveArg(toneCall.args[1]) : '1000';
+      const freq = (/^-?\d+(?:\.\d+)?$/.test(freqArg) ? parseFloat(freqArg) : symbols.numericVariables[freqArg]) || 1000;
       actions.push({
         targetActuator: 'buzzer',
         action: 'TONE',
@@ -857,15 +978,17 @@ function parseActionsFromBlock(block: string, symbols: SymbolResolution): Extrac
       });
     }
 
-    // 4. servo.write(...) - supports numbers, map(...), variables and custom Servo names
-    const servoMatch = stmt.match(/([a-zA-Z0-9_]+)\.write\s*\(\s*([^)]+)\s*\)/i);
+    // 4. servo.write(...) - supports numbers, variables, map(...)/constrain(...)
+    // and custom Servo names. Balanced parens: write(constrain(angle, 0, 180)).
+    const servoMatch = stmt.match(/([a-zA-Z_][a-zA-Z0-9_]*)\.write\s*\(/i);
     if (servoMatch) {
       const objName = servoMatch[1];
-      const rawArg = servoMatch[2].trim();
+      const servoCall = extractCallArgs(stmt, /[a-zA-Z_][a-zA-Z0-9_]*\.write\s*\(/i);
+      const rawArg = resolveArg(servoCall?.args[0] || '');
       const isServo = symbols.servoObjects.has(objName) || symbols.servoObjects.has(objName.toLowerCase()) || objName.toLowerCase().includes('servo');
-      
-      if (isServo) {
-        const numAngle = parseInt(rawArg, 10);
+
+      if (isServo && rawArg) {
+        const numAngle = /^-?\d+(?:\.\d+)?$/.test(rawArg) ? parseFloat(rawArg) : NaN;
         if (!isNaN(numAngle)) {
           actions.push({
             targetActuator: 'servo-motor',
@@ -884,12 +1007,12 @@ function parseActionsFromBlock(block: string, symbols: SymbolResolution): Extrac
       }
     }
 
-    // 5. analogWrite(pin, pwm) - supports numbers, map(...), variables
-    const awMatch = stmt.match(/analogWrite\s*\(\s*([^,]+)\s*,\s*([^)]+)\s*\)/i);
-    if (awMatch) {
-      const pinOrVar = awMatch[1].trim();
-      const rawVal = awMatch[2].trim();
-      const pwm = parseInt(rawVal, 10);
+    // 5. analogWrite(pin, pwm) - supports numbers, map(...)/constrain(...), variables
+    const awCall = extractCallArgs(stmt, /\banalogWrite\s*\(/i);
+    if (awCall && awCall.args.length >= 2) {
+      const pinOrVar = awCall.args[0].trim();
+      const rawVal = resolveArg(awCall.args[1]);
+      const pwm = /^-?\d+(?:\.\d+)?$/.test(rawVal) ? parseFloat(rawVal) : NaN;
       let target = symbols.actuatorMap[pinOrVar] || symbols.actuatorMap[pinOrVar.toLowerCase()];
       if (!target && !isNaN(parseInt(pinOrVar, 10))) target = symbols.pinToActuator[parseInt(pinOrVar, 10)];
       if (!target) target = 'dc-motor';
@@ -937,14 +1060,22 @@ function parseConditionalChains(code: string, symbols: SymbolResolution): Parsed
   let idx = 0;
 
   while (idx < code.length) {
-    // Search for next `if` statement
-    const ifRegex = /\bif\s*\(([^)]+)\)\s*/g;
+    // Search for next `if` statement. The condition may nest parentheses
+    // (`if ((distanceCm > 0 && distanceCm < 20))`, `if (readDistance() < 20)`),
+    // so match the closing paren by balance, not by `[^)]+` — the old regex
+    // truncated the condition and dropped every action after the first ';'
+    // in the block (e.g. servo.write(90) after digitalWrite(...)).
+    const ifRegex = /\bif\s*\(/g;
     ifRegex.lastIndex = idx;
     const ifMatch = ifRegex.exec(code);
     if (!ifMatch) break;
 
-    const rawCond = ifMatch[1].trim();
-    const afterIfIndex = ifMatch.index + ifMatch[0].length;
+    const condOpen = code.indexOf('(', ifMatch.index);
+    const condClose = findMatchingParen(code, condOpen);
+    if (condClose === -1) break;
+    const rawCond = code.slice(condOpen + 1, condClose).trim();
+    let afterIfIndex = condClose + 1;
+    while (afterIfIndex < code.length && /\s/.test(code[afterIfIndex])) afterIfIndex++;
     let thenBody = '';
     let endOfThen = -1;
 
@@ -983,9 +1114,14 @@ function parseConditionalChains(code: string, symbols: SymbolResolution): Parsed
     // Follow the chain: look for `else if` or `else`
     while (currentCursor < code.length) {
       const rest = code.slice(currentCursor);
-      const elseIfMatch = rest.match(/^\s*else\s+if\s*\(([^)]+)\)\s*/);
+      const elseIfMatch = rest.match(/^\s*else\s+if\s*\(/);
       if (elseIfMatch) {
-        const afterElseIfIndex = currentCursor + elseIfMatch[0].length;
+        const condOpen = currentCursor + elseIfMatch[0].length - 1;
+        const condClose = findMatchingParen(code, condOpen);
+        if (condClose === -1) break;
+        const elseIfCond = code.slice(condOpen + 1, condClose).trim();
+        let afterElseIfIndex = condClose + 1;
+        while (afterElseIfIndex < code.length && /\s/.test(code[afterElseIfIndex])) afterElseIfIndex++;
         let elseIfBody = '';
         let nextClose = -1;
 
@@ -1003,9 +1139,9 @@ function parseConditionalChains(code: string, symbols: SymbolResolution): Parsed
         }
 
         branches.push({
-          rawCondition: elseIfMatch[1].trim(),
+          rawCondition: elseIfCond,
           actions: parseActionsFromBlock(elseIfBody, symbols),
-          matchedCodeLine: `else if (${elseIfMatch[1].trim()})`
+          matchedCodeLine: `else if (${elseIfCond})`
         });
         continue;
       }
@@ -1067,68 +1203,179 @@ function parseUnconditionalLoopActions(code: string, symbols: SymbolResolution):
   if (closeBrace === -1) return [];
 
   const loopBody = code.slice(openBrace + 1, closeBrace);
-  // Strip out all `if (...) { ... } else { ... }` blocks to isolate top-level loop statements
+  // Strip out all `if (...) { ... } else if (...) { ... } else { ... }` chains
+  // to isolate top-level loop statements. Balanced parens/braces are required:
+  // with nested-paren conditions the old regex failed to strip the chain, so
+  // BOTH branches leaked in as unconditional actions and the else branch
+  // (servo.write(0) / digitalWrite LOW) overwrote the then branch.
   let cleanBody = loopBody;
-  let ifPos;
-  while ((ifPos = cleanBody.search(/\bif\s*\([^)]+\)\s*\{/)) !== -1) {
-    const ob = cleanBody.indexOf('{', ifPos);
-    const cb = findMatchingBrace(cleanBody, ob);
-    if (cb === -1) break;
-    let endPos = cb + 1;
-    const rest = cleanBody.slice(cb + 1);
-    const elseIfM = rest.match(/^\s*else\s+if\s*\([^)]+\)\s*\{/);
-    const elseM = rest.match(/^\s*else\s*\{/);
-    if (elseIfM || elseM) {
-      const nextOb = cleanBody.indexOf('{', cb + 1);
-      const nextCb = findMatchingBrace(cleanBody, nextOb);
-      if (nextCb !== -1) endPos = nextCb + 1;
+  for (;;) {
+    const ifMatch = /\bif\s*\(/.exec(cleanBody);
+    if (!ifMatch) break;
+    const condOpen = cleanBody.indexOf('(', ifMatch.index);
+    const condClose = findMatchingParen(cleanBody, condOpen);
+    if (condClose === -1) break;
+
+    // End of one branch body starting after `)` or after `else`.
+    const branchEnd = (from: number): number => {
+      let i = from;
+      while (i < cleanBody.length && /\s/.test(cleanBody[i])) i++;
+      if (cleanBody[i] === '{') {
+        const cb = findMatchingBrace(cleanBody, i);
+        return cb === -1 ? cleanBody.length : cb + 1;
+      }
+      const semicolon = cleanBody.indexOf(';', i);
+      return semicolon === -1 ? cleanBody.length : semicolon + 1;
+    };
+
+    let endPos = branchEnd(condClose + 1);
+    // Follow attached else-if / else branches.
+    for (;;) {
+      const rest = cleanBody.slice(endPos);
+      const elseIfM = rest.match(/^\s*else\s+if\s*\(/);
+      if (elseIfM) {
+        const eCondOpen = endPos + elseIfM[0].length - 1;
+        const eCondClose = findMatchingParen(cleanBody, eCondOpen);
+        if (eCondClose === -1) { endPos = cleanBody.length; break; }
+        endPos = branchEnd(eCondClose + 1);
+        continue;
+      }
+      const elseM = rest.match(/^\s*else\b/);
+      if (elseM) {
+        endPos = branchEnd(endPos + elseM[0].length);
+      }
+      break;
     }
-    cleanBody = cleanBody.slice(0, ifPos) + cleanBody.slice(endPos);
+    cleanBody = cleanBody.slice(0, ifMatch.index) + cleanBody.slice(endPos);
   }
 
   return parseActionsFromBlock(cleanBody, symbols);
 }
 
 /**
- * Helper to evaluate a dynamic map(...) or variable expression against current sensor values
+ * Evaluate a numeric Arduino expression against current sensor values:
+ * literals, variables (`servo.write(angle)` where `int angle = 90;`),
+ * arithmetic, map()/constrain()/abs()/min()/max(), analogRead/digitalRead,
+ * ultrasonic helpers and ternaries (`cond ? HIGH : LOW`).
  */
-function evaluateMapExpression(expr: string, sensors: SensorStateValues, symbols: SymbolResolution): number {
-  if (!expr || !expr.trim()) return 0;
-  
-  // Resolve variable alias if expr is just a variable name that was assigned with map(...)
+function evaluateNumericExpression(
+  expr: string,
+  sensors: SensorStateValues,
+  symbols: SymbolResolution,
+  depth: number = 0
+): number {
+  if (!expr || !expr.trim() || depth > 8) return 0;
   let targetExpr = expr.trim();
-  if (symbols.variableExpressions[targetExpr]) {
-    targetExpr = symbols.variableExpressions[targetExpr];
+
+  // Strip one pair of wrapping parentheses when they span the whole expression.
+  if (targetExpr.startsWith('(') && findMatchingParen(targetExpr, 0) === targetExpr.length - 1) {
+    targetExpr = targetExpr.slice(1, -1).trim();
   }
 
-  const mapMatch = targetExpr.match(/map\s*\(\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^)]+)\s*\)/i);
-  if (mapMatch) {
-    const rawVal = mapMatch[1].trim();
-    const inMin = parseFloat(mapMatch[2]);
-    const inMax = parseFloat(mapMatch[3]);
-    const outMin = parseFloat(mapMatch[4]);
-    const outMax = parseFloat(mapMatch[5]);
-
-    let inputVal = sensors.potentiometerVal; // default
-    const mapped = symbols.variableBindings[rawVal];
-    if (mapped) {
-      inputVal = (sensors as any)[mapped.sensorVariable] ?? sensors.potentiometerVal;
-    } else if (rawVal.toLowerCase().includes('light') || rawVal.toLowerCase().includes('ldr')) {
-      inputVal = sensors.lightLevel;
-    } else if (rawVal.toLowerCase().includes('temp')) {
-      inputVal = sensors.tempC;
-    } else if (rawVal.toLowerCase().includes('analogread')) {
-      inputVal = sensors.potentiometerVal;
+  // Ternary: (distanceCm < 20 ? HIGH : LOW)
+  {
+    let parenDepth = 0;
+    for (let i = 0; i < targetExpr.length; i++) {
+      const char = targetExpr[i];
+      if (char === '(') parenDepth++;
+      else if (char === ')') parenDepth--;
+      else if (char === '?' && parenDepth === 0) {
+        const rest = targetExpr.slice(i + 1);
+        const colon = rest.lastIndexOf(':');
+        if (colon !== -1) {
+          const cond = targetExpr.slice(0, i);
+          return evaluateConditionString(cond, sensors, symbols)
+            ? evaluateNumericExpression(rest.slice(0, colon), sensors, symbols, depth + 1)
+            : evaluateNumericExpression(rest.slice(colon + 1), sensors, symbols, depth + 1);
+        }
+      }
     }
+  }
 
-    if (!isNaN(inMin) && !isNaN(inMax) && inMax !== inMin) {
+  if (/^-?\d+(?:\.\d+)?$/.test(targetExpr)) return parseFloat(targetExpr);
+  if (/^(HIGH|true)$/i.test(targetExpr)) return 1;
+  if (/^(LOW|false)$/i.test(targetExpr)) return 0;
+
+  // Whole-expression function calls with balanced arguments.
+  const callMatch = targetExpr.match(/^(map|constrain|abs|min|max)\s*\(/i);
+  if (callMatch) {
+    const openParen = targetExpr.indexOf('(');
+    if (findMatchingParen(targetExpr, openParen) === targetExpr.length - 1) {
+      const args = splitTopLevelArgs(targetExpr.slice(openParen + 1, -1))
+        .map(arg => evaluateNumericExpression(arg, sensors, symbols, depth + 1));
+      const fn = callMatch[1].toLowerCase();
+      if (fn === 'abs') return Math.abs(args[0] ?? 0);
+      if (fn === 'min') return Math.min(...args);
+      if (fn === 'max') return Math.max(...args);
+      if (fn === 'constrain') {
+        const [value = 0, lo = 0, hi = 0] = args;
+        return Math.max(lo, Math.min(hi, value));
+      }
+      // map(value, inMin, inMax, outMin, outMax)
+      const [inputVal = 0, inMin = 0, inMax = 0, outMin = 0, outMax = 0] = args;
+      if (inMax === inMin) return outMin;
       const clamped = Math.max(Math.min(inputVal, Math.max(inMin, inMax)), Math.min(inMin, inMax));
       return Math.round(((clamped - inMin) * (outMax - outMin)) / (inMax - inMin) + outMin);
     }
   }
 
-  const num = parseFloat(targetExpr);
-  return isNaN(num) ? 0 : num;
+  const resolveIdentifier = (name: string): number => {
+    if (/^(HIGH|true)$/i.test(name)) return 1;
+    if (/^(LOW|false)$/i.test(name)) return 0;
+    // Live sensor-bound variables (distanceCm, potVal, ...) read the bench.
+    const binding = symbols.variableBindings[name];
+    if (binding) {
+      const live = (sensors as any)[binding.sensorVariable];
+      if (typeof live === 'number') return live;
+      if (typeof live === 'boolean') return live ? 1 : 0;
+    }
+    if (name in symbols.numericVariables) return symbols.numericVariables[name];
+    if (symbols.variableExpressions[name]) {
+      return evaluateNumericExpression(symbols.variableExpressions[name], sensors, symbols, depth + 1);
+    }
+    const lower = name.toLowerCase();
+    if (lower.includes('light') || lower.includes('ldr')) return sensors.lightLevel;
+    if (lower.includes('temp')) return sensors.tempC;
+    if (lower.includes('dist')) return sensors.distanceCm;
+    if (lower.includes('pot')) return sensors.potentiometerVal;
+    return 0;
+  };
+
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(targetExpr)) {
+    return resolveIdentifier(targetExpr);
+  }
+
+  // Arithmetic: substitute reads and identifiers, then evaluate the
+  // remaining pure-numeric expression.
+  let arithmetic = targetExpr
+    .replace(/(?:readUltrasonicDistance|readDistance|getDistance|sonar\.ping_cm)\s*\([^)]*\)/gi, String(sensors.distanceCm))
+    .replace(/analogRead\s*\(\s*([A-Za-z0-9_]+)\s*\)/gi, (_, pinOrVar: string) => {
+      const mapped = symbols.sensorMap[pinOrVar] || symbols.sensorMap[pinOrVar.toLowerCase()];
+      if (mapped) return String((sensors as any)[mapped.sensorVariable] ?? sensors.potentiometerVal);
+      const lower = pinOrVar.toLowerCase();
+      if (lower.includes('ldr') || lower.includes('light')) return String(sensors.lightLevel);
+      if (lower.includes('soil')) return String(sensors.soilMoisture);
+      if (lower.includes('gas')) return String(sensors.gasPpm);
+      if (lower.includes('water')) return String(sensors.waterLevelPercent);
+      return String(sensors.potentiometerVal);
+    })
+    .replace(/digitalRead\s*\([^)]*\)/gi, (sensors.isButtonPressed || sensors.isButtonLatched) ? '1' : '0')
+    .replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, (name) => `(${resolveIdentifier(name)})`);
+
+  if (/^[0-9.+\-*/%()\s]+$/.test(arithmetic)) {
+    try {
+      // eslint-disable-next-line no-new-func
+      const value = new Function(`return (${arithmetic});`)();
+      return typeof value === 'number' && isFinite(value) ? value : 0;
+    } catch {
+      return 0;
+    }
+  }
+  return 0;
+}
+
+function evaluateMapExpression(expr: string, sensors: SensorStateValues, symbols: SymbolResolution): number {
+  return evaluateNumericExpression(expr, sensors, symbols);
 }
 
 /**
@@ -1200,6 +1447,12 @@ function evaluateConditionString(cond: string, sensors: SensorStateValues, symbo
     }
   }
 
+  // 3b. Replace plain numeric variables/constants (e.g. `distanceCm < THRESHOLD`)
+  for (const [varName, value] of Object.entries(symbols.numericVariables)) {
+    if (symbols.variableBindings[varName]) continue; // live sensor value already substituted
+    expr = expr.replace(new RegExp(`\\b${varName}\\b`, 'g'), String(value));
+  }
+
   // 4. Substitute Arduino Math, Logic & Constants
   expr = expr.replace(/\bHIGH\b/g, '1');
   expr = expr.replace(/\bLOW\b/g, '0');
@@ -1249,11 +1502,32 @@ export function extractRulesFromArduinoCode(code: string): ExtractedCodeRule[] {
       // Find primary sensor
       let sensorId = 'unknown';
       let sensorVariable = '';
+      let sensorVarName = '';
       for (const [varName, binding] of Object.entries(symbols.variableBindings)) {
         if (new RegExp(`\\b${varName}\\b`, 'i').test(branch.rawCondition)) {
           sensorId = binding.sensorId;
           sensorVariable = binding.sensorVariable;
+          sensorVarName = varName;
           break;
+        }
+      }
+
+      // Threshold/operator come from the comparison against the sensor
+      // variable itself — not the first number in the condition (the `> 0`
+      // guard in `(distanceCm > 0 && distanceCm < 20)`) and never from an
+      // action argument such as servo.write(90).
+      let operator: ExtractedCodeRule['operator'] = branch.rawCondition.includes('<=') ? '<=' : branch.rawCondition.includes('>=') ? '>=' : branch.rawCondition.includes('==') ? '==' : branch.rawCondition.includes('!=') ? '!=' : branch.rawCondition.includes('<') ? '<' : '>';
+      let threshold1 = parseFloat((branch.rawCondition.match(/[-+]?[0-9]*\.?[0-9]+/) || ['0'])[0]);
+      if (sensorVarName) {
+        const comparisons = [...branch.rawCondition.matchAll(
+          new RegExp(`\\b${sensorVarName}\\b\\s*(<=|>=|==|!=|<|>)\\s*([-+]?[0-9]*\\.?[0-9]+|[A-Za-z_][A-Za-z0-9_]*)`, 'gi')
+        )];
+        // Prefer the bounding comparison over a `> 0` validity guard.
+        const chosen = comparisons.find(c => !(c[1] === '>' && parseFloat(c[2]) === 0)) || comparisons[0];
+        if (chosen) {
+          operator = chosen[1] as ExtractedCodeRule['operator'];
+          const parsed = parseFloat(chosen[2]);
+          threshold1 = isNaN(parsed) ? (symbols.numericVariables[chosen[2]] ?? 0) : parsed;
         }
       }
 
@@ -1261,8 +1535,8 @@ export function extractRulesFromArduinoCode(code: string): ExtractedCodeRule[] {
         id: `rule-${ruleIdx++}`,
         sensorId,
         sensorVariable,
-        operator: branch.rawCondition.includes('<=') ? '<=' : branch.rawCondition.includes('>=') ? '>=' : branch.rawCondition.includes('==') ? '==' : branch.rawCondition.includes('!=') ? '!=' : branch.rawCondition.includes('<') ? '<' : '>',
-        threshold1: parseFloat((branch.rawCondition.match(/[-+]?[0-9]*\.?[0-9]+/) || ['0'])[0]),
+        operator,
+        threshold1,
         matchedCodeLine: branch.matchedCodeLine,
         actions: branch.actions,
         elseActions: chain.elseBranch?.actions
@@ -1327,16 +1601,28 @@ export function evaluateSynchronizedSimulation(
 
   // Helper to apply action list to live hardware state and synchronize with HAL
   const applyActions = (actions: ExtractedStatement[]) => {
+    // digitalWrite state may be a variable/ternary expression, not just HIGH/LOW.
+    const isHighFor = (act: ExtractedStatement): boolean => {
+      if (act.expression && (act.action === 'HIGH' || act.action === 'LOW')) {
+        return evaluateNumericExpression(act.expression, sensors, symbols) !== 0;
+      }
+      return act.action === 'HIGH';
+    };
     actions.forEach(act => {
       // LEDs
       if (act.targetActuator.startsWith('led')) {
         if (!activeComponentIds.has('led')) return;
         const colorKey = act.targetActuator.replace('led-', '').toLowerCase();
-        const isHigh = (act.action === 'HIGH');
-        Object.keys(ledActiveMap).forEach(key => {
-          if (act.targetActuator === 'led' || key.includes(colorKey)) {
-            ledActiveMap[key] = isHigh;
-          }
+        const isHigh = act.action === 'PWM'
+          ? (act.expression ? evaluateNumericExpression(act.expression, sensors, symbols) : (act.value ?? 0)) > 0
+          : isHighFor(act);
+        const ledKeys = Object.keys(ledActiveMap);
+        const matchingKeys = ledKeys.filter(key => act.targetActuator === 'led' || key.includes(colorKey));
+        // A single bench LED is the project LED even when generated code names
+        // a different colour (PIN_LED_GREEN vs a Blue template LED).
+        const targetKeys = matchingKeys.length > 0 ? matchingKeys : (ledKeys.length === 1 ? ledKeys : []);
+        targetKeys.forEach(key => {
+          ledActiveMap[key] = isHigh;
         });
 
         // Sync to HAL Virtual Pin Table
@@ -1347,7 +1633,7 @@ export function evaluateSynchronizedSimulation(
       // Buzzer
       else if (act.targetActuator === 'buzzer') {
         if (!activeComponentIds.has('buzzer')) return;
-        buzzerActive = (act.action === 'TONE' || act.action === 'HIGH');
+        buzzerActive = (act.action === 'TONE' || isHighFor(act));
         if (act.value) buzzerFrequency = act.value;
 
         // Sync to HAL
@@ -1371,6 +1657,7 @@ export function evaluateSynchronizedSimulation(
         } else {
           servoAngle = 90;
         }
+        servoAngle = Math.max(0, Math.min(180, Math.round(servoAngle)));
 
         // Sync to HAL PWM
         const customPinStr = customPins?.['servo-motor'] || 'D6';
@@ -1382,28 +1669,28 @@ export function evaluateSynchronizedSimulation(
       // Relay
       else if (act.targetActuator === 'relay') {
         if (!activeComponentIds.has('relay')) return;
-        relayEnergized = (act.action === 'HIGH');
+        relayEnergized = isHighFor(act);
         const customPinStr = customPins?.['relay'] || 'D7';
         HAL.setPinState(customPinStr, relayEnergized);
       }
       // Pump
       else if (act.targetActuator === 'pump-motor') {
         if (!activeComponentIds.has('pump-motor')) return;
-        pumpActive = (act.action === 'HIGH');
+        pumpActive = isHighFor(act);
         const customPinStr = customPins?.['pump-motor'] || 'D5';
         HAL.setPinState(customPinStr, pumpActive);
       }
       // Laser
       else if (act.targetActuator === 'laser') {
         if (!activeComponentIds.has('laser')) return;
-        laserActive = (act.action === 'HIGH');
+        laserActive = isHighFor(act);
         const customPinStr = customPins?.['laser'] || 'D7';
         HAL.setPinState(customPinStr, laserActive);
       }
       // Vibrator
       else if (act.targetActuator === 'vibrator') {
         if (!activeComponentIds.has('vibrator')) return;
-        vibratorActive = (act.action === 'HIGH');
+        vibratorActive = isHighFor(act);
         const customPinStr = customPins?.['vibrator'] || 'D3';
         HAL.setPinState(customPinStr, vibratorActive);
       }
@@ -1417,6 +1704,7 @@ export function evaluateSynchronizedSimulation(
         } else {
           motorSpeed = act.action === 'HIGH' ? 220 : 0;
         }
+        motorSpeed = Math.max(0, Math.min(255, Math.round(motorSpeed)));
         motorDirection = motorSpeed > 0 ? 'FORWARD' : 'STOP';
         const customPinStr = customPins?.['dc-motor'] || 'D5';
         HAL.setAnalogValue(customPinStr, motorSpeed);

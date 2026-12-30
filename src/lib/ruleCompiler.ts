@@ -1,13 +1,13 @@
-import { 
-  UnifiedRuleConfig, 
-  MultiStageTableConfig, 
-  LogicRule, 
-  RangeStage, 
+import type {
+  UnifiedRuleConfig,
+  MultiStageTableConfig,
+  LogicRule,
+  RangeStage,
   ActuatorTargetAction,
   ComponentOption,
   ActionMapping
-} from '../types/ruleEngine';
-import { parseMissionIntent } from './promptIntentParser';
+} from '../types/ruleEngine.ts';
+import { parseMissionIntent } from './promptIntentParser.ts';
 
 export const COMPONENT_CATALOG: Record<string, ComponentOption> = {
   'ds18b20': {
@@ -139,7 +139,43 @@ export function buildDefaultRuleConfig(
     try {
       const parsed = parseMissionIntent(intent);
       if (parsed.ruleConfig && (parsed.ruleConfig.actionMappings?.length || parsed.ruleConfig.rangeTable?.stages?.length)) {
-        return parsed.ruleConfig;
+        // The intent parser only knows what the text mentions. A starter
+        // template may select actuators the intent never names (Radar Sonar
+        // selects an LED its intent omits, and its Blue LED differs from the
+        // parser's default Green) — without this, generated code drives
+        // PIN_LED_GREEN, which is never declared, and the LED never lights.
+        const selected = new Set(selectedIds);
+        const palette = ledColors.length > 0 ? ledColors : ['Red'];
+        const normalizeActions = (actions: ActuatorTargetAction[] = []): ActuatorTargetAction[] =>
+          actions.map(act => {
+            if (act.targetCompId.startsWith('led-')) {
+              const color = act.targetCompId.replace('led-', '');
+              if (!palette.some(c => c.toLowerCase() === color.toLowerCase())) {
+                return { ...act, targetCompId: `led-${palette[0]}` };
+              }
+            }
+            return act;
+          });
+        const actionMappings = (parsed.ruleConfig.actionMappings || []).map(mapping => {
+          const thenActions = normalizeActions(mapping.thenActions);
+          const elseActions = normalizeActions(mapping.elseActions);
+          const has = (list: ActuatorTargetAction[], prefix: string) =>
+            list.some(a => a.targetCompId === prefix || a.targetCompId.startsWith(`${prefix}-`));
+          if (selected.has('led') && !has(thenActions, 'led')) {
+            thenActions.push({ targetCompId: `led-${palette[0]}`, actionType: 'ON' });
+            if (!has(elseActions, 'led')) elseActions.push({ targetCompId: `led-${palette[0]}`, actionType: 'OFF' });
+          }
+          if (selected.has('servo-motor') && !has(thenActions, 'servo-motor')) {
+            thenActions.push({ targetCompId: 'servo-motor', actionType: 'SET_ANGLE', paramValue: 90 });
+            if (!has(elseActions, 'servo-motor')) elseActions.push({ targetCompId: 'servo-motor', actionType: 'SET_ANGLE', paramValue: 0 });
+          }
+          if (selected.has('buzzer') && !has(thenActions, 'buzzer')) {
+            thenActions.push({ targetCompId: 'buzzer', actionType: 'TONE', paramValue: 1000 });
+            if (!has(elseActions, 'buzzer')) elseActions.push({ targetCompId: 'buzzer', actionType: 'NO_TONE' });
+          }
+          return { ...mapping, thenActions, elseActions };
+        });
+        return { ...parsed.ruleConfig, actionMappings };
       }
     } catch (e) {
       console.warn("Could not parse mission intent", e);

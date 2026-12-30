@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { PlacedComponent, CircuitWire, SimulationState } from '../../types/circuitWorkspace';
+import { WORKSPACE_COMPONENTS } from './componentCatalog';
 
 interface CircuitDiagnosticInspectorProps {
   placedComponents: PlacedComponent[];
@@ -39,22 +40,19 @@ export const CircuitDiagnosticInspector: React.FC<CircuitDiagnosticInspectorProp
     }> = [];
 
     placedComponents.forEach(comp => {
-      // Determine pins based on component defId
-      let pinList: string[] = [];
-      if (comp.defId === 'arduino-uno') {
-        pinList = ['5v', '3.3v', 'gnd-top', 'gnd-2', 'gnd-3', 'vin', 'd0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd10', 'd11', 'd12', 'd13', 'a0', 'a1', 'a2', 'a3', 'a4', 'a5'];
-      } else if (comp.defId === 'hc-sr04') {
-        pinList = ['vcc', 'trig', 'echo', 'gnd'];
-      } else if (comp.defId === 'led-5mm') {
-        pinList = ['anode', 'cathode'];
-      } else if (comp.defId.startsWith('resistor')) {
-        pinList = ['pin-a', 'pin-b'];
-      } else if (comp.defId === 'breadboard-half' || comp.defId === 'breadboard-full') {
-        // Breadboard rows 1-30 or rails
-        pinList = ['power-top-plus', 'power-top-minus', 'ground-bus', 'rail-a1', 'rail-b1', 'rail-c1'];
-      } else {
-        pinList = ['pin-in', 'pin-out', 'vcc', 'gnd'];
-      }
+      // Real pins from the catalog definition. The old hardcoded lists
+      // fell back to a generic pin-in/pin-out/vcc/gnd list for everything
+      // unlisted — a DHT11's DATA pin never appeared here, so diagnostics
+      // showed it unwired/disconnected while readings were coming in.
+      const def = WORKSPACE_COMPONENTS.find(d => d.id === comp.defId);
+      const wiredPinIds = wires.flatMap(w => [
+        ...(w.fromComponentId === comp.id ? [w.fromPinId] : []),
+        ...(w.toComponentId === comp.id ? [w.toPinId] : []),
+      ]);
+      const pinList = [...new Set([
+        ...(def ? def.pins.map(pin => pin.id) : []),
+        ...wiredPinIds,
+      ])];
 
       pinList.forEach(pinId => {
         const wireCount = wires.filter(w => 
@@ -189,7 +187,9 @@ export const CircuitDiagnosticInspector: React.FC<CircuitDiagnosticInspectorProp
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {allNodes.slice(0, 30).map(node => (
+                  {/* All nodes: truncating hid every part after the Uno's
+                      own pins, including a wired DHT11 DATA pin. */}
+                  {allNodes.map(node => (
                     <tr key={node.id} className="hover:bg-slate-800/40 transition-colors">
                       <td className="px-3 py-2 text-slate-200 font-sans font-medium">{node.componentName}</td>
                       <td className="px-3 py-2 text-sky-400 font-bold">{node.pinId}</td>

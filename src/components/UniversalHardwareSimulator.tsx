@@ -12,11 +12,13 @@ import {
 import { cn } from '../lib/utils';
 import { CircuitResult } from '../constants';
 import { UnifiedRuleConfig } from '../types/ruleEngine';
-import { 
-  detectAllComponents, 
-  extractRulesFromArduinoCode, 
+import {
+  detectAllComponents,
+  extractRulesFromArduinoCode,
   evaluateSynchronizedSimulation,
-  SensorStateValues 
+  appendSerialLog,
+  SERIAL_LOG_CAP,
+  SensorStateValues
 } from '../lib/codeLogicSimulator';
 import { motion, AnimatePresence } from 'motion/react';
 import PinSelectorBadge from './PinSelectorBadge';
@@ -36,6 +38,8 @@ export interface UniversalHardwareSimulatorProps {
   burnedCode?: string;
   lastBurnedTime?: string | null;
   onReburnCode?: () => void;
+  /** Identity of the loaded template/project; changing it reloads bench + serial. */
+  projectKey?: string;
 }
 
 interface SimulatedLed {
@@ -110,7 +114,8 @@ export default function UniversalHardwareSimulator({
   onUpdatePinOverrides,
   burnedCode,
   lastBurnedTime,
-  onReburnCode
+  onReburnCode,
+  projectKey
 }: UniversalHardwareSimulatorProps) {
   // Effective Arduino C++ sketch code (burned code from Block/Text studio takes highest precedence)
   const effectiveCode = (burnedCode !== undefined && burnedCode !== null && burnedCode.trim().length > 0)
@@ -170,10 +175,10 @@ export default function UniversalHardwareSimulator({
   };
 
   // Customizable hardware pins for each component
-  const [customPins, setCustomPins] = useState<Record<string, string>>(() => {
+  const buildCustomPins = (overrides?: Record<string, Record<string, string>>) => {
     const initial = { ...DEFAULT_SIMULATOR_PINS };
-    if (customPinOverrides) {
-      Object.entries(customPinOverrides).forEach(([compId, pinMap]) => {
+    if (overrides) {
+      Object.entries(overrides).forEach(([compId, pinMap]) => {
         Object.entries(pinMap).forEach(([role, pin]) => {
           initial[compId] = pin;
           if (role.toLowerCase().includes('trig')) initial['ultrasonic-trig'] = pin;
@@ -182,7 +187,8 @@ export default function UniversalHardwareSimulator({
       });
     }
     return initial;
-  });
+  };
+  const [customPins, setCustomPins] = useState<Record<string, string>>(() => buildCustomPins(customPinOverrides));
 
   const [isPinCustomizerOpen, setIsPinCustomizerOpen] = useState(false);
 
@@ -351,6 +357,41 @@ export default function UniversalHardwareSimulator({
   // Audio Context for buzzer/tone synthesis
   const audioCtxRef = useRef<AudioContext | null>(null);
 
+  // Template/project switch: reload bench + code-driven state instead of
+  // keeping the previous project's bench. userManuallyEditedRef otherwise
+  // blocks the bench sync forever after one manual bench edit, and manual
+  // actuator/pin/serial state from the old project leaks into the new one.
+  // Parents that pass projectKey get an exact identity; otherwise fall back
+  // to intent + selection + code so a switch still resets.
+  const benchIdentity = projectKey ?? `${intent}|${selectedComponentIds.join(',')}|${effectiveCode}`;
+  const prevBenchIdentityRef = useRef<string>(benchIdentity);
+  useEffect(() => {
+    if (prevBenchIdentityRef.current === benchIdentity) return;
+    prevBenchIdentityRef.current = benchIdentity;
+    userManuallyEditedRef.current = false;
+    if (detected.allComponentIds.size > 0) {
+      setWorkbenchComponentIds(Array.from(detected.allComponentIds));
+    } else if (selectedComponentIds.length > 0) {
+      const valid = selectedComponentIds.filter(id => WORKSPACE_CATALOG.some(c => c.id === id));
+      if (valid.length > 0) setWorkbenchComponentIds(valid);
+    }
+    setManualLedStates({});
+    setManualServoAngle(0);
+    setManualRelayEnergized(false);
+    setManualBuzzerActive(false);
+    setManualPumpActive(false);
+    setManualLaserActive(false);
+    setManualMotorSpeed(0);
+    setManualStepperAngle(0);
+    setCustomPins(buildCustomPins(customPinOverrides));
+    setSerialLogs([]);
+    lastLogTimeRef.current = 0;
+    setUnmentionedNotice(null);
+    // detected/selected/customPinOverrides are read for the new identity's
+    // first render; the identity itself is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [benchIdentity]);
+
   // 3. PARSE CODE LOGIC RULES from Arduino C++ code
   const codeRules = useMemo(() => {
     return extractRulesFromArduinoCode(effectiveCode);
@@ -364,7 +405,7 @@ export default function UniversalHardwareSimulator({
         { timestamp: lastBurnedTime, text: '⚡ [AVRDUDE] Burning sketch to ATmega328P Flash ROM (32KB)...' },
         { timestamp: lastBurnedTime, text: '✅ [AVRDUDE] Flash verified (100%). Resetting microcontroller.' },
         { timestamp: lastBurnedTime, text: '🚀 [ARDUINO] Bootloader started. setup() executed. loop() running.' }
-      ]);
+      ].slice(-SERIAL_LOG_CAP));
     }
   }, [lastBurnedTime]);
 
@@ -712,33 +753,39 @@ export default function UniversalHardwareSimulator({
     };
   }, [isAutoSweep, sweepSpeed, activeComponentIds]);
 
-  // Serial Monitor Telemetry Logger
+  // Serial Monitor Telemetry Logger. This must stream on a timer like a real
+  // loop() printing every iteration: the old effect only ran when a sensor
+  // value changed (and dropped changes inside its 1200ms throttle with no
+  // trailing timer), so with static sliders Serial stopped after ~10 lines.
+  let telemetryText = '';
+  if (activeComponentIds.has('ds18b20') || activeComponentIds.has('dht11')) {
+    telemetryText = `Temp: ${tempC.toFixed(1)}°C | Hum: ${humidity}% -> ${actuatorStates.buzzerActive ? 'ALERT' : 'NORMAL'}`;
+  } else if (activeComponentIds.has('ultrasonic')) {
+    const ledOn = Object.values(actuatorStates.leds).some(Boolean);
+    telemetryText = `Sonar Ping: ${distanceCm} cm | Servo: ${actuatorStates.servoAngle}° | LED: ${ledOn ? 'ON' : 'OFF'} | ${actuatorStates.buzzerActive ? 'ALARM ACTIVE' : 'CLEAR'}`;
+  } else if (activeComponentIds.has('ldr')) {
+    telemetryText = `Light: ${lightLevel} ADC | Relay -> ${actuatorStates.relayEnergized ? 'ON' : 'OFF'}`;
+  } else if (activeComponentIds.has('soil-moisture')) {
+    telemetryText = `Soil Moisture: ${soilMoisture}% | Pump -> ${actuatorStates.pumpActive ? 'ACTIVE' : 'IDLE'}`;
+  } else if (activeComponentIds.has('gas-sensor')) {
+    telemetryText = `Gas Concentration: ${gasPpm} PPM | State -> ${gasPpm > 350 ? 'HAZARD!' : 'SAFE'}`;
+  } else {
+    telemetryText = `Telemetry: ${activeCodeSnippet || 'loop() evaluating inputs -> OK'}`;
+  }
+  const telemetryTextRef = useRef<string>(telemetryText);
+  telemetryTextRef.current = telemetryText;
+
   useEffect(() => {
-    const nowMs = Date.now();
-    const timeElapsed = nowMs - lastLogTimeRef.current;
-    if (timeElapsed < 1200) return;
-
-    lastLogTimeRef.current = nowMs;
-    const now = new Date();
-    const timeStr = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0').slice(0, 2);
-
-    let telemetryText = '';
-    if (activeComponentIds.has('ds18b20') || activeComponentIds.has('dht11')) {
-      telemetryText = `Temp: ${tempC.toFixed(1)}°C | Hum: ${humidity}% -> ${actuatorStates.buzzerActive ? 'ALERT' : 'NORMAL'}`;
-    } else if (activeComponentIds.has('ultrasonic')) {
-      telemetryText = `Sonar Ping: ${distanceCm} cm | ${actuatorStates.buzzerActive ? 'ALARM ACTIVE (<15cm)' : 'CLEAR'}`;
-    } else if (activeComponentIds.has('ldr')) {
-      telemetryText = `Light: ${lightLevel} ADC | Relay -> ${actuatorStates.relayEnergized ? 'ON' : 'OFF'}`;
-    } else if (activeComponentIds.has('soil-moisture')) {
-      telemetryText = `Soil Moisture: ${soilMoisture}% | Pump -> ${actuatorStates.pumpActive ? 'ACTIVE' : 'IDLE'}`;
-    } else if (activeComponentIds.has('gas-sensor')) {
-      telemetryText = `Gas Concentration: ${gasPpm} PPM | State -> ${gasPpm > 350 ? 'HAZARD!' : 'SAFE'}`;
-    } else {
-      telemetryText = `Telemetry: ${activeCodeSnippet || 'loop() evaluating inputs -> OK'}`;
-    }
-
-    setSerialLogs(prev => [...prev.slice(-15), { timestamp: timeStr, text: telemetryText }]);
-  }, [tempC, humidity, distanceCm, lightLevel, soilMoisture, gasPpm, actuatorStates, activeCodeSnippet, activeComponentIds]);
+    const appendTelemetry = () => {
+      lastLogTimeRef.current = Date.now();
+      const now = new Date();
+      const timeStr = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0').slice(0, 2);
+      setSerialLogs(prev => appendSerialLog(prev, { timestamp: timeStr, text: telemetryTextRef.current }, SERIAL_LOG_CAP));
+    };
+    appendTelemetry();
+    const interval = setInterval(appendTelemetry, 1200);
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     if (terminalScrollRef.current) {

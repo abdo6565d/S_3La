@@ -4,16 +4,29 @@ import {
   RefreshCw, Play, Square, Terminal, X, Zap, Wifi, Layers
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import type { CircuitWire, PlacedComponent } from '../types/circuitWorkspace';
+import { deriveDht11ConnectionState } from './circuit-workspace/dht11Diagnostics';
 
 interface DHT11DiagnosticVisualizerModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Actual canvas, so the connected state matches the real wiring/readings. */
+  components?: PlacedComponent[];
+  wires?: CircuitWire[];
+  userCode?: string;
 }
 
 export const DHT11DiagnosticVisualizerModal: React.FC<DHT11DiagnosticVisualizerModalProps> = ({
   isOpen,
-  onClose
+  onClose,
+  components = [],
+  wires = [],
+  userCode = ''
 }) => {
+  // Connected state from the actual wiring (same net-following derivation
+  // as the wiring diagnostics), never from this modal's own sliders: if
+  // Serial is showing DHT readings, this must say Connected.
+  const connection = deriveDht11ConnectionState(components, wires, userCode);
   const [simTemp, setSimTemp] = useState<number>(24.5);
   const [simHumidity, setSimHumidity] = useState<number>(55.0);
   const [configuredPin, setConfiguredPin] = useState<string>('8');
@@ -24,6 +37,20 @@ export const DHT11DiagnosticVisualizerModal: React.FC<DHT11DiagnosticVisualizerM
   ]);
   const [packetCount, setPacketCount] = useState<number>(2);
   const [lastReadStatus, setLastReadStatus] = useState<'OK' | 'NaN_ERROR' | 'TIMEOUT'>('OK');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const dht = components.find(c => c.defId === 'dht11-sensor' || c.defId === 'dht11');
+    if (dht) {
+      const temp = Number(dht.properties?.sensorValue);
+      const humidity = Number(dht.properties?.humidity);
+      if (Number.isFinite(temp)) setSimTemp(temp);
+      if (Number.isFinite(humidity)) setSimHumidity(humidity);
+    }
+    const pinNumber = connection.pin2_data.replace(/^D/i, '');
+    if (/^\d+$/.test(pinNumber)) setConfiguredPin(pinNumber);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   // Simulation tick for serial stream packets
   useEffect(() => {
@@ -86,6 +113,19 @@ export const DHT11DiagnosticVisualizerModal: React.FC<DHT11DiagnosticVisualizerM
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Live connection state from the canvas wiring */}
+        <div className={cn(
+          "px-5 py-2.5 border-b border-slate-800 text-xs font-semibold flex items-center gap-2 shrink-0",
+          connection.connected ? "bg-emerald-500/10 text-emerald-300" : "bg-rose-500/10 text-rose-300"
+        )}>
+          {connection.connected ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+          {!connection.present
+            ? 'No DHT11 on the canvas yet — pick the DHT11 template or add one from the library.'
+            : connection.connected
+              ? `DHT11 Connected — VCC ${connection.pin1_vcc}, DATA ${connection.pin2_data} (sketch reads ${connection.codeTargetPin}), GND ${connection.pin4_gnd}${connection.hasPullUpResistor ? `, ${connection.pullUpResistorValue} pull-up fitted` : ''}.`
+              : `DHT11 Disconnected — VCC ${connection.pin1_vcc}, DATA ${connection.pin2_data} (sketch reads ${connection.codeTargetPin}), GND ${connection.pin4_gnd}. Check VCC->5V, GND->GND, DATA->${connection.codeTargetPin}.`}
         </div>
 
         {/* Body */}

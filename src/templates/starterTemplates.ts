@@ -1,4 +1,4 @@
-import { ResistorItem, ResistorValueCount, ConnectionMode } from '../constants';
+import type { ResistorItem, ResistorValueCount, ConnectionMode } from '../constants';
 
 export type TemplateCategory = 
   | 'All'
@@ -527,6 +527,47 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
         { pin: 'D13', component: 'Orange LED Anode', role: 'Control active status indicator' }
       ],
       logicSummary: 'Reads VRx (0-1023), maps to servo angle (0-180°), writes PWM pulse to servo, and lights orange LED.'
+    }
+  },
+  {
+    id: 'interrupt-button-counter',
+    name: 'Interrupt Button Counter (attachInterrupt)',
+    category: 'Basics & Digital I/O',
+    difficulty: 'Intermediate',
+    estimatedTime: '12 mins',
+    summary: 'Push button on interrupt pin D2 toggles an LED and counts presses inside an ISR — even while loop() is stuck in delay().',
+    description: 'Learn hardware interrupts with attachInterrupt(): a tactile push button wired to D2 with a 10kΩ pull-down resistor (pressed = HIGH) fires an Interrupt Service Routine on the RISING edge. The ISR toggles a red LED and increments a volatile counter instantly, even while loop() is sleeping in delay(2000) — something polling with digitalRead() would miss. Serial prints the press count each loop.',
+    learningObjectives: [
+      'Wire a push button to external-interrupt pin D2 with a 10kΩ pull-down resistor (pressed = HIGH)',
+      'Register an ISR with attachInterrupt(digitalPinToInterrupt(2), handler, RISING)',
+      'Share data between ISR and loop() safely with volatile variables',
+      'See why interrupts beat polling: presses are caught even during delay(2000)'
+    ],
+    tags: ['attachInterrupt', 'Interrupt', 'ISR', 'Push Button', 'volatile', 'D2'],
+    selectedComponentIds: ['uno', 'push-button', 'resistor', 'led', 'breadboard'],
+    componentCounts: { 'push-button': 1, resistor: 2, led: 1 },
+    ledColors: ['Red'],
+    resistorValueCounts: [
+      { value: '10kΩ', count: 1, label: 'Button Pull-Down' },
+      { value: '220Ω', count: 1, label: 'LED Current Limiter' }
+    ],
+    resistors: [
+      { id: 'R1', value: '10kΩ', label: 'Button Pull-Down' },
+      { id: 'R2', value: '220Ω', label: 'Red LED Resistor' }
+    ],
+    componentConnectionModes: {
+      'push-button': 'breadboard',
+      resistor: 'breadboard',
+      led: 'breadboard'
+    },
+    intent: 'Push button interrupt counter using attachInterrupt on digital pin 2 with 10k ohm pull-down resistor: each press toggles a red LED on pin 13 and increments a volatile counter printed to Serial, even during delay.',
+    circuitOverview: {
+      powerRails: '5V to Button terminal 1; GND through 10kΩ pull-down resistor to terminal 2 / D2 node',
+      pinAssignments: [
+        { pin: 'D2', component: 'Push Button Signal', role: 'External interrupt input (RISING edge, 10kΩ pull-down)' },
+        { pin: 'D13', component: 'Red LED Anode', role: 'LED toggled inside the ISR via 220Ω resistor' }
+      ],
+      logicSummary: 'attachInterrupt(digitalPinToInterrupt(2), onButtonPress, RISING): each press runs the ISR immediately — volatile pressCount++ and LED toggle — while loop() prints the count and sleeps in delay(2000).'
     }
   }
 ];

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
+import { deriveDht11ConnectionState } from './circuit-workspace/dht11Diagnostics';
 
 export interface DHT11PinConnectionState {
   pin1_vcc: string;       // e.g. '5V', 'GND', 'D8', 'D2', 'Disconnected'
@@ -56,7 +57,12 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
   const [showProtocolDetails, setShowProtocolDetails] = useState(false);
   const [fixAppliedBanner, setFixAppliedBanner] = useState(false);
 
-  // Inspect live circuit state from localStorage canvas if available
+  // Inspect live circuit state from localStorage canvas if available.
+  // Connection state comes from the shared net-following derivation, so
+  // it agrees with the simulation readings: a pull-up wire on DATA or a
+  // breadboard-rail path must not read as "Disconnected" (the old
+  // direct-wire scan overwrote DATA with 'Disconnected' for any wire
+  // whose far end was not the Uno itself).
   const detectedLiveState = useMemo<DHT11PinConnectionState>(() => {
     let state: DHT11PinConnectionState = {
       pin1_vcc: 'Disconnected',
@@ -71,67 +77,27 @@ export const DHT11WiringDiagnosticView: React.FC<DHT11WiringDiagnosticViewProps>
     try {
       const savedComponents = localStorage.getItem('steam_circuit_components');
       const savedWires = localStorage.getItem('steam_circuit_wires');
-      const savedCode = localStorage.getItem('steam_circuit_user_code') || '';
-
-      if (savedCode) {
-        const dhtMatch = savedCode.match(/#define\s+DHTPIN\s+([a-zA-Z0-9_]+)/i) ||
-                         savedCode.match(/DHT\s+[a-zA-Z0-9_]+\s*\(\s*([a-zA-Z0-9_]+)/i);
-        if (dhtMatch) {
-          state.codeTargetPin = dhtMatch[1].replace(/^d/i, 'D').toUpperCase();
-        }
-      }
+      // CircuitWorkspace saves the sketch under steam_circuit_code
+      // (steam_circuit_user_code was a stale key nothing writes).
+      const savedCode = localStorage.getItem('steam_circuit_code')
+        || localStorage.getItem('steam_circuit_user_code') || '';
 
       if (savedComponents && savedWires) {
-        const comps: any[] = JSON.parse(savedComponents);
-        const wires: any[] = JSON.parse(savedWires);
-
-        const dhtComp = comps.find(c => c.defId === 'dht11-sensor' || c.defId === 'dht11');
-        const unoComp = comps.find(c => c.defId === 'arduino-uno');
-
-        if (dhtComp && unoComp) {
-          const dhtWires = wires.filter(w => w.fromComponentId === dhtComp.id || w.toComponentId === dhtComp.id);
-
-          dhtWires.forEach(w => {
-            const isFromDht = w.fromComponentId === dhtComp.id;
-            const dhtPinId = (isFromDht ? w.fromPinId : w.toPinId).toLowerCase();
-            const otherCompId = isFromDht ? w.toComponentId : w.fromComponentId;
-            const otherPinId = (isFromDht ? w.toPinId : w.fromPinId).toLowerCase();
-
-            let targetEndpoint = 'Disconnected';
-            if (otherCompId === unoComp.id) {
-              if (otherPinId.includes('5v')) targetEndpoint = '5V';
-              else if (otherPinId.includes('3v') || otherPinId.includes('3.3')) targetEndpoint = '3.3V';
-              else if (otherPinId.includes('gnd')) targetEndpoint = 'GND';
-              else {
-                const dMatch = otherPinId.match(/d?([0-9]+)/i);
-                if (dMatch) targetEndpoint = `D${dMatch[1]}`;
-              }
-            }
-
-            if (dhtPinId === 'vcc' || dhtPinId === 'pin-1' || dhtPinId === '1') {
-              state.pin1_vcc = targetEndpoint;
-            } else if (dhtPinId === 'data' || dhtPinId === 'pin-2' || dhtPinId === '2' || dhtPinId === 'out' || dhtPinId === 'sig') {
-              state.pin2_data = targetEndpoint;
-            } else if (dhtPinId === 'nc' || dhtPinId === 'pin-3' || dhtPinId === '3') {
-              state.pin3_nc = targetEndpoint;
-            } else if (dhtPinId === 'gnd' || dhtPinId === 'pin-4' || dhtPinId === '4') {
-              state.pin4_gnd = targetEndpoint;
-            }
-          });
-
-          // Check if pull-up resistor is wired to data line
-          const hasResistor = wires.some(w => {
-            const touchesData = (w.fromComponentId === dhtComp.id && (w.fromPinId === 'data' || w.fromPinId === 'pin-2')) ||
-                                (w.toComponentId === dhtComp.id && (w.toPinId === 'data' || w.toPinId === 'pin-2'));
-            if (!touchesData) return false;
-            const otherId = w.fromComponentId === dhtComp.id ? w.toComponentId : w.fromComponentId;
-            const otherComp = comps.find(c => c.id === otherId);
-            return otherComp && (otherComp.defId.includes('resistor') || otherComp.category === 'basic');
-          });
-
-          state.hasPullUpResistor = hasResistor;
-          state.pullUpResistorValue = hasResistor ? '10kΩ' : 'none';
-        }
+        const derived = deriveDht11ConnectionState(
+          JSON.parse(savedComponents),
+          JSON.parse(savedWires),
+          savedCode,
+          targetCodeDhtPin,
+        );
+        state = {
+          pin1_vcc: derived.pin1_vcc,
+          pin2_data: derived.pin2_data,
+          pin3_nc: derived.pin3_nc,
+          pin4_gnd: derived.pin4_gnd,
+          hasPullUpResistor: derived.hasPullUpResistor,
+          pullUpResistorValue: derived.pullUpResistorValue,
+          codeTargetPin: derived.codeTargetPin
+        };
       }
     } catch {
       // ignore

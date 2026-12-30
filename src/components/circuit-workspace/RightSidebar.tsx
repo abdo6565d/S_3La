@@ -28,6 +28,8 @@ interface RightSidebarProps {
   onDeleteComponent: (compId: string) => void;
   userCode: string;
   onUpdateCode: (newCode: string) => void;
+  // Templates that ship a ready circuit place + wire it on the canvas.
+  onLoadTemplateCircuit?: (components: PlacedComponent[], wires: CircuitWire[]) => void;
   isSimulating: boolean;
   onTriggerCompile: () => void;
   onOpenLibraries?: () => void;
@@ -159,6 +161,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onDeleteComponent,
   userCode,
   onUpdateCode,
+  onLoadTemplateCircuit,
   isSimulating,
   onTriggerCompile,
   onOpenLibraries,
@@ -192,15 +195,20 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleSelectTemplate = (templateId: string) => {
+  const handleSelectTemplate = (templateId: string, language: 'cpp' | 'python' = codeLanguage) => {
     setSelectedTemplateId(templateId);
     const tmpl = STARTER_CODE_TEMPLATES.find(t => t.id === templateId);
     if (tmpl) {
-      if (codeLanguage === 'python') {
+      if (language === 'python') {
         // Python equivalent starter
         onUpdateCode(generatePythonVersion(tmpl.id));
       } else {
         onUpdateCode(tmpl.code);
+        // Ready-circuit templates (e.g. attachInterrupt) also place and
+        // wire their components so the sketch runs without manual wiring.
+        if (tmpl.circuit && onLoadTemplateCircuit) {
+          onLoadTemplateCircuit(tmpl.circuit.components, tmpl.circuit.wires);
+        }
       }
     }
   };
@@ -799,7 +807,7 @@ while True:
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center bg-slate-950 rounded-lg p-0.5 border border-slate-800 text-xs">
                 <button
-                  onClick={() => { setCodeLanguage('cpp'); handleSelectTemplate(selectedTemplateId); }}
+                  onClick={() => { setCodeLanguage('cpp'); handleSelectTemplate(selectedTemplateId, 'cpp'); }}
                   className={cn(
                     "px-2.5 py-1 rounded font-semibold transition-all",
                     codeLanguage === 'cpp' ? "bg-sky-500 text-white" : "text-slate-400 hover:text-slate-200"
@@ -808,7 +816,7 @@ while True:
                   C++ (Arduino)
                 </button>
                 <button
-                  onClick={() => { setCodeLanguage('python'); handleSelectTemplate(selectedTemplateId); }}
+                  onClick={() => { setCodeLanguage('python'); handleSelectTemplate(selectedTemplateId, 'python'); }}
                   className={cn(
                     "px-2.5 py-1 rounded font-semibold transition-all",
                     codeLanguage === 'python' ? "bg-sky-500 text-white" : "text-slate-400 hover:text-slate-200"

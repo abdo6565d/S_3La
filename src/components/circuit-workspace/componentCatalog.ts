@@ -1,4 +1,4 @@
-import type { ComponentDefinition, WorkspaceCategory } from '../../types/circuitWorkspace';
+import type { CircuitWire, ComponentDefinition, PlacedComponent, WorkspaceCategory } from '../../types/circuitWorkspace';
 
 export const COMPONENT_CATEGORIES: { id: WorkspaceCategory; name: string; description: string }[] = [
   { id: 'microcontrollers', name: 'Microcontrollers', description: 'Programmable brain boards & dev kits' },
@@ -1067,7 +1067,24 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
   }
 ];
 
-export const STARTER_CODE_TEMPLATES = [
+export interface StarterCodeTemplate {
+  id: string;
+  title: string;
+  description: string;
+  language: string;
+  code: string;
+  /**
+   * Optional ready circuit: when present, selecting the template also
+   * places and wires these components on the canvas (replacing it;
+   * undo restores the previous canvas), so the sketch runs as-is.
+   */
+  circuit?: {
+    components: PlacedComponent[];
+    wires: CircuitWire[];
+  };
+}
+
+export const STARTER_CODE_TEMPLATES: StarterCodeTemplate[] = [
   {
     id: 'ultrasonic-radar',
     title: 'Ultrasonic Distance Radar & LED Alarm',
@@ -1306,9 +1323,13 @@ void loop() {
   {
     id: 'dht11-climate',
     title: 'DHT11 Climate Sensor (Temp & Humidity + LED)',
-    description: 'Reads ambient temperature (°C) and humidity (%) from DHT11 single-wire sensor and controls LED indicator.',
+    description: 'Ready circuit placed & wired for you: DHT11 VCC->5V, GND->GND, DATA->D8 with a 10kΩ pull-up to 5V, plus LED on D11. Reads temperature (°C) and humidity (%); move the DHT11 sliders and watch Serial.',
     language: 'cpp',
     code: `// --- STEAM Lab: DHT11 Climate Sensor & LED ---
+// WIRING (placed & wired for you when you pick this template):
+//   DHT11 VCC -> Arduino 5V, GND -> Arduino GND, DATA -> Arduino D8
+//   10k ohm pull-up resistor between DATA and 5V
+//   LED: D11 -> 220 ohm resistor -> LED anode (+), cathode (-) -> GND
 #include <DHT.h>
 
 #define DHTPIN 8       // DHT11 DATA pin connected to Arduino Pin 8
@@ -1351,7 +1372,27 @@ void loop() {
     digitalWrite(ledPin, LOW);  // Turn LED OFF
   }
 }
-`
+`,
+    circuit: {
+      components: [
+        { id: 'comp-uno-dht', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 60, y: 120, rotation: 0, properties: { operatingVoltage: '5V' } },
+        { id: 'comp-dht11', defId: 'dht11-sensor', name: 'DHT11 Temp & Humidity', category: 'sensors', x: 400, y: 70, rotation: 0, properties: { sensorValue: 25, humidity: 55 } },
+        { id: 'comp-r10k-dht', defId: 'resistor-10k', name: 'Resistor (10kΩ)', category: 'basic', x: 400, y: 230, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
+        { id: 'comp-r220-dht', defId: 'resistor-220', name: 'Resistor (220Ω)', category: 'basic', x: 560, y: 230, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
+        { id: 'comp-led-dht', defId: 'led-5mm', name: 'LED (5mm)', category: 'output', x: 620, y: 70, rotation: 0, properties: { color: 'Red', state: 'OFF', blinkRateMs: 500 } }
+      ],
+      wires: [
+        { id: 'wire-dht-1', fromComponentId: 'comp-dht11', fromPinId: 'vcc', toComponentId: 'comp-uno-dht', toPinId: '5v', color: '#ef4444' },
+        { id: 'wire-dht-2', fromComponentId: 'comp-dht11', fromPinId: 'gnd', toComponentId: 'comp-uno-dht', toPinId: 'gnd-1', color: '#0f172a' },
+        { id: 'wire-dht-3', fromComponentId: 'comp-dht11', fromPinId: 'data', toComponentId: 'comp-uno-dht', toPinId: 'd8', color: '#0284c7' },
+        // 10kΩ pull-up: DATA -> resistor -> 5V (single-wire bus idle HIGH)
+        { id: 'wire-dht-4', fromComponentId: 'comp-dht11', fromPinId: 'data', toComponentId: 'comp-r10k-dht', toPinId: 'pin-a', color: '#0284c7' },
+        { id: 'wire-dht-5', fromComponentId: 'comp-r10k-dht', fromPinId: 'pin-b', toComponentId: 'comp-uno-dht', toPinId: '5v', color: '#ef4444' },
+        { id: 'wire-dht-6', fromComponentId: 'comp-uno-dht', fromPinId: 'd11', toComponentId: 'comp-r220-dht', toPinId: 'pin-a', color: '#3b82f6' },
+        { id: 'wire-dht-7', fromComponentId: 'comp-r220-dht', fromPinId: 'pin-b', toComponentId: 'comp-led-dht', toPinId: 'anode', color: '#3b82f6' },
+        { id: 'wire-dht-8', fromComponentId: 'comp-led-dht', fromPinId: 'cathode', toComponentId: 'comp-uno-dht', toPinId: 'gnd-2', color: '#0f172a' }
+      ]
+    }
   },
   {
     id: 'rfid-access',
@@ -1492,5 +1533,73 @@ void loop() {
   delay(100);
 }
 `
+  },
+  {
+    id: 'attach-interrupt-button',
+    title: 'Interrupt Button Counter (attachInterrupt, D2 + LED)',
+    description: 'Ready circuit placed & wired for you: push button on interrupt pin D2 (10kΩ pull-down, pressed = HIGH) toggles the LED and counts presses inside the ISR — even while loop() is stuck in delay(2000). Press the button on the canvas and watch Serial.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: attachInterrupt Button Counter ---
+// WIRING (placed & wired for you when you pick this template):
+//   Push button: one side -> 5V, other side -> D2 and -> 10k ohm
+//                resistor -> GND (pull-down: released = LOW,
+//                pressed = HIGH, so the edge we want is RISING)
+//   LED: D13 -> 220 ohm resistor -> LED anode (+), cathode (-) -> GND
+//
+// loop() below is deliberately lazy: it prints, then sleeps in
+// delay(2000). A normal digitalRead() check would miss presses
+// during that sleep. The interrupt does not: the moment D2 rises,
+// onButtonPress() runs immediately, toggles the LED and counts.
+
+const int BUTTON_PIN = 2;  // D2 is an external-interrupt pin on Uno
+const int LED_PIN = 13;
+
+// Shared between the ISR and loop(), so both must be volatile:
+// the compiler may not cache them, they can change at any moment.
+volatile int pressCount = 0;
+volatile bool ledOn = false;
+
+// Interrupt Service Routine (ISR): keep it short — no Serial,
+// no delay() in here. Just count and toggle.
+void onButtonPress() {
+  pressCount++;
+  ledOn = !ledOn;
+  digitalWrite(LED_PIN, ledOn ? HIGH : LOW);
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(BUTTON_PIN, INPUT); // external 10k pull-down holds D2 LOW
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, LOW);
+  attachInterrupt(digitalPinToInterrupt(2), onButtonPress, RISING);
+  Serial.println("Interrupt ready: press the button on D2!");
+}
+
+void loop() {
+  Serial.print("Presses: ");
+  Serial.println(pressCount);
+  Serial.println("loop() sleeping in delay(2000) - press now, LED still toggles!");
+  delay(2000); // the ISR fires even while we are stuck here
+}
+`,
+    circuit: {
+      components: [
+        { id: 'comp-uno-int', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 60, y: 120, rotation: 0, properties: { operatingVoltage: '5V' } },
+        { id: 'comp-btn-int', defId: 'push-button', name: 'Tactile Push Button', category: 'basic', x: 400, y: 70, rotation: 0, properties: { isPressed: false, pullMode: 'Pull-down', sensorValue: 0 } },
+        { id: 'comp-r10k-int', defId: 'resistor-10k', name: 'Resistor (10kΩ)', category: 'basic', x: 400, y: 220, rotation: 0, properties: { resistance: '10kΩ', resistanceValue: 10, resistanceUnit: 'kΩ' } },
+        { id: 'comp-r220-int', defId: 'resistor-220', name: 'Resistor (220Ω)', category: 'basic', x: 560, y: 220, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
+        { id: 'comp-led-int', defId: 'led-5mm', name: 'LED (5mm)', category: 'output', x: 620, y: 70, rotation: 0, properties: { color: 'Red', state: 'OFF', blinkRateMs: 500 } }
+      ],
+      wires: [
+        { id: 'wire-int-1', fromComponentId: 'comp-uno-int', fromPinId: '5v', toComponentId: 'comp-btn-int', toPinId: 'pin-1a', color: '#ef4444' },
+        { id: 'wire-int-2', fromComponentId: 'comp-btn-int', fromPinId: 'pin-2a', toComponentId: 'comp-uno-int', toPinId: 'd2', color: '#eab308' },
+        { id: 'wire-int-3', fromComponentId: 'comp-btn-int', fromPinId: 'pin-2b', toComponentId: 'comp-r10k-int', toPinId: 'pin-a', color: '#eab308' },
+        { id: 'wire-int-4', fromComponentId: 'comp-r10k-int', fromPinId: 'pin-b', toComponentId: 'comp-uno-int', toPinId: 'gnd-1', color: '#0f172a' },
+        { id: 'wire-int-5', fromComponentId: 'comp-uno-int', fromPinId: 'd13', toComponentId: 'comp-r220-int', toPinId: 'pin-a', color: '#3b82f6' },
+        { id: 'wire-int-6', fromComponentId: 'comp-r220-int', fromPinId: 'pin-b', toComponentId: 'comp-led-int', toPinId: 'anode', color: '#3b82f6' },
+        { id: 'wire-int-7', fromComponentId: 'comp-led-int', fromPinId: 'cathode', toComponentId: 'comp-uno-int', toPinId: 'gnd-2', color: '#0f172a' }
+      ]
+    }
   }
 ];
