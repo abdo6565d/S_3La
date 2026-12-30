@@ -4,7 +4,7 @@
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { pingDevice } = require('./device-stats.cjs');
+const { pingDevice, startHeartbeat } = require('./device-stats.cjs');
 
 const SPLASH_MS = 3300; // approved transparent reveal animation is 3s
 let mainWindow = null;
@@ -182,7 +182,11 @@ if (!gotLock) {
   app.whenReady().then(() => {
     // Silent host-only install/active counter; nothing is shown to users.
     if (app.isPackaged) {
-      void pingDevice({ userDataDir: app.getPath('userData'), appVersion: app.getVersion() });
+      const statsOpts = { userDataDir: app.getPath('userData'), appVersion: app.getVersion() };
+      void pingDevice(statsOpts);
+      // Silent 5-minute heartbeat while running, so the host-only admin
+      // stats can show who is actively using the app right now.
+      startHeartbeat(statsOpts);
     }
     createSplash();
     createMain();

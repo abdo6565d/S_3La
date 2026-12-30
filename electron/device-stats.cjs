@@ -1,5 +1,6 @@
 // Private, silent install/active-device counter for the host only.
-// Nothing is shown in the app. On each launch of an installed build we send
+// Nothing is shown in the app. On each launch of an installed build, and
+// every 5 minutes while it stays open (heartbeat), we send
 // only a random device id (generated once and kept in userData) and the app
 // version to Supabase. No name, email, IP handling, or personal data here.
 // The anon key is the public key already used by the Mindivora website;
@@ -27,13 +28,13 @@ function getOrCreateDeviceId(userDataDir) {
   return id;
 }
 
-async function pingDevice({ userDataDir, appVersion, fetchImpl = fetch }) {
+async function sendPing(rpc, { userDataDir, appVersion, fetchImpl = fetch }) {
   try {
     const deviceId = getOrCreateDeviceId(userDataDir);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/steamivora_ping`, {
+      await fetchImpl(`${SUPABASE_URL}/rest/v1/rpc/${rpc}`, {
         method: 'POST',
         headers: {
           apikey: SUPABASE_ANON_KEY,
@@ -52,4 +53,20 @@ async function pingDevice({ userDataDir, appVersion, fetchImpl = fetch }) {
   }
 }
 
-module.exports = { getOrCreateDeviceId, pingDevice };
+function pingDevice(opts) { return sendPing('steamivora_ping', opts); }
+function heartbeatDevice(opts) { return sendPing('steamivora_heartbeat', opts); }
+
+// While the installed app is running, quietly refresh last_seen every
+// 5 minutes so the host can tell who is actively using it right now.
+// Same minimal payload (random id + version), silent on failure.
+// Returns a stop function. Timer is unref'd: it never keeps the app alive.
+const HEARTBEAT_MS = 5 * 60 * 1000;
+function startHeartbeat({ userDataDir, appVersion, fetchImpl = fetch, intervalMs = HEARTBEAT_MS, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval }) {
+  const timer = setIntervalImpl(() => {
+    void heartbeatDevice({ userDataDir, appVersion, fetchImpl });
+  }, intervalMs);
+  if (timer && typeof timer.unref === 'function') timer.unref();
+  return () => clearIntervalImpl(timer);
+}
+
+module.exports = { getOrCreateDeviceId, pingDevice, heartbeatDevice, startHeartbeat, HEARTBEAT_MS };
