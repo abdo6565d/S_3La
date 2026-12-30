@@ -53,14 +53,32 @@ function setupAutoUpdate() {
   if (!app.isPackaged) return; // updates only make sense for installed builds
   try {
     const { autoUpdater } = require('electron-updater');
-    autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    // Never download or install without asking the user first.
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = false;
+    let promptedVersion = null;
+    autoUpdater.on('update-available', async (info) => {
+      if (promptedVersion === info.version) return;
+      promptedVersion = info.version;
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        title: 'Steamivora update',
+        message: `في update جديد نزل (Steamivora ${info.version})، تحب نعمل update ولا لأ؟`,
+        detail: 'لو وافقت هننزّل التحديث في الخلفية، ومش هيتثبّت غير لما تأكّد إعادة التشغيل.',
+        buttons: ['أيوة، اعمل update', 'لأ، مش دلوقتي'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0) {
+        autoUpdater.downloadUpdate().catch((e) => console.error('Update download failed:', e && e.message));
+      }
+    });
     autoUpdater.on('update-downloaded', async (info) => {
       const { response } = await dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: 'Steamivora update ready',
         message: `Steamivora ${info.version} has been downloaded.`,
-        detail: 'Restart now to install the update, or keep working and it will install when you close the app.',
+        detail: 'Restart now to install the update, or keep working and install it later — it will not install on its own.',
         buttons: ['Restart now', 'Later'],
         defaultId: 0,
         cancelId: 1,
