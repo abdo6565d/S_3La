@@ -8,11 +8,9 @@
  *    real engine runs that exact circuit+code: pressing the button while
  *    loop() is inside delay(2000) toggles the LED via the ISR and the
  *    Serial count increments.
- *  - Guided STARTER_TEMPLATES has the matching starter entry.
  */
 import { CircuitPhysicsEngine, resetSimulationSession } from '../src/lib/sim/engine.ts';
 import { STARTER_CODE_TEMPLATES, WORKSPACE_COMPONENTS } from '../src/components/circuit-workspace/componentCatalog.ts';
-import { STARTER_TEMPLATES } from '../src/templates/starterTemplates.ts';
 
 let passed = 0;
 let failed = 0;
@@ -113,22 +111,6 @@ step(2);
 check('second press toggles LED back OFF via ISR', !result.elementStates[ledId].isPowered);
 step(20);
 check('Serial reports Presses: 2', printed.includes('Presses: 2'), printed.join(' | '));
-
-/* ---------------- Guided starter template entry ------------------ */
-console.log('guided starterTemplates entry');
-const guided = STARTER_TEMPLATES.find((t) => t.id === 'interrupt-button-counter');
-check('guided entry exists', !!guided);
-check('guided entry selects button+LED+2 resistors',
-  guided.selectedComponentIds.includes('push-button') &&
-  guided.selectedComponentIds.includes('led') &&
-  guided.componentCounts.resistor === 2 &&
-  guided.resistorValueCounts.some((r) => r.value === '10kΩ') &&
-  guided.resistorValueCounts.some((r) => r.value === '220Ω'));
-check('guided entry assigns button to D2 interrupt + LED to D13',
-  guided.circuitOverview.pinAssignments.some((p) => p.pin === 'D2' && /interrupt/i.test(p.role)) &&
-  guided.circuitOverview.pinAssignments.some((p) => p.pin === 'D13'));
-check('guided intent/logic name attachInterrupt + volatile',
-  /attachInterrupt/.test(guided.intent) && /volatile/.test(guided.circuitOverview.logicSummary));
 
 console.log(`\nattachInterrupt template: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

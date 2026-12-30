@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
 import { 
   Play, Square, Save, Settings, RotateCcw, ZoomIn, ZoomOut, Maximize2, Minimize2,
-  Check, Sparkles, Grid, Eye, Code, Sliders, AlertCircle, Keyboard, Shield, BookOpen,
-  PanelLeft, PanelRight, Sun, Moon, Undo2, Redo2, LogIn, LogOut, User as UserIcon, Activity, FolderOpen
+  Check, Grid, Keyboard, BookOpen,
+  PanelLeft, PanelRight, Sun, Moon, Undo2, Redo2
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { STEAMIVORA_LOGO_DATA_URI } from './steamivoraLogo';
-import { UserAccount } from '../../types/auth';
 
 interface TopNavBarProps {
   projectTitle: string;
@@ -29,10 +28,6 @@ interface TopNavBarProps {
   onOpenSettings: () => void;
   onOpenShortcuts?: () => void;
   onOpenLibraries?: () => void;
-  onOpenDhtDiagnostics?: () => void;
-  onSwitchView?: () => void;
-  activeView?: 'canvas' | 'guide';
-  onNavigateTab?: (tab: 'circuit-workspace' | 'admin-accounts' | 'wiring' | 'saved' | 'context' | 'activity') => void;
   isLeftSidebarOpen?: boolean;
   isRightSidebarOpen?: boolean;
   onToggleLeftSidebar?: () => void;
@@ -44,11 +39,6 @@ interface TopNavBarProps {
   canRedo?: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
-  currentUser?: UserAccount | null;
-  onOpenSignIn?: () => void;
-  onSignOut?: () => void;
-  onOpenAdminAccounts?: () => void;
-  onOpenProjects?: () => void;
 }
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({
@@ -72,10 +62,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onOpenSettings,
   onOpenShortcuts,
   onOpenLibraries,
-  onOpenDhtDiagnostics,
-  onSwitchView,
-  activeView = 'canvas',
-  onNavigateTab,
   isLeftSidebarOpen = true,
   isRightSidebarOpen = true,
   onToggleLeftSidebar,
@@ -87,15 +73,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   canRedo,
   onUndo,
   onRedo,
-  currentUser,
-  onOpenSignIn,
-  onSignOut,
-  onOpenAdminAccounts,
-  onOpenProjects
 }) => {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [tempTitle, setTempTitle] = useState(projectTitle);
-  const [isPlatformMenuOpen, setIsPlatformMenuOpen] = useState(false);
 
   const handleTitleSubmit = () => {
     setIsEditingTitle(false);
@@ -110,68 +90,14 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
     <header className="h-16 bg-[linear-gradient(90deg,#03081f,#0a1a3f_55%,#050f2d)] border-b-2 border-[#ff5a00]/80 px-4 flex items-center justify-between select-none z-30 shrink-0">
       {/* Left: Branding & Project Title */}
       <div className="flex items-center gap-3">
-        {/* STEAM Platform Branding */}
-        <div className="relative">
-          <button aria-label="Click to switch STEAM platform tools" 
-            onClick={() => setIsPlatformMenuOpen(!isPlatformMenuOpen)} aria-haspopup="menu" aria-expanded={isPlatformMenuOpen}
-            className="flex items-center gap-2 pr-3 border-r border-[#22335f] hover:opacity-90 transition-opacity text-left"
-            title="Click to switch STEAM platform tools"
-          >
-            {/* Steamivora logo: approved brand artwork, branding only (no external link) */}
-            <img
-              src={STEAMIVORA_LOGO_DATA_URI}
-              alt="Steamivora"
-              className="h-[56px] w-[113px] min-w-[113px] object-contain shrink-0 block"
-              draggable={false}
-            />
-          </button>
-
-          {/* Platform Nav Menu Dropdown */}
-          {isPlatformMenuOpen && onNavigateTab && (
-            <div role="menu" aria-label="STEAM platform tools"
-              className="absolute top-12 left-0 w-52 bg-[#0a1533] border border-[#2a3d70] rounded-xl p-1.5 shadow-2xl z-50 animate-in fade-in zoom-in-95"
-              onClick={() => setIsPlatformMenuOpen(false)}
-            >
-              <div className="px-2 py-1 text-[10px] font-bold text-[#aebadd] uppercase tracking-wider">
-                STEAM Platform Tools
-              </div>
-              <button
-                onClick={() => onNavigateTab('circuit-workspace')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#ff8a3d] bg-[#ff5a00]/10"
-              >
-                <span>Circuit Workspace</span>
-                <span className="text-[9px] bg-[#ff5a00]/15 px-1 py-0.2 rounded font-mono">Canvas</span>
-              </button>
-              <button
-                onClick={() => onNavigateTab('wiring')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[#c3cdea] hover:text-white hover:bg-white/10"
-              >
-                <span>Guided Wiring</span>
-                <span className="text-[9px] text-[#aebadd] font-mono">Rules</span>
-              </button>
-              <button
-                onClick={() => onNavigateTab('saved')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[#c3cdea] hover:text-white hover:bg-white/10"
-              >
-                <span>Saved Projects</span>
-                <span className="text-[9px] text-[#aebadd] font-mono">Files</span>
-              </button>
-              <button
-                onClick={() => onNavigateTab('context')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[#c3cdea] hover:text-white hover:bg-white/10"
-              >
-                <span>Context Engine</span>
-                <span className="text-[9px] text-[#aebadd] font-mono">Real-World</span>
-              </button>
-              <button
-                onClick={() => onNavigateTab('activity')}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[#c3cdea] hover:text-white hover:bg-white/10"
-              >
-                <span>Level-Up Activities</span>
-                <span className="text-[9px] text-[#aebadd] font-mono">Quizzes</span>
-              </button>
-            </div>
-          )}
+        {/* Steamivora logo: approved brand artwork, branding only (no external link) */}
+        <div className="flex items-center pr-3 border-r border-[#22335f]">
+          <img
+            src={STEAMIVORA_LOGO_DATA_URI}
+            alt="Steamivora"
+            className="h-[56px] w-[113px] min-w-[113px] object-contain shrink-0 block"
+            draggable={false}
+          />
         </div>
 
         {/* Project Title (Editable) */}
@@ -205,33 +131,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           )}
         </div>
 
-        {/* Switch View (Visual Canvas vs Guided Walkthrough) */}
-        {onSwitchView && (
-          <div className="hidden lg:flex items-center bg-[#0a1533]/10 rounded-lg p-0.5 border border-[#22335f] text-xs ml-2">
-            <button
-              onClick={onSwitchView}
-              className={cn(
-                "px-2.5 py-1 rounded font-medium transition-all",
-                activeView === 'canvas' 
-                  ? "bg-[#ff5a00] text-white shadow-sm" 
-                  : "text-[#aebadd] hover:text-white"
-              )}
-            >
-              Interactive Canvas
-            </button>
-            <button
-              onClick={onSwitchView}
-              className={cn(
-                "px-2.5 py-1 rounded font-medium transition-all",
-                activeView === 'guide' 
-                  ? "bg-[#ff5a00] text-white shadow-sm" 
-                  : "text-[#aebadd] hover:text-white"
-              )}
-            >
-              Guided Wiring
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Center: Canvas Controls (Zoom, Grid, Reset) */}
@@ -394,18 +293,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
       {/* Right: Actions (Save, Compile/Run Simulation, Settings) */}
       <div className="flex items-center gap-2.5">
-        {/* Saved projects library (save / search / open / delete) */}
-        {onOpenProjects && (
-          <button aria-label="My saved projects: save this circuit, search, open or delete projects"
-            onClick={onOpenProjects}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#12265c] hover:bg-[#1a3575] border border-[#2a3d70] text-white text-xs font-bold transition-all shadow-sm"
-            title="My saved projects: save this circuit, search, open or delete projects"
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-[#ffb37a]" />
-            <span>Projects</span>
-          </button>
-        )}
-
         {/* Save Button */}
         <button aria-label="Save project state to local database"
           onClick={onSave}
@@ -474,70 +361,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               ZIP
             </span>
           </button>
-        )}
-
-        {/* DHT11 Diagnostic Visualizer Launcher */}
-        {onOpenDhtDiagnostics && (
-          <button aria-label="Open DHT11 Diagnostic Visualizer & Dual-Stream Decoder"
-            onClick={onOpenDhtDiagnostics}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0a1533] hover:bg-white/10 border border-[#2a3d70] text-white hover:text-white text-xs font-semibold transition-all shadow-xs cursor-pointer"
-            title="Open DHT11 Diagnostic Visualizer & Dual-Stream Decoder"
-          >
-            <Activity className="w-3.5 h-3.5 text-[#ff8a3d]" />
-            <span className="hidden sm:inline">DHT Diag</span>
-            <span className="text-[10px] bg-[#ff5a00]/10 text-white px-1.5 py-0.2 rounded font-mono font-bold">
-              LIVE
-            </span>
-          </button>
-        )}
-
-        {/* User Auth Section */}
-        {currentUser ? (
-          <div className="flex items-center gap-2 pl-2 border-l border-[#22335f]">
-            <div className="flex items-center gap-2 bg-white/10 border border-[#2a3d70]/80 px-2.5 py-1 rounded-lg">
-              <div className={`w-6 h-6 rounded-md flex items-center justify-center text-white font-bold text-xs ${
-                currentUser.role === 'admin' ? 'bg-[#12265c]' : 'bg-[#ff5a00]'
-              }`}>
-                {currentUser.role === 'admin' ? <Shield className="w-3.5 h-3.5" /> : <UserIcon className="w-3.5 h-3.5" />}
-              </div>
-              <div className="hidden md:block text-left leading-tight">
-                <div className="text-xs font-bold text-white truncate max-w-[100px]">{currentUser.name}</div>
-                <div className="text-[9px] uppercase font-mono text-[#aebadd]">{currentUser.role}</div>
-              </div>
-            </div>
-
-            {currentUser.role === 'admin' && onOpenAdminAccounts && (
-              <button aria-label="Configure User Accounts"
-                onClick={onOpenAdminAccounts}
-                className="px-2.5 py-1.5 rounded-lg bg-[#0a1533] hover:bg-white/10 border border-[#2a3d70] text-white hover:text-white text-xs font-semibold transition-all flex items-center gap-1"
-                title="Configure User Accounts"
-              >
-                <Shield className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">Accounts</span>
-              </button>
-            )}
-
-            {onSignOut && (
-              <button aria-label={`Sign Out (${currentUser.username})`}
-                onClick={onSignOut}
-                className="p-2 rounded-lg bg-white/10 hover:bg-rose-500/20 text-[#aebadd] hover:text-rose-600 border border-[#2a3d70] transition-colors"
-                title={`Sign Out (${currentUser.username})`}
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        ) : (
-          onOpenSignIn && (
-            <button aria-label="Sign In to account"
-              onClick={onOpenSignIn}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#ff5a00] to-[#e64a00] hover:from-[#ff6d1f] hover:to-[#f05200] text-white text-xs font-bold shadow-md shadow-[#ff5a00]/25 transition-all"
-              title="Sign In to account"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Sign In</span>
-            </button>
-          )
         )}
 
         {/* Keyboard Shortcuts Button */}
