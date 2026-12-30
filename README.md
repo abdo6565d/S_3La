@@ -68,3 +68,5 @@ npm test
 Known limits: DC steady-state only (no capacitor/inductor transients),
 educational component models (not SPICE), and an Arduino C++ subset
 (no classes/templates; arrays and functions are supported).
+
+PIR HC-SR501 has board SENS range (3-7 m), TIME hold, person distance/motion; piezo buzzer sounds via Web Audio at the tone/PWM frequency with mute/volume. Custom components were removed.
