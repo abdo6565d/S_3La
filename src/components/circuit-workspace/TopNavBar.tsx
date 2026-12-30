@@ -5,8 +5,8 @@ import {
   PanelLeft, PanelRight, Sun, Moon, Undo2, Redo2, LogIn, LogOut, User as UserIcon, Activity, FolderOpen
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { STEAMIVORA_LOGO_DATA_URI } from './steamivoraLogo';
 import { UserAccount } from '../../types/auth';
-import { MINDIVORA_LOGO_DATA_URI } from './mindivoraLogo';
 
 interface TopNavBarProps {
   projectTitle: string;
@@ -117,11 +117,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             className="flex items-center gap-2 pr-3 border-r border-slate-200 hover:opacity-90 transition-opacity text-left"
             title="Click to switch STEAM platform tools"
           >
-            {/* Mindivora logo: transparent, large and clear, branding only (no external link) */}
+            {/* Steamivora logo: approved brand artwork, branding only (no external link) */}
             <img
-              src={MINDIVORA_LOGO_DATA_URI}
-              alt="Mindivora"
-              className="h-[46px] w-[74px] object-contain shrink-0 block"
+              src={STEAMIVORA_LOGO_DATA_URI}
+              alt="Steamivora"
+              className="h-[48px] w-[97px] min-w-[97px] rounded-lg object-cover shrink-0 block shadow-md shadow-[#16324a]/30"
               draggable={false}
             />
           </button>

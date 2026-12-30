@@ -5,6 +5,7 @@ import {
   GraduationCap, Cpu, Shield, Box
 } from 'lucide-react';
 import CircuitWorkspace from './components/circuit-workspace/CircuitWorkspace';
+import { STEAMIVORA_LOGO_DATA_URI } from './components/circuit-workspace/steamivoraLogo';
 import LineFollower3D from './components/LineFollower3D';
 import WiringBridge from './components/WiringBridge';
 import ContextEngine from './components/ContextEngine';
@@ -21,13 +22,6 @@ import { TimerProvider } from './context/TimerContext';
 import FloatingTimer from './components/FloatingTimer';
 import { fetchServerShare, deserializeProjectState } from './lib/shareProject';
 
-const Logo = ({ className }: { className?: string }) => (
-  <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M12 3L21 12L12 21L3 12L12 3Z" />
-    <path d="M12 8L16 12L12 16L8 12L12 8Z" />
-    <path d="M10 12h4" />
-  </svg>
-);
 
 
 const ModeSwitch = ({ mode, onMode }: { mode: '2d' | '3d'; onMode: (m: '2d' | '3d') => void }) => (
@@ -331,10 +325,7 @@ export default function App() {
         {/* Mobile Header */}
         <header className="md:hidden bg-lab-card border-b border-lab-border p-4 flex items-center justify-between sticky top-0 z-50">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-lab-accent rounded flex items-center justify-center">
-              <Logo className="text-white w-5 h-5" />
-            </div>
-            <h1 className="font-bold text-sm tracking-tight">STEAM LAB</h1>
+            <img src={STEAMIVORA_LOGO_DATA_URI} alt="Steamivora" className="h-10 w-[80px] min-w-[80px] rounded-lg object-cover" draggable={false} />
           </div>
           <button type="button" aria-label={isSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={isSidebarOpen} aria-controls="app-sidebar" onClick={() => setIsSidebarOpen(!isSidebarOpen)}>
             {isSidebarOpen ? <X /> : <Menu />}
@@ -348,13 +339,7 @@ export default function App() {
         )}>
           <div className="p-6 flex flex-col h-full">
             <div className="hidden md:flex items-center gap-3 mb-10">
-              <div className="w-10 h-10 bg-lab-accent rounded-lg flex items-center justify-center shadow-lg shadow-lab-accent/20">
-                <Logo className="text-white w-6 h-6" />
-              </div>
-              <div>
-                <h1 className="font-bold text-lg leading-none">STEAM</h1>
-                <span className="text-[10px] text-lab-muted font-bold tracking-widest uppercase">Lab</span>
-              </div>
+              <img src={STEAMIVORA_LOGO_DATA_URI} alt="Steamivora" className="w-full max-w-[210px] rounded-xl object-cover shadow-lg shadow-lab-accent/20" draggable={false} />
             </div>
 
             <nav aria-label="STEAM Lab sections" className="space-y-1 flex-1">

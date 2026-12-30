@@ -308,7 +308,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             R3
           </text>
           <text x="96" y="63" fill={SILK_DIM} fontSize="6.5" fontFamily="monospace" letterSpacing="1.6">
-            MINDIVORA STEAM LAB
+            STEAMIVORA LAB
           </text>
           <circle cx="206" cy="42" r="3.4" fill={onLed ? '#34d399' : '#14532d'} className={onLed ? 'animate-pulse' : ''} />
           {silk(206, 35, 'ON', 6)}
@@ -1286,7 +1286,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             <text key={`nb${c}`} x={colX(spec, c)} y="172" fill="#8a8578" fontSize="6" fontFamily="monospace" textAnchor="middle">{c}</text>
           ))}
           <text x={spec.width / 2} y="110" fill={ORANGE} fontSize="6.5" fontWeight="900" fontFamily="monospace" letterSpacing="2" textAnchor="middle">
-            MINDIVORA · {component.defId === 'breadboard-full' ? 'MB-102 FULL · 830' : 'MB-102 · 400'}
+            STEAMIVORA · {component.defId === 'breadboard-full' ? 'MB-102 FULL · 830' : 'MB-102 · 400'}
           </text>
         </svg>
       );
@@ -1322,7 +1322,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
             ALKALINE
           </text>
           <text x="50" y="108" fill={ORANGE} fontSize="7" fontWeight="900" fontFamily="monospace" letterSpacing="1.6" textAnchor="middle">
-            MINDIVORA
+            STEAMIVORA
           </text>
         </svg>
       );
@@ -1418,7 +1418,7 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
           ))}
           <rect x="14" y="13" width="122" height="164" rx="12" fill="#1c2733" stroke="#0d151d" strokeWidth="2" />
           <text x="75" y="26" fill={ORANGE_SOFT} fontSize="8.5" fontWeight="900" fontFamily="sans-serif" textAnchor="middle" letterSpacing="1.2">
-            MINDIVORA DMM-87
+            STEAMIVORA DMM-87
           </text>
           {/* LCD */}
           <rect x="22" y="31" width="106" height="40" rx="5" fill="#0d151d" stroke="#33475c" strokeWidth="1.5" />
