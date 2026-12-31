@@ -1029,10 +1029,10 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
       switchOn: false, sensorValue: 0,
       sensorControl: {
         enabled: true, widgetType: 'toggle',
-        label: 'ON/OFF Switch',
-        description: 'Slide it ON to connect the circuit, OFF to cut the current.',
-        toggleProperty: { propertyKey: 'switchOn', label: 'Switch state', onLabel: 'ON — circuit connected', offLabel: 'OFF — circuit cut' },
-        toggleConfig: { activeState: 'HIGH', highLabel: 'ON (connected)', lowLabel: 'OFF (cut)', defaultState: false },
+        label: 'Sensor reading',
+        description: 'Slide the switch to connect or disconnect the circuit.',
+        toggleProperty: { propertyKey: 'switchOn', label: 'Switch state', onLabel: 'Circuit connected', offLabel: 'Circuit disconnected' },
+        toggleConfig: { activeState: 'HIGH', highLabel: 'Circuit connected', lowLabel: 'Circuit disconnected', defaultState: false },
         signalMapping: { targetPinId: 'pin-b', signalFormat: 'signal_state', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'digitalRead(switchPin)', variableBindingName: 'switchState' }
       }
     },
