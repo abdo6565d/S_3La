@@ -3,6 +3,7 @@ import CircuitWorkspace from './components/circuit-workspace/CircuitWorkspace';
 import LineFollower3D from './components/LineFollower3D';
 import { TimerProvider } from './context/TimerContext';
 import FloatingTimer from './components/FloatingTimer';
+import UpdateNotification from './components/UpdateNotification';
 
 const ModeSwitch = ({ mode, onMode }: { mode: '2d' | '3d'; onMode: (m: '2d' | '3d') => void }) => (
   <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[9999] flex bg-slate-900/95 border border-slate-700 rounded-full p-1 shadow-2xl" role="group" aria-label="2D or 3D lab">
@@ -36,6 +37,7 @@ export default function App() {
       {!IS_DESKTOP && <ModeSwitch mode={mode} onMode={setMode} />}
       {effectiveMode === '2d' ? <CircuitWorkspace /> : <LineFollower3D />}
       <FloatingTimer />
+      {IS_DESKTOP && <UpdateNotification />}
     </TimerProvider>
   );
 }

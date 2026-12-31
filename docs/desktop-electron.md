@@ -14,8 +14,15 @@ One codebase, two targets:
   (`electron/splash.html` + `splash.webm`, 3 seconds), then shows the app.
 - App icon is the Spark Bot face (`build/icon.png`, generated).
 - **Auto-update:** `electron-updater` checks GitHub Releases of
-  `abdo6565d/Steam-Lab` on launch (and every 4 hours) and asks the user
-  before downloading or installing anything; nothing updates silently.
+  `abdo6565d/Steam-Lab` on launch (and every 4 hours). The prompt is our
+  own in-app Steamivora card (slides in from the right, English:
+  "A new update is available!", **Update now** / **Later**) — not a
+  Windows dialog. **Later** (or ✕) only hides it: it returns on the next
+  launch and on periodic checks until the user updates. **Update now**
+  downloads with a progress bar in the card, then asks to restart in the
+  same card; after confirmation the install is silent, in the same
+  folder, and the app reopens by itself. Nothing downloads or installs
+  without the user pressing the buttons.
 - **Private device counter (host only):** installed builds send a silent
   ping on launch with only a random device id (kept in `userData`) and
   the app version, so the host can see total installs (first launch) and
@@ -117,3 +124,39 @@ jobs:
           path: release/*.exe
           if-no-files-found: error
 ```
+
+## Trial releases (admin only)
+
+Pre-releases on GitHub are the **trial channel**: they reach only a
+machine with trial mode switched on locally (the admin's own PC).
+Every other install stays on the stable channel
+(`allowPrerelease = false`) and never sees them.
+
+**Turn trial mode on (admin PC only):** create an empty file named
+`trial-mode.txt` in the app's data folder —
+`%APPDATA%\Steamivora\trial-mode.txt` on Windows — then restart
+Steamivora. (Setting the environment variable `STEAMIVORA_TRIAL=1`
+works too.) Delete the file to go back to the stable channel. A build
+whose own version is a pre-release (e.g. `1.0.5-beta.1`) stays on the
+trial channel automatically.
+
+**Publish a trial build:**
+
+1. Set `version` in `package.json` to the pre-release version, e.g.
+   `1.0.5-beta.1`, and push to `main`.
+2. Create a GitHub release with a matching new tag, e.g.
+   `v1.0.5-beta.1`, targeting `main`, and make sure **"Set as a
+   pre-release"** is checked. The workflow builds the installer and
+   `latest.yml` into that pre-release.
+3. On the admin PC (trial mode on), Steamivora offers the trial update
+   in the update card. Install and test it like a normal update.
+
+**Approve it for everyone:** if the trial is good, set `version` to
+the stable version (`1.0.5`), push, and publish a normal (non
+pre-release) release tagged `v1.0.5` targeting `main`. All installs
+then get the update card. If the trial has a problem, fix it and ship
+another trial (`1.0.5-beta.2`) — users never saw the broken one.
+
+Dev-only card simulation (no release needed):
+`STEAMIVORA_SIMULATE_UPDATE=1.0.5 npm run electron` shows the update
+card with a fake download so its look and flow can be checked.

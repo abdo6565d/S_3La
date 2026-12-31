@@ -1,7 +1,7 @@
 // Steamivora desktop (Electron) main process.
 // Same codebase as the web build: the renderer is the Vite bundle built
 // with VITE_BASE=./ VITE_DESKTOP=1 (relative paths, no 2D/3D switch).
-const { app, BrowserWindow, dialog, shell, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, screen } = require('electron');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -74,31 +74,100 @@ function logUpdate(message) {
   } catch (_) { /* logging must never break the app */ }
 }
 
-// The prompt must never appear behind the splash or a hidden/minimized
-// main window: wait until the main window is actually visible, then bring
-// it to the front before showing the dialog.
-async function showUpdateDialog(options) {
-  for (let i = 0; i < 50 && (!mainWindow || !mainWindow.isVisible()); i++) {
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  if (mainWindow && !mainWindow.isDestroyed()) {
+// --- In-app update card + trial channel ---------------------------------
+// The update prompt is our own Steamivora card in the renderer (slides in
+// from the right, English), not a Windows dialog. "Later" only hides it:
+// it comes back on the next launch and on periodic checks until the user
+// actually updates. Nothing downloads or installs without their press.
+//
+// Trial channel: pre-releases on GitHub reach ONLY a machine with trial
+// mode switched on locally (the admin's own PC). Everyone else stays on
+// the stable channel (allowPrerelease = false). Trial mode is on when
+// either the STEAMIVORA_TRIAL=1 environment variable is set, or an empty
+// file named "trial-mode.txt" exists in the app's userData folder
+// (%APPDATA%/Steamivora/trial-mode.txt on Windows). A build whose own
+// version is a pre-release (e.g. 1.0.5-beta.1) also stays on the trial
+// channel so it can keep receiving trial builds. See
+// docs/desktop-electron.md ("Trial releases") for the full workflow.
+function isTrialMode() {
+  if (process.env.STEAMIVORA_TRIAL === '1') return true;
+  if (app.getVersion().includes('-')) return true;
+  try {
+    return fs.existsSync(path.join(app.getPath('userData'), 'trial-mode.txt'));
+  } catch (_) { return false; }
+}
+
+// Latest update event waiting for the renderer. The card component tells
+// us when it has mounted ('steamivora:update-ready'); until then events
+// are buffered here so a launch-time check is never lost behind the splash.
+let pendingUpdateEvent = null;
+let rendererUpdateReady = false;
+function sendUpdateEvent(payload) {
+  pendingUpdateEvent = payload;
+  if (rendererUpdateReady && mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
-    mainWindow.focus();
-    return dialog.showMessageBox(mainWindow, options);
+    mainWindow.webContents.send('steamivora:update-event', payload);
   }
-  return dialog.showMessageBox(options);
+}
+ipcMain.on('steamivora:update-ready', () => {
+  rendererUpdateReady = true;
+  if (pendingUpdateEvent && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('steamivora:update-event', pendingUpdateEvent);
+  }
+});
+
+function releaseNotesText(info) {
+  let notes = info && info.releaseNotes;
+  if (Array.isArray(notes)) notes = notes.map((n) => (n && n.note) || '').join(' ');
+  if (typeof notes !== 'string') return '';
+  return notes.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
 }
 
 function setupAutoUpdate() {
+  // Dev-only simulation so the card can be exercised/photographed without
+  // publishing a release: STEAMIVORA_SIMULATE_UPDATE=1.0.5 electron .
+  const simulateVersion = process.env.STEAMIVORA_SIMULATE_UPDATE;
+  if (simulateVersion) {
+    logUpdate(`simulating update ${simulateVersion} (dev only)`);
+    sendUpdateEvent({ type: 'available', version: simulateVersion, notes: 'wheel zoom & drag-to-pan, a bigger logo, cleaner component library, and a clearer Logic Analyzer.' });
+    ipcMain.on('steamivora:update-action', (_e, action) => {
+      if (action === 'download') {
+        let percent = 0;
+        const timer = setInterval(() => {
+          percent += 20;
+          if (percent >= 100) {
+            clearInterval(timer);
+            sendUpdateEvent({ type: 'downloaded', version: simulateVersion });
+          } else {
+            sendUpdateEvent({ type: 'downloading', version: simulateVersion, percent });
+          }
+        }, 400);
+      } else if (action === 'dismiss') {
+        pendingUpdateEvent = null;
+        logUpdate('simulated update dismissed (Later)');
+      } else if (action === 'install') {
+        logUpdate('simulated install pressed (no-op in simulation)');
+      }
+    });
+    return;
+  }
   if (!app.isPackaged) return; // updates only make sense for installed builds
   try {
     const { autoUpdater } = require('electron-updater');
     // Never download or install without asking the user first.
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
-    let promptedVersion = null;
+    // Stable channel for everyone; trial (pre-release) channel only on
+    // the admin machine with trial mode switched on locally.
+    autoUpdater.allowPrerelease = isTrialMode();
+    autoUpdater.allowDowngrade = false;
+    logUpdate(`update channel: ${autoUpdater.allowPrerelease ? 'trial (pre-releases)' : 'stable'}`);
+    let availableInfo = null;   // update found, not yet downloaded
+    let downloadedInfo = null;  // update downloaded, waiting for restart
+    let dismissedVersion = null;
     let lastCheckAt = 0;
+    let lastCheckReason = 'launch';
     let checkInFlight = false;
 
     const check = (reason) => {
@@ -107,6 +176,7 @@ function setupAutoUpdate() {
       // get a fresh check quickly, so keep the window short.
       if (checkInFlight || now - lastCheckAt < 15000) return;
       lastCheckAt = now;
+      lastCheckReason = reason;
       checkInFlight = true;
       logUpdate(`checking for updates (${reason}), current version ${app.getVersion()}`);
       autoUpdater.checkForUpdates()
@@ -115,59 +185,68 @@ function setupAutoUpdate() {
     };
     checkForUpdatesNow = check;
 
-    autoUpdater.on('update-available', async (info) => {
+    autoUpdater.on('update-available', (info) => {
       logUpdate(`update available: ${info.version}`);
-      if (promptedVersion === info.version) return;
-      promptedVersion = info.version;
-      const { response } = await showUpdateDialog({
-        type: 'question',
-        title: 'Steamivora update',
-        message: `في update جديد نزل (Steamivora ${info.version})، تحب نعمل update ولا لأ؟`,
-        detail: 'لو وافقت هننزّل التحديث في الخلفية، ومش هيتثبّت غير لما تأكّد إعادة التشغيل.',
-        buttons: ['أيوة، اعمل update', 'لأ، مش دلوقتي'],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (response === 0) {
-        logUpdate(`user accepted update ${info.version}, downloading`);
-        autoUpdater.downloadUpdate().catch((e) => logUpdate(`update download failed: ${e && e.message}`));
-      } else {
-        logUpdate(`user postponed update ${info.version}`);
-      }
+      availableInfo = info;
+      // "Later" hides the card for this session's casual re-checks
+      // (focus / second-instance), but the periodic check and the next
+      // launch bring it back until the user updates.
+      if (dismissedVersion === info.version && lastCheckReason !== 'interval-4h') return;
+      dismissedVersion = null;
+      sendUpdateEvent({ type: 'available', version: info.version, notes: releaseNotesText(info) });
     });
     autoUpdater.on('update-not-available', (info) => {
       logUpdate(`no update available (latest is ${info && info.version})`);
     });
-    autoUpdater.on('update-downloaded', async (info) => {
-      logUpdate(`update downloaded: ${info.version}`);
-      const { response } = await showUpdateDialog({
-        type: 'info',
-        title: 'Steamivora update ready',
-        message: `تم تنزيل Steamivora ${info.version}.`,
-        detail: 'لو ضغطت إعادة التشغيل، التحديث هيتثبّت في الخلفية من غير أي نوافذ، في نفس مكان التثبيت الحالي، والبرنامج الجديد هيفتح لوحده أول ما يخلص. أو كمّل شغل وثبّته بعدين — مش هيتثبّت لوحده.',
-        buttons: ['إعادة التشغيل والتحديث', 'بعدين'],
-        defaultId: 0,
-        cancelId: 1,
+    autoUpdater.on('download-progress', (progress) => {
+      sendUpdateEvent({
+        type: 'downloading',
+        version: (availableInfo && availableInfo.version) || '',
+        percent: progress && typeof progress.percent === 'number' ? progress.percent : 0,
       });
-      if (response === 0) {
+    });
+    autoUpdater.on('update-downloaded', (info) => {
+      logUpdate(`update downloaded: ${info.version}`);
+      downloadedInfo = info;
+      sendUpdateEvent({ type: 'downloaded', version: info.version });
+    });
+    autoUpdater.on('error', (err) => {
+      logUpdate(`auto-update error: ${err && err.message}`);
+      if (availableInfo && !downloadedInfo) {
+        sendUpdateEvent({ type: 'error', message: String((err && err.message) || err) });
+      }
+    });
+
+    ipcMain.on('steamivora:update-action', (_e, action) => {
+      if (action === 'download' && availableInfo) {
+        logUpdate(`user accepted update ${availableInfo.version}, downloading`);
+        sendUpdateEvent({ type: 'downloading', version: availableInfo.version, percent: 0 });
+        autoUpdater.downloadUpdate().catch((e) => logUpdate(`update download failed: ${e && e.message}`));
+      } else if (action === 'install' && downloadedInfo) {
         // Silent install in the background: isSilent=true runs the NSIS
         // setup with /S (no wizard, no folder prompt — NSIS reuses the
         // recorded installation directory, i.e. the same partition/folder
         // the app already lives in), and isForceRunAfter=true relaunches
         // the updated app as soon as the install finishes.
-        logUpdate(`user confirmed restart, silent-installing ${info.version} in place and relaunching`);
+        logUpdate(`user confirmed restart, silent-installing ${downloadedInfo.version} in place and relaunching`);
         autoUpdater.quitAndInstall(true, true);
+      } else if (action === 'dismiss') {
+        const version = (downloadedInfo && downloadedInfo.version)
+          || (availableInfo && availableInfo.version) || null;
+        dismissedVersion = version;
+        pendingUpdateEvent = null;
+        logUpdate(`user postponed update ${version} (card returns next launch / periodic check)`);
       }
     });
-    autoUpdater.on('error', (err) => logUpdate(`auto-update error: ${err && err.message}`));
+
     // Check GitHub Releases on launch. The first check runs in parallel
-    // with the splash; the prompt itself waits for the main window.
+    // with the splash; the card itself waits for the renderer to mount.
     // Retry shortly after launch too: a release published moments before
     // launch (or a transient network failure) must not mean "no prompt
     // until the 4-hour interval".
     check('launch');
-    setTimeout(() => { if (!promptedVersion) check('launch-retry-30s'); }, 30 * 1000);
-    setTimeout(() => { if (!promptedVersion) check('launch-retry-2m'); }, 2 * 60 * 1000);
+    setTimeout(() => { if (!availableInfo) check('launch-retry-30s'); }, 30 * 1000);
+    setTimeout(() => { if (!availableInfo) check('launch-retry-2m'); }, 2 * 60 * 1000);
     setInterval(() => check('interval-4h'), 4 * 60 * 60 * 1000);
   } catch (err) {
     logUpdate(`auto-update unavailable: ${err && err.message}`);
