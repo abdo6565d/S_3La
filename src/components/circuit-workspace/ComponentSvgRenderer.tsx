@@ -1364,6 +1364,32 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
       break;
     }
 
+    case 'regulator-3v3': {
+      // AMS1117-3.3 module: blue PCB, SOT-223 chip, two caps, IN/GND/OUT header.
+      const pins: Array<[number, string]> = [[22, 'IN'], [45, 'GND'], [68, 'OUT']];
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          <rect x="8" y="8" width="74" height="44" rx="4" fill={`url(#${uid}-pcb-blue)`} stroke="#144a75" strokeWidth="2" />
+          <rect x="34" y="14" width="22" height="18" rx="2" fill="#1c1c1e" stroke="#000" strokeWidth="1.4" />
+          <rect x="38" y="10" width="14" height="5" fill={`url(#${uid}-metal)`} stroke="#64798e" />
+          <text x="45" y="26" fill="#e8eff5" fontSize="6" fontWeight="900" fontFamily="monospace" textAnchor="middle">AMS1117</text>
+          <text x="45" y="39" fill={ORANGE_SOFT} fontSize="6.5" fontFamily="monospace" fontWeight="bold" textAnchor="middle">3.3V</text>
+          <rect x="14" y="16" width="10" height="14" rx="2" fill="#7c4a21" stroke="#5b3413" />
+          <rect x="66" y="16" width="10" height="14" rx="2" fill="#7c4a21" stroke="#5b3413" />
+          <circle cx="15" cy="45" r="2.6" fill={elementState?.isPowered ? '#34d399' : '#14532d'} />
+          {pins.map(([x, label]) => (
+            <React.Fragment key={label}>
+              <rect x={x - 3} y="50" width="6" height="8" fill="#111827" />
+              {hole(x, 58)}
+              {silk(x, 48, label, 6)}
+            </React.Fragment>
+          ))}
+        </svg>
+      );
+      break;
+    }
+
     case 'usb-power-5v': {
       // Catalog pins: y=44, x=25 +5V / 65 GND.
       const pins: Array<[number, string]> = [[25, '+5V'], [65, 'GND']];

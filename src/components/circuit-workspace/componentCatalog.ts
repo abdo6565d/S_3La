@@ -1102,6 +1102,20 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
     ]
   },
   {
+    id: 'regulator-3v3',
+    name: '3.3V Voltage Regulator (AMS1117-3.3)',
+    category: 'power',
+    description: 'AMS1117-3.3 module: feed IN with 5V (4.5-12V), OUT gives a stable 3.3V for RFID, ESP and 3.3V sensors. Below ~4.4V input the output sags (dropout); no input = no output.',
+    width: 90, height: 70,
+    tags: ['Regulator', 'AMS1117', '3.3V', 'Power', 'RFID'],
+    defaultProperties: { inputVoltage: '4.5-12V', outputVoltage: '3.3V', maxCurrent: '800mA' },
+    pins: [
+      { id: 'in', name: 'Input (IN 4.5-12V)', label: 'IN', type: 'power', x: 22, y: 58, description: 'Voltage input, 5V typical' },
+      { id: 'gnd', name: 'Ground (GND)', label: 'GND', type: 'gnd', x: 45, y: 58, description: 'Common ground' },
+      { id: 'out', name: 'Output (OUT 3.3V)', label: 'OUT', type: 'power', x: 68, y: 58, description: 'Regulated 3.3V output' }
+    ]
+  },
+  {
     id: 'usb-power-5v',
     name: '5V USB Power Source',
     category: 'power',
@@ -1561,6 +1575,56 @@ void loop() {
         { id: 'wire-mq-7', fromComponentId: 'comp-led-mq', fromPinId: 'cathode', toComponentId: 'comp-uno-mq', toPinId: 'gnd-2', color: '#0f172a' },
         { id: 'wire-mq-8', fromComponentId: 'comp-uno-mq', fromPinId: 'd8', toComponentId: 'comp-buzzer-mq', toPinId: 'pos', color: '#a855f7' },
         { id: 'wire-mq-9', fromComponentId: 'comp-buzzer-mq', fromPinId: 'neg', toComponentId: 'comp-uno-mq', toPinId: 'gnd-l', color: '#0f172a' }
+      ]
+    }
+  },
+  {
+    id: 'ams1117-rfid-power',
+    title: 'AMS1117-3.3 Powers RFID (5V in, 3.3V out)',
+    description: 'Ready circuit: Arduino 5V -> AMS1117 IN, OUT 3.3V -> RFID VCC, common GND. RFID needs 3.3V, never 5V. Tap a card and watch Serial.',
+    language: 'cpp',
+    code: `// --- STEAM Lab: AMS1117-3.3 regulator powering RFID ---
+// WIRING (placed & wired for you):
+//   Arduino 5V -> AMS1117 IN | AMS1117 OUT (3.3V) -> RFID VCC
+//   Arduino GND -> AMS1117 GND -> RFID GND (common ground)
+//   RFID: SDA=D10 SCK=D13 MOSI=D11 MISO=D12 RST=D9
+// WHY: RC522 runs on 3.3V only. The AMS1117 turns 5V into stable
+// 3.3V. Input must stay above ~4.4V or the output sags (dropout).
+#include <SPI.h>
+#include <MFRC522.h>
+MFRC522 rfid(10, 9);
+void setup() {
+  Serial.begin(9600);
+  SPI.begin();
+  rfid.PCD_Init();
+  Serial.println("RFID powered by AMS1117 3.3V - tap a card...");
+}
+void loop() {
+  if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
+    Serial.print("Card UID:");
+    for (byte i = 0; i < rfid.uid.size; i++) { Serial.print(" "); Serial.print(rfid.uid.uidByte[i], HEX); }
+    Serial.println();
+    rfid.PICC_HaltA();
+  }
+  delay(100);
+}
+`,
+    circuit: {
+      components: [
+        { id: 'comp-uno-reg33', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 60, y: 120, rotation: 0, properties: { operatingVoltage: '5V' } },
+        { id: 'comp-reg33', defId: 'regulator-3v3', name: '3.3V Voltage Regulator (AMS1117-3.3)', category: 'power', x: 400, y: 90, rotation: 0, properties: {} },
+        { id: 'comp-rfid-reg33', defId: 'rfid-rc522', name: 'RFID Reader (RC522)', category: 'sensors', x: 600, y: 90, rotation: 0, properties: {} }
+      ],
+      wires: [
+        { id: 'wire-reg33-1', fromComponentId: 'comp-uno-reg33', fromPinId: '5v', toComponentId: 'comp-reg33', toPinId: 'in', color: '#ef4444' },
+        { id: 'wire-reg33-2', fromComponentId: 'comp-uno-reg33', fromPinId: 'gnd-1', toComponentId: 'comp-reg33', toPinId: 'gnd', color: '#0f172a' },
+        { id: 'wire-reg33-3', fromComponentId: 'comp-reg33', fromPinId: 'out', toComponentId: 'comp-rfid-reg33', toPinId: 'vcc33', color: '#f97316' },
+        { id: 'wire-reg33-4', fromComponentId: 'comp-reg33', fromPinId: 'gnd', toComponentId: 'comp-rfid-reg33', toPinId: 'gnd', color: '#0f172a' },
+        { id: 'wire-reg33-5', fromComponentId: 'comp-rfid-reg33', fromPinId: 'sda', toComponentId: 'comp-uno-reg33', toPinId: 'd10', color: '#0284c7' },
+        { id: 'wire-reg33-6', fromComponentId: 'comp-rfid-reg33', fromPinId: 'sck', toComponentId: 'comp-uno-reg33', toPinId: 'd13', color: '#0284c7' },
+        { id: 'wire-reg33-7', fromComponentId: 'comp-rfid-reg33', fromPinId: 'mosi', toComponentId: 'comp-uno-reg33', toPinId: 'd11', color: '#0284c7' },
+        { id: 'wire-reg33-8', fromComponentId: 'comp-rfid-reg33', fromPinId: 'miso', toComponentId: 'comp-uno-reg33', toPinId: 'd12', color: '#0284c7' },
+        { id: 'wire-reg33-9', fromComponentId: 'comp-rfid-reg33', fromPinId: 'rst', toComponentId: 'comp-uno-reg33', toPinId: 'd9', color: '#0284c7' }
       ]
     }
   },

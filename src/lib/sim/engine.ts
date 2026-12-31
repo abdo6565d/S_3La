@@ -2007,6 +2007,15 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           R(`${comp.id}:load`, comp.id, 'in', comp.id, 'gnd', 100000);
           break;
         }
+        case 'regulator-3v3': {
+          // AMS1117-3.3: dropout ~1.1V, so 5V in -> stable 3.3V out;
+          // below ~4.4V in the output sags; no input -> no output.
+          const vin = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'in'), rootOf(comp.id, 'gnd'));
+          const vout = vin >= 4.4 ? 3.3 : Math.max(0, vin - 1.1);
+          thevenin(`${comp.id}:reg`, comp.id, 'out', comp.id, 'gnd', vout, 0.5);
+          R(`${comp.id}:load`, comp.id, 'in', comp.id, 'gnd', 100000);
+          break;
+        }
         case 'resistor':
         case 'resistor-220':
         case 'resistor-10k': {
@@ -2815,6 +2824,18 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
         break;
       }
 
+      case 'regulator-3v3': {
+      const vin = pinVoltage(comp.id, 'in') - pinVoltage(comp.id, 'gnd');
+      const vout = pinVoltage(comp.id, 'out') - pinVoltage(comp.id, 'gnd');
+      state.voltageDrop = vin;
+      state.currentAmps = Math.abs(branchCurrent(`${comp.id}:reg`));
+      state.isPowered = vout > 3.0;
+      state.operatingRatio = clamp(vout / 3.3, 0, 1);
+      state.customMetrics = { vin: Math.round(vin * 100) / 100, vout: Math.round(vout * 100) / 100, regulated: vin >= 4.4 ? 'yes' : 'no' };
+      if (vin > 0.5 && vin < 4.4) warnings.push(`AMS1117-3.3 input ${vin.toFixed(1)}V is below ~4.4V (dropout) — output sags below 3.3V`);
+      if (vin > 15) warnings.push(`AMS1117-3.3 input ${vin.toFixed(1)}V is too high — keep IN at 12V or less`);
+      break;
+      }
       case 'joystick-module': {
         const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
         state.voltageDrop = v;
