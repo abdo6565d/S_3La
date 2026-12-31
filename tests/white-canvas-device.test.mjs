@@ -1,6 +1,7 @@
 // No Snap option and no canvas theme option: the canvas is always plain
-// white (no dot grid), snapping stays on internally, and Settings shows
-// the machine's real capabilities instead of an invented refresh rate.
+// white (no dot grid), snapping stays on internally, and there is no
+// Settings button/panel showing device details: the app simply uses the
+// machine's real capabilities in the background.
 import assert from 'node:assert';
 import fs from 'node:fs';
 
@@ -21,9 +22,9 @@ assert.doesNotMatch(canvas, /backgroundImage:/);
 // Snapping behaviour itself is preserved, always on.
 assert.match(workspace, /const snapToGrid = true;/);
 assert.match(workspace, /const canvasTheme = 'white' as const;/);
-// Settings: real device info, no fake fixed refresh number.
-assert.doesNotMatch(workspace, /Virtual Hardware Refresh/);
-assert.match(workspace, /getDeviceInfo/);
+// No Settings button or panel, and no device details shown anywhere.
+assert.doesNotMatch(workspace, /Virtual Hardware Refresh|isSettingsOpen|onOpenSettings|Circuit Workspace Settings|getDeviceInfo/);
+assert.doesNotMatch(topBar, /Workspace Settings|onOpenSettings/);
 assert.match(main, /steamivora:device-info/);
 assert.match(main, /os\.cpus\(\)/);
 assert.match(main, /displayFrequency/);

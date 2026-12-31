@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { 
-  Play, Square, Save, Settings, RotateCcw, ZoomIn, ZoomOut, Maximize2, Minimize2,
+  Play, Square, Save, RotateCcw, ZoomIn, ZoomOut, Maximize2, Minimize2,
   Check, Keyboard, BookOpen,
   PanelLeft, PanelRight, Undo2, Redo2, FolderOpen
 } from 'lucide-react';
@@ -22,7 +22,6 @@ interface TopNavBarProps {
   onZoomOut: () => void;
   onResetZoom: () => void;
   onResetCanvas: () => void;
-  onOpenSettings: () => void;
   onOpenShortcuts?: () => void;
   onOpenLibraries?: () => void;
   onOpenProjects?: () => void;
@@ -52,7 +51,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onZoomOut,
   onResetZoom,
   onResetCanvas,
-  onOpenSettings,
   onOpenShortcuts,
   onOpenLibraries,
   onOpenProjects,
@@ -79,53 +77,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   };
 
   return (
-    <header className="h-16 xl:h-[88px] bg-[linear-gradient(90deg,#03081f,#0a1a3f_55%,#050f2d)] border-b-2 border-[#ff5a00]/80 px-4 flex items-center justify-between select-none z-30 shrink-0">
-      {/* Left: Branding & Project Title */}
-      <div className="flex items-center gap-3">
-        {/* Steamivora logo: approved brand artwork, branding only (no external link) */}
-        <div className="flex items-center pr-3 border-r border-[#22335f]">
-          <img
-            src={STEAMIVORA_LOGO_DATA_URI}
-            alt="Steamivora"
-            className="h-[54px] w-[109px] min-w-[109px] xl:h-[80px] xl:w-[162px] xl:min-w-[162px] object-contain shrink-0 block"
-            draggable={false}
-          />
-        </div>
+    <header className="h-16 xl:h-[88px] bg-[linear-gradient(90deg,#03081f,#0a1a3f_55%,#050f2d)] border-b-2 border-[#ff5a00]/80 px-4 flex items-center justify-between select-none z-30 shrink-0 relative">
 
-        {/* Project Title (Editable) */}
-        <div className="flex items-center gap-2">
-          {isEditingTitle ? (
-            <input aria-label="Project title"
-              type="text"
-              value={tempTitle}
-              onChange={(e) => setTempTitle(e.target.value)}
-              onBlur={handleTitleSubmit}
-              onKeyDown={(e) => e.key === 'Enter' && handleTitleSubmit()}
-              autoFocus
-              className="bg-[#0a1533] text-white font-semibold text-sm px-2.5 py-1 rounded border border-[#ff5a00] focus:outline-none w-64 shadow-inner"
-            />
-          ) : (
-            <button type="button" aria-label={`Rename project: ${projectTitle || 'Custom STEAM Builder'}`}
-              onClick={() => {
-                setTempTitle(projectTitle);
-                setIsEditingTitle(true);
-              }}
-              className="group flex items-center gap-1.5 cursor-pointer px-2 py-1 rounded hover:bg-white/10 transition-colors"
-              title="Click to rename project"
-            >
-              <span className="text-sm font-semibold text-white whitespace-nowrap">
-                {projectTitle || 'Custom STEAM Builder'}
-              </span>
-              <span className="text-[10px] text-[#aebadd] group-hover:text-[#aebadd] font-mono">
-                (Edit)
-              </span>
-            </button>
-          )}
-        </div>
-
-      </div>
-
-      {/* Center: Canvas Controls (Zoom, Grid, Reset) */}
+      {/* Left: Canvas tools + project title */}
+      <div className="flex items-center gap-3 min-w-0">
+      {/* Left: Canvas Controls (Undo/Redo, Zoom, Reset, Maximize) */}
       <div className="hidden md:flex items-center gap-1 bg-[#0a1533]/10 border border-[#22335f]/80 rounded-lg p-1">
         <button aria-label="Undo last canvas action (Ctrl+Z)"
           onClick={onUndo}
@@ -242,8 +198,49 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           </button>
         )}
       </div>
+        {/* Project Title (Editable) */}
+        <div className="hidden lg:flex items-center gap-2 min-w-0">
+          {isEditingTitle ? (
+            <input aria-label="Project title"
+              type="text"
+              value={tempTitle}
+              onChange={(e) => setTempTitle(e.target.value)}
+              onBlur={handleTitleSubmit}
+              onKeyDown={(e) => e.key === 'Enter' && handleTitleSubmit()}
+              autoFocus
+              className="bg-[#0a1533] text-white font-semibold text-sm px-2.5 py-1 rounded border border-[#ff5a00] focus:outline-none w-64 shadow-inner"
+            />
+          ) : (
+            <button type="button" aria-label={`Rename project: ${projectTitle || 'Custom STEAM Builder'}`}
+              onClick={() => {
+                setTempTitle(projectTitle);
+                setIsEditingTitle(true);
+              }}
+              className="group flex items-center gap-1.5 cursor-pointer px-2 py-1 rounded hover:bg-white/10 transition-colors"
+              title="Click to rename project"
+            >
+              <span className="text-sm font-semibold text-white whitespace-nowrap">
+                {projectTitle || 'Custom STEAM Builder'}
+              </span>
+              <span className="text-[10px] text-[#aebadd] group-hover:text-[#aebadd] font-mono">
+                (Edit)
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
 
-      {/* Right: Actions (Save, Compile/Run Simulation, Settings) */}
+        {/* Steamivora logo: approved brand artwork, branding only (no external link) */}
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center pointer-events-none">
+          <img
+            src={STEAMIVORA_LOGO_DATA_URI}
+            alt="Steamivora"
+            className="h-[54px] w-[109px] min-w-[109px] xl:h-[80px] xl:w-[162px] xl:min-w-[162px] object-contain shrink-0 block"
+            draggable={false}
+          />
+        </div>
+
+      {/* Right: Actions (Save, Compile/Run Simulation) */}
       <div className="flex items-center gap-2.5">
         {/* Saved Projects Button */}
         {onOpenProjects && (
@@ -339,14 +336,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           </button>
         )}
 
-        {/* Settings Icon */}
-        <button aria-label="Workspace Settings & Preferences"
-          onClick={onOpenSettings}
-          className="p-2 rounded-lg text-[#aebadd] hover:text-white hover:bg-white/10 border border-[#22335f] transition-colors"
-          title="Workspace Settings & Preferences"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
       </div>
     </header>
   );

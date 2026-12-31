@@ -35,8 +35,6 @@ import { CircuitPhysicsEngine } from '../../lib/circuitPhysicsEngine';
 import { serialBridge } from '../../lib/serialCommunicationBridge';
 import { buzzerAudio } from '../../lib/buzzerAudio';
 import { dfSoundUrl } from '../../lib/dfSounds';
-import { getDeviceInfo } from '../../lib/deviceInfo';
-import type { DeviceInfo } from '../../lib/deviceInfo';
 
 // The library now has ONE Resistor (value editable on the canvas). Old
 // projects/templates used resistor-220 / resistor-10k: migrate them to the
@@ -272,15 +270,7 @@ void loop() {
   // Compilation state
   const [isCompiling, setIsCompiling] = useState(false);
 
-  // Settings, Shortcuts & Library Manager modal states
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
-  useEffect(() => {
-    if (!isSettingsOpen) return;
-    let alive = true;
-    getDeviceInfo().then(info => { if (alive) setDeviceInfo(info); }).catch(() => {});
-    return () => { alive = false; };
-  }, [isSettingsOpen]);
+  // Shortcuts & Library Manager modal states
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isLibrariesModalOpen, setIsLibrariesModalOpen] = useState(false);
   const [isProjectsOpen, setIsProjectsOpen] = useState(false);
@@ -1334,8 +1324,6 @@ void loop() {
       else if (e.key === 'Escape') {
         if (isShortcutsOpen) {
           setIsShortcutsOpen(false);
-        } else if (isSettingsOpen) {
-          setIsSettingsOpen(false);
         } else {
           setSelectedComponentId(null);
           setSelectedWireId(null);
@@ -1367,7 +1355,6 @@ void loop() {
     handleNudgeComponent,
     handleUpdateWireColor,
     isShortcutsOpen,
-    isSettingsOpen,
     showShortcutFeedback,
     handleToggleMaximizeCanvas,
     isLeftSidebarOpen,
@@ -1405,7 +1392,6 @@ void loop() {
         onZoomOut={() => setZoom(prev => Math.max(0.4, Number((prev - 0.15).toFixed(2))))}
         onResetZoom={() => setZoom(1.0)}
         onResetCanvas={handleResetCanvas}
-        onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
         onOpenLibraries={() => setIsLibrariesModalOpen(true)}
         onOpenProjects={() => setIsProjectsOpen(true)}
@@ -1609,59 +1595,6 @@ void loop() {
         </div>
       </main>
 
-
-      {/* Settings Modal */}
-      {isSettingsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-label="Circuit Workspace Settings" className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
-            <h2 className="text-base font-bold text-white">Circuit Workspace Settings</h2>
-            
-            <div className="space-y-3 text-xs text-slate-300">
-              <div className="flex items-center justify-between p-2.5 bg-slate-950 rounded-xl border border-slate-800">
-                <span>Simulated Baud Rate</span>
-                <span className="font-mono text-sky-400 font-bold">9600 Baud</span>
-              </div>
-
-              {([
-                ['Processor', deviceInfo
-                  ? [deviceInfo.cpuModel, deviceInfo.cpuCores ? `${deviceInfo.cpuCores} cores` : null].filter(Boolean).join(' · ') || 'Not exposed by the browser'
-                  : 'Reading device…'],
-                ['Memory (RAM)', deviceInfo
-                  ? (deviceInfo.totalRamGb
-                      ? `${deviceInfo.totalRamGb} GB${deviceInfo.freeRamGb ? ` (${deviceInfo.freeRamGb} GB free)` : ''}`
-                      : 'Not exposed by the browser')
-                  : 'Reading device…'],
-                ['Graphics (GPU)', deviceInfo ? (deviceInfo.gpu || 'Not exposed') : 'Reading device…'],
-                ['Display', deviceInfo
-                  ? [deviceInfo.displayWidth && deviceInfo.displayHeight
-                      ? `${deviceInfo.displayWidth}×${deviceInfo.displayHeight}` : null,
-                     deviceInfo.refreshHz ? `${deviceInfo.refreshHz} Hz (real refresh)` : null]
-                      .filter(Boolean).join(' · ') || 'Not exposed'
-                  : 'Reading device…'],
-                ['Hardware Acceleration', deviceInfo
-                  ? (deviceInfo.hardwareAcceleration === null
-                      ? 'Managed by the browser'
-                      : deviceInfo.hardwareAcceleration ? 'On (GPU)' : 'Off')
-                  : 'Reading device…'],
-              ] as [string, string][]).map(([label, value]) => (
-                <div key={label} className="flex items-center justify-between gap-3 p-2.5 bg-slate-950 rounded-xl border border-slate-800">
-                  <span className="shrink-0">{label}</span>
-                  <span className="font-mono text-emerald-400 font-bold text-right break-words">{value}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => setIsSettingsOpen(false)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* One-time name prompt for a brand-new project saved from the top bar */}
       {isSaveNameOpen && (
