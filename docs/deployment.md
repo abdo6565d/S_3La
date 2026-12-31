@@ -5,10 +5,10 @@ code, build, and hosting all live in this repository.
 
 ## GitHub Pages (the deployment)
 
-- Live URL: https://abdo6565d.github.io/Steam-Lab/
+- Live URL: https://abdo6565d.github.io/S_3La/
 - Every push to `main` triggers `.github/workflows/static.yml`, which:
   1. installs dependencies (`npm ci`),
-  2. builds the static site (`npm run build`, Vite `base: '/Steam-Lab/'`),
+  2. builds the static site (`npm run build`, Vite `base: '/S_3La/'`),
   3. publishes `dist/` to GitHub Pages with the official
      `configure-pages` / `upload-pages-artifact` / `deploy-pages` actions.
 - Watch each deployment under the repository's **Actions** tab; the

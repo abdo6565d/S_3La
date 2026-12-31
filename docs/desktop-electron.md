@@ -2,7 +2,7 @@
 
 One codebase, two targets:
 
-- **Web** — GitHub Pages, base `/Steam-Lab/`, with the 2D/3D switch.
+- **Web** — GitHub Pages, base `/S_3La/`, with the 2D/3D switch.
   Unchanged: `npm run build`.
 - **Desktop** — Electron app named **Steamivora**, same renderer built
   with relative paths and **no 2D/3D chooser** (fixed workspace):
@@ -14,7 +14,7 @@ One codebase, two targets:
   (`electron/splash.html` + `splash.webm`, 3 seconds), then shows the app.
 - App icon is the Spark Bot face (`build/icon.png`, generated).
 - **Auto-update:** `electron-updater` checks GitHub Releases of
-  `abdo6565d/Steam-Lab` on launch (and every 4 hours). The prompt is our
+  `abdo6565d/S_3La` on launch (and every 4 hours). The prompt is our
   own in-app Steamivora card (slides in from the right, English:
   "A new update is available!", **Update now** / **Later**) — not a
   Windows dialog. **Later** (or ✕) only hides it: it returns on the next

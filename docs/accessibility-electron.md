@@ -27,7 +27,7 @@
   implemented (camera/rotate/delete keys work once a part is selected).
 
 ## Electron
-The same codebase ships to the web (GitHub Pages, base `/Steam-Lab/`)
+The same codebase ships to the web (GitHub Pages, base `/S_3La/`)
 and to Electron: build the desktop bundle with a relative base so it
 loads from `file://`:
 

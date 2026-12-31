@@ -2,7 +2,7 @@
 
 A high-tech lab tool for STEAM students and instructors to reduce bottlenecking with visual debugging, real-world context, and activity generation.
 
-**Live site (GitHub Pages): https://abdo6565d.github.io/Steam-Lab/**
+**Live site (GitHub Pages): https://abdo6565d.github.io/S_3La/**
 
 ## Features
 - **Custom Builder**: Design and debug your STEAM projects.
