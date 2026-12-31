@@ -116,15 +116,22 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   useEffect(() => {
     const el = containerRef.current;
     if (!el || !onZoomChange) return;
-    const onWheel = (e: WheelEvent) => {
-      if ((e.target as HTMLElement).closest?.('button, input, select, textarea, [role="dialog"]')) return;
-      e.preventDefault();
+    // Coalesce wheel bursts into one state update per animation frame:
+    // trackpads fire dozens of wheel events per gesture, and each one
+    // used to re-render the whole workspace.
+    let raf = 0;
+    let pendingDelta = 0;
+    let pendingClient = { x: 0, y: 0 };
+    const applyZoom = () => {
+      raf = 0;
+      const deltaY = pendingDelta;
+      pendingDelta = 0;
       const { zoom: z, panOffset: pan } = zoomPanRef.current;
-      const next = Math.min(2.0, Math.max(0.4, z * Math.exp(-e.deltaY * 0.0015)));
+      const next = Math.min(2.0, Math.max(0.4, z * Math.exp(-deltaY * 0.0015)));
       if (next === z) return;
       const rect = el.getBoundingClientRect();
-      const cx = e.clientX - rect.left;
-      const cy = e.clientY - rect.top;
+      const cx = pendingClient.x - rect.left;
+      const cy = pendingClient.y - rect.top;
       // Keep the canvas point under the cursor fixed while zooming.
       setPanOffset({
         x: cx - ((cx - pan.x) / z) * next,
@@ -132,8 +139,18 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       });
       onZoomChange(Number(next.toFixed(3)));
     };
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest?.('button, input, select, textarea, [role="dialog"]')) return;
+      e.preventDefault();
+      pendingDelta += e.deltaY;
+      pendingClient = { x: e.clientX, y: e.clientY };
+      if (!raf) raf = requestAnimationFrame(applyZoom);
+    };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, [onZoomChange]);
   const [isPanning, setIsPanning] = useState(false);
   const [panStart, setPanStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -486,7 +503,10 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   // Mouse Move on Canvas (handles component drag, wire drawing, waypoint dragging, magnetic pin snap, coordinate HUD)
   const handleCanvasMouseMove = (e: React.MouseEvent) => {
     const rawPos = screenToCanvasCoords(e.clientX, e.clientY);
-    setCurrentCursorPos(rawPos);
+    // Cursor position is only rendered while drawing a wire. Updating it
+    // on every mouse move re-rendered the whole canvas (every component
+    // and wire) just for hovering, which made the app feel laggy.
+    if (activeWiringOrigin) setCurrentCursorPos(rawPos);
 
     if (isPanning) {
       setPanOffset({
@@ -938,7 +958,10 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
       {/* Main Scaled & Panned Canvas Viewport */}
       <div
-        className="absolute inset-0 origin-top-left transition-transform duration-75"
+        // No transition on this layer: pan/zoom update the transform on
+        // every wheel/mouse event, and animating it repainted the whole
+        // canvas continuously (the scroll/pan lag).
+        className="absolute inset-0 origin-top-left"
         style={{
           transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom})`
         }}
@@ -1170,8 +1193,11 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                   stroke={wire.color || '#3b82f6'}
                   strokeWidth={isSelected ? '4.8' : '3.6'}
                   strokeLinecap="round"
-                  className="pointer-events-auto transition-all duration-150 group-hover:stroke-[5px]"
-                  style={{ filter: isWhite ? "drop-shadow(0 1px 2px rgba(0,0,0,0.12))" : "drop-shadow(0 1px 3px rgba(0,0,0,0.5))" }}
+                  // No drop-shadow filter per wire: filters force an
+                  // expensive repaint of every wire on each simulation
+                  // tick / pan / zoom. The wire stays clearly visible
+                  // in front of components without it.
+                  className="pointer-events-auto"
                   onClick={(e) => handleWireClick(e, wire)}
                   onDoubleClick={(e) => handleWireDoubleClick(e, wire)}
                   onContextMenu={(e) => handleContextMenu(e, 'wire', wire.id)}

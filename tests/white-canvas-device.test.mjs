@@ -40,7 +40,8 @@ assert.match(canvas, /onSelectComponent\(null\);\s+onSelectWire\(null\);/);
 
 // Wheel zooms toward cursor; left-drag on clear space pans.
 assert.match(canvas, /addEventListener\('wheel', onWheel, \{ passive: false \}\)/);
-assert.match(canvas, /Math\.exp\(-e\.deltaY/);
+// Wheel zoom (coalesced per animation frame for performance).
+assert.match(canvas, /Math\.exp\(-deltaY/);
 assert.match(workspace, /onZoomChange=\{setZoom\}/);
 
 // Library: no Quick pills; every category chip visible (wrapping, no

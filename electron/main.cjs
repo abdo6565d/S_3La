@@ -48,8 +48,10 @@ function createMain() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      // Keep rendering at the display's real refresh rate.
-      backgroundThrottling: false,
+      // backgroundThrottling stays at its default (true): disabling it
+      // kept the renderer painting at full rate even when occluded or
+      // behind the splash, wasting CPU. Foreground rendering already
+      // runs at the display's real refresh rate with GPU acceleration.
     },
   });
   mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
