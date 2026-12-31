@@ -195,6 +195,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const [codeMode, setCodeMode] = useState<'text' | 'blocks'>('text');
   const [copied, setCopied] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('hcsr04-radar');
+  const lineNumbersRef = React.useRef<HTMLDivElement | null>(null);
 
   // Boards on the canvas, in placement order: Arduino 1, Arduino 2, ...
   const mcuComponents = allComponents.filter(c => c.defId === 'arduino-uno' || c.defId === 'esp32-devkit');
@@ -1104,9 +1105,9 @@ while True:
             /* Text-based Editor with Line Numbers */
             <div className="flex-1 flex overflow-hidden relative">
               {/* Line Numbers */}
-              <div className="w-10 bg-slate-950 border-r border-slate-800/80 text-right pr-2 pt-3 font-mono text-[11px] text-slate-600 select-none overflow-hidden">
+              <div ref={lineNumbersRef} aria-hidden="true" className="w-10 shrink-0 bg-slate-950 border-r border-slate-800/80 text-right pr-2 py-3 font-mono text-[11px] leading-5 text-slate-600 select-none overflow-hidden">
                 {activeCode.split('\n').map((_, i) => (
-                  <div key={i} className="leading-5">{i + 1}</div>
+                  <div key={i} className="h-5 leading-5">{i + 1}</div>
                 ))}
               </div>
 
@@ -1116,7 +1117,11 @@ while True:
                 onChange={(e) => updateActiveCode(e.target.value)}
                 aria-label={mcuComponents.length > 1 ? `${mcuLabel(activeMcuIndex)} sketch` : 'Arduino sketch'}
                 spellCheck={false}
-                className="flex-1 bg-slate-950 p-3 font-mono text-[11px] text-slate-200 leading-5 resize-none focus:outline-none overflow-auto whitespace-pre selection:bg-sky-500/30"
+                wrap="off"
+                onScroll={(e) => {
+                  if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = e.currentTarget.scrollTop;
+                }}
+                className="flex-1 min-w-0 bg-slate-950 p-3 font-mono text-[11px] text-slate-200 leading-5 resize-none focus:outline-none overflow-auto whitespace-pre selection:bg-sky-500/30"
               />
             </div>
           )}

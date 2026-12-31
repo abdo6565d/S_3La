@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   BookOpen, Download, Search, Copy, Check, FileCode, Code, 
   ExternalLink, Layers, X, Cpu, PackageCheck, Sparkles, Filter
@@ -28,6 +28,12 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
   const [selectedFileIndex, setSelectedFileIndex] = useState<number>(0);
   const [copiedInclude, setCopiedInclude] = useState(false);
   const [copiedFile, setCopiedFile] = useState(false);
+  const lineNumbersRef = useRef<HTMLDivElement | null>(null);
+  const codePreviewRef = useRef<HTMLPreElement | null>(null);
+  useEffect(() => {
+    if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = 0;
+    if (codePreviewRef.current) codePreviewRef.current.scrollTop = 0;
+  }, [selectedLibraryId, selectedFileIndex]);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [downloadingLibId, setDownloadingLibId] = useState<string | null>(null);
 
@@ -309,14 +315,16 @@ export const ArduinoLibraryManagerModal: React.FC<ArduinoLibraryManagerModalProp
               {/* Code Preview Content Area */}
               <div className="flex-1 overflow-hidden relative flex font-mono text-[11px]">
                 {/* Line Numbers */}
-                <div className="w-10 bg-slate-950 border-r border-slate-800/80 text-right pr-2 pt-3 text-slate-600 select-none overflow-hidden shrink-0">
+                <div ref={lineNumbersRef} aria-hidden="true" className="w-10 bg-slate-950 border-r border-slate-800/80 text-right pr-2 py-3 text-slate-600 select-none overflow-hidden shrink-0 leading-5">
                   {activeFile?.content.split('\n').map((_, i) => (
-                    <div key={i} className="leading-5">{i + 1}</div>
+                    <div key={i} className="h-5 leading-5">{i + 1}</div>
                   ))}
                 </div>
 
                 {/* Preformatted Code */}
-                <pre className="flex-1 p-3 text-slate-200 overflow-auto whitespace-pre leading-5 selection:bg-purple-500/30">
+                <pre ref={codePreviewRef} onScroll={(e) => {
+                    if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = e.currentTarget.scrollTop;
+                  }} className="flex-1 min-w-0 p-3 text-slate-200 overflow-auto whitespace-pre leading-5 selection:bg-purple-500/30">
                   <code>{activeFile?.content}</code>
                 </pre>
               </div>
