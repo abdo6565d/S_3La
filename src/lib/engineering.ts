@@ -49,6 +49,13 @@ export const engPart = (id: string): EngPartDef =>
 export interface PlacedEngPart {
   uid: string;
   partId: string;
+  /** Free-build canvas position (cm, centre of the part). */
+  x?: number;
+  y?: number;
+  /** Rotation on the canvas, degrees. */
+  rotation?: number;
+  /** Cut shape for sheets the student reshapes. */
+  shape?: 'rect' | 'triangle' | 'circle' | 'arch';
   /** Cut size for sheets (cm); defaults to the part's real size. */
   widthCm: number;
   heightCm: number;
@@ -346,4 +353,37 @@ export function parseReadings(lines: string[]): Reading[] {
     else byLabel.set('Status', line);
   }
   return [...byLabel.entries()].map(([label, value]) => ({ label, value }));
+}
+
+
+/** Cut a sheet in half: returns the two resulting pieces (cm sizes). */
+export function cutInHalf(part: PlacedEngPart): [PlacedEngPart, PlacedEngPart] {
+  const half = Math.max(1, Math.round((part.widthCm / 2) * 10) / 10);
+  const base = { ...part, widthCm: half };
+  return [
+    { ...base, x: (part.x ?? 150) - half / 2 },
+    { ...base, uid: part.uid + '-cut', x: (part.x ?? 150) + half / 2 },
+  ];
+}
+
+/**
+ * A DC motor drives only a wheel it is physically mounted next to.
+ * Finds the nearest wheel part within reach of the motor's canvas
+ * position; side is left/right of the build centre line.
+ */
+export function nearestWheelForMotor(
+  motor: { x: number; y: number },
+  placed: PlacedEngPart[],
+  centreY: number,
+  reachCm = 20,
+): { wheelUid: string; side: 'left' | 'right'; distanceCm: number } | null {
+  let best: { wheelUid: string; side: 'left' | 'right'; distanceCm: number } | null = null;
+  for (const p of placed) {
+    if (engPart(p.partId).kind !== 'wheel' || p.partId === 'caster') continue;
+    const d = Math.hypot((p.x ?? 0) - motor.x, (p.y ?? 0) - motor.y);
+    if (d <= reachCm && (!best || d < best.distanceCm)) {
+      best = { wheelUid: p.uid, side: (p.y ?? centreY) < centreY ? 'left' : 'right', distanceCm: Math.round(d * 10) / 10 };
+    }
+  }
+  return best;
 }

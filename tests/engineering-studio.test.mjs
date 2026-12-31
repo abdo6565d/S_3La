@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { CircuitPhysicsEngine, resetSimulationSession } from '../src/lib/sim/engine.ts';
 import {
   ENG_PARTS, buildPlan, buildPlanText, demoRobotProject,
-  ultrasonicDistanceCm, stepRobot, motorRatioFromState, parseReadings, wheelDriveRatio,
+  ultrasonicDistanceCm, stepRobot, motorRatioFromState, parseReadings, wheelDriveRatio, cutInHalf, nearestWheelForMotor,
 } from '../src/lib/engineering.ts';
 
 let passed = 0, failed = 0;
@@ -112,5 +112,25 @@ check('readings auto-generated from prints, latest wins',
   readings.find((r) => r.label === 'Distance')?.value === '18 cm' &&
   readings.find((r) => r.label === 'Status')?.value === 'Obstacle! Stopping');
 
-console.log(`\n${passed} passed, ${failed} failed`);
+
+
+/* ---- free build: cut sheets, motor next to wheel ---- */
+const sheet = { uid: 's1', partId: 'mdf-sheet', x: 75, y: 50, rotation: 0, shape: 'rect', widthCm: 30, heightCm: 20, qty: 1, fastener: 'screws', fastenerCount: 4 };
+const [halfA, halfB] = cutInHalf(sheet);
+check('cut in half gives two 15cm pieces', halfA.widthCm === 15 && halfB.widthCm === 15 && halfA.uid !== halfB.uid);
+const buildParts = [
+  { uid: 'ch', partId: 'acrylic-chassis', x: 75, y: 50, widthCm: 24, heightCm: 18, qty: 1, fastener: 'screws', fastenerCount: 8 },
+  { uid: 'wl', partId: 'wheel-65', x: 68, y: 38, widthCm: 9, heightCm: 9, qty: 1, fastener: 'none', fastenerCount: 0 },
+  { uid: 'wr', partId: 'wheel-65', x: 68, y: 62, widthCm: 9, heightCm: 9, qty: 1, fastener: 'none', fastenerCount: 0 },
+];
+check('motor next to left wheel links left', nearestWheelForMotor({ x: 68, y: 42 }, buildParts, 50)?.side === 'left');
+check('motor next to right wheel links right', nearestWheelForMotor({ x: 68, y: 58 }, buildParts, 50)?.side === 'right');
+check('motor far from any wheel does not link', nearestWheelForMotor({ x: 10, y: 10 }, buildParts, 50) === null);
+const ui = fs.readFileSync(new URL('../src/components/EngineeringStudio.tsx', import.meta.url), 'utf8');
+check('canvas drag from library', ui.includes("text/eng-part") && ui.includes('onDrop'));
+check('rotate + resize handles', ui.includes('Rotate handle') && ui.includes('Resize handle'));
+check('cut + reshape shapes', ui.includes('Cut in half') && ui.includes("'triangle'"));
+check('electronics drag into build', ui.includes("text/eng-elec"));
+check('no serial/code UI in Engineering', !/Serial Monitor|Arduino Code/.test(ui));
+
 process.exit(failed ? 1 : 0);
