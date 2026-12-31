@@ -48,6 +48,6 @@ assert.match(app, /IS_DESKTOP && <UpdateNotification \/>/);
 // Trial workflow documented; version untouched by this change.
 assert.match(docs, /Trial releases \(admin only\)/);
 assert.match(docs, /trial-mode\.txt/);
-assert.strictEqual(pkg.version, '1.0.5-beta.1');
+assert.strictEqual(pkg.version, '1.0.5-beta.2');
 
 console.log('update-notification: ok');
