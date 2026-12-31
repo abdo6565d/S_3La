@@ -1027,10 +1027,13 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 "absolute select-none group bg-transparent border-none shadow-none",
                 // Layering: a breadboard is the bench surface, so it sits BEHIND
                 // everything (z-[5], selected z-[6]). Every real component sits
-                // in FRONT of the breadboard body, its hole hit-targets (z-30)
-                // and the wires (z-25) at z-[32] (selected z-[33]) — clicking a
-                // part placed on top of a breadboard grabs the part itself,
-                // never a hole through it.
+                // in FRONT of the breadboard body and its hole hit-targets
+                // (z-30) at z-[32] (selected z-[33]) — clicking a part placed
+                // on top of a breadboard grabs the part itself, never a hole
+                // through it. The wires (z-[34]) always run IN FRONT of every
+                // component body so they stay clearly visible; only the pin
+                // hit layer (z-[35]) and the selected-component panels (z-40)
+                // sit above them.
                 isBreadboard(comp.defId)
                   ? (isSelected ? "outline outline-2 outline-[#ff5a00] outline-offset-4 z-[6]" : "z-[5]")
                   : (isSelected ? "outline outline-2 outline-[#ff5a00] outline-offset-4 z-[33]" : "z-[32]")
@@ -1108,8 +1111,14 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
             </div>
           );
         })}
-        {/* 3. Foreground SVG Layer for Wires, Waypoint Handles, and Live Routing (Rendered ABOVE components, z-25) */}
-        <svg className="absolute inset-0 w-[5000px] h-[5000px] pointer-events-none overflow-visible z-25">
+        {/* 3. Foreground SVG Layer for Wires, Waypoint Handles, and Live
+            Routing — always IN FRONT of every component body (z-[34],
+            above components z-[32]/selected z-[33]), below only the pin
+            hit layer (z-[35]) and panels (z-40). The SVG itself is
+            pointer-events-none; only the wire strokes take clicks, so a
+            component under a wire still grabs/drags normally except when
+            the wire itself is clicked. */}
+        <svg className="absolute inset-0 w-[5000px] h-[5000px] pointer-events-none overflow-visible z-[34]">
           {/* Render All Existing Circuit Wires */}
           {wires.map(wire => {
             const start = getPinAbsoluteCoords(wire.fromComponentId, wire.fromPinId);
@@ -1125,12 +1134,15 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
             return (
               <g key={wire.id} className="cursor-pointer group">
-                {/* Wide invisible hit area (click to select, double click inserts bend at cursor) */}
+                {/* Invisible hit area hugging the wire itself (click to
+                    select, double click inserts bend at cursor). Kept
+                    narrow so a wire crossing a component never steals
+                    clicks meant for the component body under it. */}
                 <path
                   d={pathData}
                   fill="none"
                   stroke="transparent"
-                  strokeWidth="16"
+                  strokeWidth="10"
                   className="pointer-events-auto"
                   onClick={(e) => handleWireClick(e, wire)}
                   onDoubleClick={(e) => handleWireDoubleClick(e, wire)}
