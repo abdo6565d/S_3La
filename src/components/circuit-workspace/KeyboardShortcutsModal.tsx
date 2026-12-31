@@ -44,7 +44,7 @@ const SHORTCUTS: ShortcutItem[] = [
   { keys: ['\\'], description: 'Maximize Canvas / Zen Mode (toggle both sidebars)', category: 'Canvas' },
   { keys: ['T'], description: 'Toggle Canvas Theme (White Workbench / Dark Tech)', category: 'Canvas' },
   { keys: ['G'], description: 'Toggle Grid Snapping ON / OFF', category: 'Canvas' },
-  { keys: ['Shift', 'A'], description: 'Snap and align all components to grid', category: 'Canvas' },
+  { keys: ['Shift', 'A'], description: 'Align all components into tidy rows (wires follow)', category: 'Canvas' },
   { keys: ['+ / ='], description: 'Zoom in canvas viewport', category: 'Canvas' },
   { keys: ['-'], description: 'Zoom out canvas viewport', category: 'Canvas' },
   { keys: ['0'], description: 'Reset zoom level to 100%', category: 'Canvas' },

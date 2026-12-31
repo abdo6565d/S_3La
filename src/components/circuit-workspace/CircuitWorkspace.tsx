@@ -1040,14 +1040,50 @@ void loop() {
     addLog('info', `Wire routing updated to ${routingStyle === 'orthogonal' ? '90° Manhattan' : 'Curved'}`);
   };
 
+  // Align All: arrange every component in tidy rows (reading order:
+  // top-to-bottom, left-to-right) with fixed gaps, snapped to the grid.
+  // The old behaviour only rounded positions to the grid, which was a
+  // no-op because dragging already snaps — the button looked broken.
+  // Wire ends are attached to pins so wires follow automatically; old
+  // bend points are cleared so they don't linger at the old positions.
   const handleSnapAllToGrid = () => {
-    const nextComps = placedComponents.map(c => ({
-      ...c,
-      x: Math.round(c.x / gridSize) * gridSize,
-      y: Math.round(c.y / gridSize) * gridSize
-    }));
-    pushHistory(nextComps, wires);
-    addLog('info', `Aligned all components to ${gridSize}px grid coordinates.`);
+    if (placedComponents.length === 0) {
+      showShortcutFeedback('No components to align', 'Align All');
+      return;
+    }
+    const snap = (v: number) => Math.round(v / gridSize) * gridSize;
+    const sizeOf = (c: PlacedComponent) => {
+      const def = WORKSPACE_COMPONENTS.find(d => d.id === c.defId);
+      const w = def?.width ?? 120;
+      const h = def?.height ?? 90;
+      const rotated = ((c.rotation % 180) + 180) % 180 === 90;
+      return rotated ? { w: h, h: w } : { w, h };
+    };
+    const ordered = [...placedComponents].sort((a, b) => (a.y - b.y) || (a.x - b.x));
+    const originX = snap(Math.min(...ordered.map(c => c.x)));
+    const originY = snap(Math.min(...ordered.map(c => c.y)));
+    const gap = gridSize * 2;
+    const maxRowWidth = 1280;
+    const positions = new Map<string, { x: number; y: number }>();
+    let cursorX = originX;
+    let cursorY = originY;
+    let rowHeight = 0;
+    for (const c of ordered) {
+      const { w, h } = sizeOf(c);
+      if (cursorX > originX && cursorX - originX + w > maxRowWidth) {
+        cursorX = originX;
+        cursorY = snap(cursorY + rowHeight + gap);
+        rowHeight = 0;
+      }
+      positions.set(c.id, { x: snap(cursorX), y: snap(cursorY) });
+      cursorX = snap(cursorX + w + gap);
+      rowHeight = Math.max(rowHeight, h);
+    }
+    const nextComps = placedComponents.map(c => ({ ...c, ...positions.get(c.id) }));
+    const nextWires = wires.map(w => (w.waypoints?.length ? { ...w, waypoints: undefined } : w));
+    pushHistory(nextComps, nextWires);
+    addLog('info', `Aligned ${nextComps.length} components into tidy rows.`);
+    showShortcutFeedback(`Aligned ${nextComps.length} components`, 'Align All');
   };
 
   const handleDeleteWire = useCallback((wireId: string) => {
@@ -1223,11 +1259,11 @@ void loop() {
         }
       }
 
-      // 10. Align all components to grid: Shift+A
+      // 10. Align all components into tidy rows: Shift+A
       else if (e.shiftKey && (e.key === 'A' || e.key === 'a') && !isCmdOrCtrl) {
         e.preventDefault();
         handleSnapAllToGrid();
-        showShortcutFeedback('Aligned all to grid', 'Shift+A');
+        showShortcutFeedback('Aligned all components', 'Shift+A');
       }
 
       // 11. Nudge selected component: Arrow keys

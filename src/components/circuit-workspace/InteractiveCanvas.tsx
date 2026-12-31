@@ -928,9 +928,9 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
           </div>
         )}
 
-        {/* Align All Components to Grid */}
+        {/* Align All: arrange components in tidy rows */}
         {onSnapAllToGrid && (
-          <button aria-label="Snap all existing components on canvas to the nearest grid coordinate"
+          <button aria-label="Align all components into tidy rows; wires follow"
             onClick={onSnapAllToGrid}
             className={cn(
               "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-colors",
@@ -938,7 +938,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 ? "text-slate-600 hover:text-sky-600 hover:bg-slate-100" 
                 : "text-slate-300 hover:text-sky-300 hover:bg-slate-800"
             )}
-            title="Snap all existing components on canvas to the nearest grid coordinate"
+            title="Align all components into tidy rows (Shift+A); wires follow"
           >
             <Grid className="w-3.5 h-3.5 text-sky-500" />
             <span className="hidden md:inline">Align All</span>
