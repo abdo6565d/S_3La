@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { 
   Trash2, RotateCw, FlipHorizontal2, FlipVertical2, Palette, X, Sparkles, Check, Move, AlertTriangle,
-  Grid, Crosshair, CornerDownRight, Spline, SlidersHorizontal, Compass,
+  Grid, CornerDownRight, Spline, SlidersHorizontal, Compass,
   PanelLeft, PanelRight, Maximize2, Minimize2, Plus
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -445,7 +445,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         const { x, y } = screenToCanvasCoords(e.clientX, e.clientY);
         const finalX = snapToGrid ? Math.round(x / gridSize) * gridSize : x;
         const finalY = snapToGrid ? Math.round(y / gridSize) * gridSize : y;
-        onDropComponentFromSidebar(data.defId, Math.max(gridSize, finalX - 40), Math.max(gridSize, finalY - 40));
+        onDropComponentFromSidebar(data.defId, finalX - 40, finalY - 40);
       }
     } catch (err) {
       console.error("Drop parsing failed", err);
@@ -521,20 +521,14 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       const holeSnap = dragging ? snapOffset({ ...dragging, x: newX, y: newY }, components) : null;
       let finalX = holeSnap ? newX + holeSnap.dx : (snapToGrid ? Math.round(newX / gridSize) * gridSize : newX);
       let finalY = holeSnap ? newY + holeSnap.dy : (snapToGrid ? Math.round(newY / gridSize) * gridSize : newY);
-      finalX = Math.max(gridSize / 2, finalX);
-      finalY = Math.max(gridSize / 2, finalY);
+      // No canvas bounds: a component may be placed anywhere, including
+      // above/left of the origin (negative coordinates are fine).
       const group = dragGroupRef.current;
       if (group && group.ids.length > 1 && onUpdateComponentPositions) {
         const start = group.starts.get(draggingCompId);
         if (start) {
-          let dx = finalX - start.x;
-          let dy = finalY - start.y;
-          // Keep every member on the canvas.
-          for (const id of group.ids) {
-            const s = group.starts.get(id)!;
-            dx = Math.max(dx, gridSize / 2 - s.x);
-            dy = Math.max(dy, gridSize / 2 - s.y);
-          }
+          const dx = finalX - start.x;
+          const dy = finalY - start.y;
           const updates = group.ids.map(id => {
             const s = group.starts.get(id)!;
             return { id, x: s.x + dx, y: s.y + dy };
@@ -1009,10 +1003,6 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 strokeDasharray="4 4"
                 opacity="0.8"
               />
-              <rect x={10} y={yCoord - 9} width={48} height={16} rx={3} fill="#0369a1" />
-              <text x={34} y={yCoord + 3} fill="#ffffff" fontSize="9" fontWeight="bold" fontFamily="monospace" textAnchor="middle">
-                Y: {Math.round(yCoord)}
-              </text>
             </g>
           ))}
 
@@ -1028,10 +1018,6 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
                 strokeDasharray="4 4"
                 opacity="0.8"
               />
-              <rect x={xCoord - 24} y={10} width={48} height={16} rx={3} fill="#0369a1" />
-              <text x={xCoord} y={22} fill="#ffffff" fontSize="9" fontWeight="bold" fontFamily="monospace" textAnchor="middle">
-                X: {Math.round(xCoord)}
-              </text>
             </g>
           ))}
         </svg>
@@ -1874,20 +1860,6 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         </div>
       )}
 
-      {/* Bottom Right: Live Cursor Grid Coordinate Readout */}
-      <div className={cn(
-        "absolute bottom-3 right-4 z-10 pointer-events-none flex items-center gap-2 backdrop-blur-md px-2.5 py-1 rounded-lg text-[10px] font-mono shadow-md transition-colors",
-        isWhite 
-          ? "bg-white/95 text-slate-600 border border-slate-200/90 shadow-slate-200/50" 
-          : "bg-slate-900/80 text-slate-400 border border-slate-800/80"
-      )}>
-        <Crosshair className={cn("w-3 h-3", isWhite ? "text-sky-600" : "text-sky-400")} />
-        <span>X: {Math.round(currentCursorPos.x)} · Y: {Math.round(currentCursorPos.y)}</span>
-        <span className={isWhite ? "text-slate-300" : "text-slate-600"}>|</span>
-        <span className={isWhite ? "text-sky-700 font-semibold" : "text-sky-400 font-semibold"}>
-          Grid: {Math.round(currentCursorPos.x / gridSize)}, {Math.round(currentCursorPos.y / gridSize)}
-        </span>
-      </div>
     </div>
   );
 };

@@ -947,8 +947,8 @@ void loop() {
       if (targets.has(c.id)) {
         return {
           ...c,
-          x: Math.max(10, c.x + dx),
-          y: Math.max(10, c.y + dy)
+          x: c.x + dx,
+          y: c.y + dy
         };
       }
       return c;

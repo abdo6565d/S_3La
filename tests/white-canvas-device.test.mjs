@@ -50,4 +50,11 @@ assert.doesNotMatch(library, /QUICK_SEARCH_PILLS|Quick:/);
 assert.match(library, /flex flex-wrap items-center gap-1 pb-1/);
 assert.match(library, /output: 'Actuators'/);
 
+// Open canvas: no coordinate clamps on drag/drop/group/nudge, and no
+// X/Y location readout shown for components or the cursor.
+assert.doesNotMatch(canvas, /Math\.max\(gridSize|gridSize \/ 2 - s\.|Live Cursor Grid Coordinate/);
+assert.doesNotMatch(workspace, /Math\.max\(10, c\.[xy] \+/);
+const sidebar = read('../src/components/circuit-workspace/RightSidebar.tsx');
+assert.doesNotMatch(sidebar, /selectedComponent\.[xy]\)\} px/);
+
 console.log('white-canvas-device: ok');

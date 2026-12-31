@@ -411,8 +411,6 @@ while True:
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-[11px] font-mono text-slate-400 pt-1 border-t border-slate-800">
-                  <div>X: {Math.round(selectedComponent.x)} px</div>
-                  <div>Y: {Math.round(selectedComponent.y)} px</div>
                   <div>ID: {selectedComponent.id.slice(-6)}</div>
                   <div>Pins: {componentDef.pins.length}</div>
                 </div>
