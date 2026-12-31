@@ -99,13 +99,14 @@ function readEngState(): EngState {
 const KNOBS = { distanceCm: 200, tempCelsius: 24, lightLux: 650, buttonPressed: false, potentiometerVal: 512, gasLevelPpm: 120, soilMoisturePercent: 45 };
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Realistic-ish drawing of one placed part, centred on (0,0), size in cm. */
+/** Realistic market-form drawing of one placed part, centred on (0,0), size in cm. */
 function PartShape({ p }: { p: PlacedEngPart }) {
   const def = engPart(p.partId);
   const w = p.widthCm, h = p.heightCm, x = -w / 2, y = -h / 2;
   const screws = p.fastener === 'screws' && p.fastenerCount > 0
     ? Array.from({ length: Math.min(p.fastenerCount, 12) }, (_, i) => {
-        const t = p.fastenerCount === 1 ? 0.5 : i / (Math.min(p.fastenerCount, 12) - 1);
+        const n = Math.min(p.fastenerCount, 12);
+        const t = n === 1 ? 0.5 : i / (n - 1);
         const per = 2 * (w + h); let d = t * per; let sx = x, sy = y;
         if (d < w) { sx = x + d; sy = y; } else if ((d -= w) < h) { sx = x + w; sy = y + d; }
         else if ((d -= h) < w) { sx = x + w - d; sy = y + h; } else { sx = x; sy = y + h - (d - w); }
@@ -113,6 +114,7 @@ function PartShape({ p }: { p: PlacedEngPart }) {
           <g key={i}>
             <circle cx={sx} cy={sy} r={1.15} fill="#e5e7eb" stroke="#6b7280" strokeWidth={0.35} />
             <line x1={sx - 0.8} y1={sy} x2={sx + 0.8} y2={sy} stroke="#6b7280" strokeWidth={0.35} />
+            <line x1={sx} y1={sy - 0.8} x2={sx} y2={sy + 0.8} stroke="#6b7280" strokeWidth={0.35} />
           </g>
         );
       }) : null;
@@ -124,68 +126,135 @@ function PartShape({ p }: { p: PlacedEngPart }) {
   ) : null;
 
   let body: React.ReactNode;
-  if (def.kind === 'wheel') {
+  if (def.id === 'caster') {
+    body = (
+      <g>
+        <rect x={-w * 0.42} y={y} width={w * 0.84} height={h * 0.22} rx={0.6} fill="#cbd5e1" stroke="#64748b" strokeWidth={0.4} />
+        {[-w * 0.3, w * 0.3].map((cx) => <circle key={cx} cx={cx} cy={y + h * 0.11} r={0.7} fill="#fff" stroke="#64748b" strokeWidth={0.3} />)}
+        <circle cy={h * 0.14} r={w * 0.34} fill="#334155" />
+        <circle cy={h * 0.14} r={w * 0.2} fill="#94a3b8" />
+        <circle cy={h * 0.14} r={w * 0.08} fill="#1e293b" />
+      </g>
+    );
+  } else if (def.kind === 'wheel') {
     body = (
       <g>
         <circle r={w / 2} fill="#111827" />
-        {Array.from({ length: 12 }, (_, i) => {
-          const a = (i / 12) * Math.PI * 2;
-          return <line key={i} x1={Math.cos(a) * w * 0.36} y1={Math.sin(a) * w * 0.36}
-            x2={Math.cos(a) * w * 0.49} y2={Math.sin(a) * w * 0.49} stroke="#4b5563" strokeWidth={1.1} />;
+        {Array.from({ length: 16 }, (_, i) => {
+          const a = (i / 16) * Math.PI * 2;
+          return <line key={i} x1={Math.cos(a) * w * 0.34} y1={Math.sin(a) * w * 0.34}
+            x2={Math.cos(a + 0.18) * w * 0.49} y2={Math.sin(a + 0.18) * w * 0.49} stroke="#4b5563" strokeWidth={1.2} />;
         })}
-        <circle r={w * 0.3} fill="#d1d5db" stroke="#6b7280" strokeWidth={0.4} />
+        <circle r={w * 0.33} fill="#e5e7eb" stroke="#6b7280" strokeWidth={0.4} />
+        {Array.from({ length: 5 }, (_, i) => {
+          const a = (i / 5) * Math.PI * 2;
+          return <circle key={i} cx={Math.cos(a) * w * 0.2} cy={Math.sin(a) * w * 0.2} r={w * 0.055} fill="#9ca3af" />;
+        })}
         <circle r={w * 0.1} fill="#374151" />
       </g>
     );
   } else if (def.kind === 'motor') {
     body = (
       <g>
-        <rect x={x} y={y} width={w} height={h} rx={1.2} fill="#facc15" stroke="#a16207" strokeWidth={0.5} />
-        <rect x={x + w * 0.62} y={y + h * 0.22} width={w * 0.3} height={h * 0.56} fill="#e5e7eb" stroke="#9ca3af" strokeWidth={0.4} />
-        <line x1={x + w / 2} y1={0} x2={x + w / 2} y2={h * 0.9} stroke="#6b7280" strokeWidth={1.3} />
-        <text textAnchor="middle" y={1.4} fontSize={3.4} fontWeight="bold" fill="#713f12">TT</text>
+        <rect x={x} y={y} width={w * 0.78} height={h} rx={1.4} fill="#facc15" stroke="#a16207" strokeWidth={0.5} />
+        {[0.18, 0.38, 0.58].map((t) => <line key={t} x1={x + w * t} y1={y + 0.6} x2={x + w * t} y2={y + h - 0.6} stroke="#ca8a04" strokeWidth={0.5} />)}
+        <rect x={x + w * 0.78} y={y + h * 0.18} width={w * 0.22} height={h * 0.64} rx={0.8} fill="#e5e7eb" stroke="#9ca3af" strokeWidth={0.4} />
+        <circle cx={x + w * 0.89} cy={0} r={Math.min(w, h) * 0.14} fill="#6b7280" />
+        <line x1={x + w * 0.39} y1={h / 2} x2={x + w * 0.39} y2={h * 0.95} stroke="#6b7280" strokeWidth={1.4} />
+        <path d={`M ${x + 1} ${h / 2} q -2.4 1.6 -3.4 4`} stroke="#ef4444" fill="none" strokeWidth={0.7} />
+        <path d={`M ${x + 2.6} ${h / 2} q -1.4 2 -1.8 4.4`} stroke="#111827" fill="none" strokeWidth={0.7} />
+        <text x={x + w * 0.39} y={1.3} textAnchor="middle" fontSize={3.2} fontWeight="bold" fill="#713f12">TT</text>
       </g>
     );
   } else if (def.kind === 'chassis') {
     body = (
       <g>
-        <rect x={x} y={y} width={w} height={h} rx={3} fill="#bae6fd" fillOpacity={0.65} stroke="#0284c7" strokeWidth={0.8} />
-        {Array.from({ length: Math.max(2, Math.floor(w / 6)) }, (_, i) =>
-          Array.from({ length: Math.max(2, Math.floor(h / 6)) }, (_, j) => (
-            <circle key={`${i}-${j}`} cx={x + 4 + i * 6} cy={y + 4 + j * 6} r={0.95}
+        <rect x={x + 0.8} y={y + 0.8} width={w} height={h} rx={3} fill="#000" opacity={0.14} />
+        <rect x={x} y={y} width={w} height={h} rx={3} fill="#bae6fd" fillOpacity={0.6} stroke="#0284c7" strokeWidth={0.8} />
+        <rect x={x + 1.2} y={y + 1.2} width={w - 2.4} height={h * 0.32} rx={2} fill="#fff" opacity={0.35} />
+        {Array.from({ length: Math.max(2, Math.floor(w / 5)) }, (_, i) =>
+          Array.from({ length: Math.max(2, Math.floor(h / 5)) }, (_, j) => (
+            <circle key={`${i}-${j}`} cx={x + 3.4 + i * 5} cy={y + 3.4 + j * 5} r={0.95}
               fill="#fff" stroke="#0284c7" strokeWidth={0.3} />
           )))}
+        <rect x={x + w * 0.36} y={y + h * 0.36} width={w * 0.28} height={h * 0.28} rx={1.6} fill="none" stroke="#0284c7" strokeWidth={0.5} strokeDasharray="2 1.4" />
       </g>
     );
   } else if (def.kind === 'sheet') {
     const fill = def.color, stroke = '#92400e';
-    if (p.shape === 'triangle') body = <polygon points={`${x},${y + h} ${x + w},${y + h} ${0},${y}`} fill={fill} stroke={stroke} strokeWidth={0.7} />;
+    const grain = def.id === 'mdf-sheet' || def.id === 'cardboard'
+      ? [0.18, 0.38, 0.58, 0.78].map((t) => (
+          <path key={t} d={`M ${x + 1.5} ${y + h * t} q ${w * 0.3} ${h * 0.05} ${w * 0.55} 0 t ${w * 0.4} 0`}
+            stroke={def.id === 'mdf-sheet' ? '#b07f3f' : '#8a5a2b'} strokeWidth={0.45} fill="none" opacity={0.65} />
+        ))
+      : def.id === 'foam-board'
+        ? [0.3, 0.6].map((t) => <line key={t} x1={x + 2} y1={y + h * t} x2={x + w - 2} y2={y + h * t} stroke="#cbd5e1" strokeWidth={0.5} />)
+        : <rect x={x + 1.4} y={y + 1.4} width={w * 0.5} height={h * 0.3} rx={1.4} fill="#fff" opacity={0.4} />;
+    if (p.shape === 'triangle') body = <g><polygon points={`${x},${y + h} ${x + w},${y + h} ${0},${y}`} fill={fill} stroke={stroke} strokeWidth={0.7} /></g>;
     else if (p.shape === 'circle') body = <ellipse rx={w / 2} ry={h / 2} fill={fill} stroke={stroke} strokeWidth={0.7} />;
     else if (p.shape === 'arch') body = <path d={`M ${x} ${y + h} L ${x} ${y + h * 0.35} Q 0 ${y - h * 0.25} ${x + w} ${y + h * 0.35} L ${x + w} ${y + h} Z`} fill={fill} stroke={stroke} strokeWidth={0.7} />;
     else body = (
       <g>
-        <rect x={x} y={y} width={w} height={h} fill={fill} fillOpacity={def.id.includes('acrylic') ? 0.55 : 0.95} stroke={stroke} strokeWidth={0.7} />
-        {def.id === 'mdf-sheet' && [0.25, 0.5, 0.75].map((t) => (
-          <line key={t} x1={x + 2} y1={y + h * t} x2={x + w - 2} y2={y + h * t} stroke="#b07f3f" strokeWidth={0.45} opacity={0.6} />
-        ))}
+        <rect x={x + 0.7} y={y + 0.7} width={w} height={h} fill="#000" opacity={0.13} />
+        <rect x={x} y={y} width={w} height={h} fill={fill} fillOpacity={def.id.includes('acrylic') ? 0.55 : 0.96} stroke={stroke} strokeWidth={0.7} />
+        {grain}
+        <rect x={x} y={y + h - 1.1} width={w} height={1.1} fill="#000" opacity={0.16} />
       </g>
     );
   } else if (def.kind === 'battery') {
     body = (
       <g>
-        <rect x={x} y={y} width={w} height={h} rx={1.2} fill="#1f2937" stroke="#000" strokeWidth={0.5} />
-        <text textAnchor="middle" y={1.6} fontSize={4} fontWeight="bold" fill="#facc15">7.4V</text>
-        <path d={`M ${x + w} ${-1} q 4 0 4 4`} stroke="#ef4444" fill="none" strokeWidth={0.8} />
+        <rect x={x} y={y} width={w} height={h} rx={1.4} fill="#1f2937" stroke="#000" strokeWidth={0.5} />
+        <rect x={x + 1} y={y + 1} width={w - 2} height={h * 0.34} rx={0.8} fill="#f97316" />
+        <text y={y + h * 0.34} textAnchor="middle" fontSize={2.9} fontWeight="bold" fill="#fff">Li-ion</text>
+        <text y={h * 0.34} textAnchor="middle" fontSize={3.8} fontWeight="bold" fill="#facc15">7.4V</text>
+        <path d={`M ${x + w} ${-1.2} q 4.4 0 4.4 4.4`} stroke="#ef4444" fill="none" strokeWidth={0.85} />
+        <path d={`M ${x + w} ${1.4} q 3.4 0.6 3.6 4`} stroke="#111827" fill="none" strokeWidth={0.85} />
       </g>
     );
   } else if (def.kind === 'screw') {
     body = (
       <g>
-        {[-w / 4, w / 4].map((cx) => (
+        {[-w * 0.26, w * 0.26].map((cx, i) => (
           <g key={cx}>
-            <circle cx={cx} cy={0} r={Math.min(w, h) * 0.32} fill="#e5e7eb" stroke="#6b7280" strokeWidth={0.4} />
-            <line x1={cx - 1.6} y1={0} x2={cx + 1.6} y2={0} stroke="#6b7280" strokeWidth={0.5} />
-            <line x1={cx} y1={-1.6} x2={cx} y2={1.6} stroke="#6b7280" strokeWidth={0.5} />
+            <rect x={cx - 0.65} y={0} width={1.3} height={h * 0.44} fill="#9ca3af" />
+            {[0.1, 0.22, 0.34].map((t) => <line key={t} x1={cx - 0.85} y1={h * t} x2={cx + 0.85} y2={h * t - 0.5} stroke="#6b7280" strokeWidth={0.4} />)}
+            <circle cx={cx} cy={-h * 0.16} r={Math.min(w, h) * (i ? 0.3 : 0.34)} fill="#e5e7eb" stroke="#6b7280" strokeWidth={0.4} />
+            <line x1={cx - 1.5} y1={-h * 0.16} x2={cx + 1.5} y2={-h * 0.16} stroke="#6b7280" strokeWidth={0.5} />
+            <line x1={cx} y1={-h * 0.16 - 1.5} x2={cx} y2={-h * 0.16 + 1.5} stroke="#6b7280" strokeWidth={0.5} />
+          </g>
+        ))}
+      </g>
+    );
+  } else if (def.kind === 'hinge') {
+    body = (
+      <g>
+        <rect x={x} y={y} width={w * 0.46} height={h} rx={0.8} fill="#d6d3d1" stroke="#78716c" strokeWidth={0.5} />
+        <rect x={x + w * 0.54} y={y} width={w * 0.46} height={h} rx={0.8} fill="#e7e5e4" stroke="#78716c" strokeWidth={0.5} />
+        {[-h * 0.3, 0, h * 0.3].map((cy) => <rect key={cy} x={-1.1} y={cy - h * 0.13} width={2.2} height={h * 0.26} rx={0.8} fill="#a8a29e" stroke="#57534e" strokeWidth={0.35} />)}
+        {[x + w * 0.23, x + w * 0.77].map((cx) => [-h * 0.28, h * 0.28].map((cy) => (
+          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={0.95} fill="#fff" stroke="#78716c" strokeWidth={0.35} />
+        )))}
+      </g>
+    );
+  } else if (def.kind === 'bracket') {
+    body = (
+      <g>
+        <polygon points={`${x},${y + h} ${x},${y} ${x + w * 0.34},${y} ${x + w * 0.34},${y + h * 0.66} ${x + w},${y + h * 0.66} ${x + w},${y + h}`}
+          fill="#cbd5e1" stroke="#64748b" strokeWidth={0.55} />
+        <circle cx={x + w * 0.17} cy={y + h * 0.24} r={1} fill="#fff" stroke="#64748b" strokeWidth={0.35} />
+        <circle cx={x + w * 0.72} cy={y + h * 0.83} r={1} fill="#fff" stroke="#64748b" strokeWidth={0.35} />
+        <line x1={x + w * 0.34} y1={y + h * 0.66} x2={x + w * 0.05} y2={y + h * 0.95} stroke="#94a3b8" strokeWidth={0.7} />
+      </g>
+    );
+  } else if (def.kind === 'joint') {
+    body = (
+      <g>
+        {[-w * 0.26, w * 0.26].map((cx) => (
+          <g key={cx}>
+            <rect x={cx - w * 0.2} y={-h * 0.34} width={w * 0.4} height={h * 0.68} rx={1.2} fill="#f97316" stroke="#9a3412" strokeWidth={0.5} />
+            <circle cx={cx} cy={0} r={1.5} fill="#fff" stroke="#9a3412" strokeWidth={0.4} />
+            <circle cx={cx} cy={0} r={0.6} fill="#9a3412" />
           </g>
         ))}
       </g>
@@ -193,9 +262,27 @@ function PartShape({ p }: { p: PlacedEngPart }) {
   } else if (def.kind === 'pulley') {
     body = (
       <g>
+        <path d={`M ${-w * 0.42} ${-h * 0.2} q ${w * 0.42} ${-h * 0.34} ${w * 0.84} 0`} stroke="#92400e" fill="none" strokeWidth={0.8} />
         <circle r={w / 2} fill="#fb923c" stroke="#9a3412" strokeWidth={0.6} />
-        <circle r={w * 0.32} fill="none" stroke="#9a3412" strokeWidth={0.8} />
-        <circle r={1.2} fill="#374151" />
+        <circle r={w * 0.34} fill="none" stroke="#9a3412" strokeWidth={1} />
+        {[0, 60, 120, 180, 240, 300].map((deg) => {
+          const a = deg * Math.PI / 180;
+          return <line key={deg} x1={Math.cos(a) * w * 0.12} y1={Math.sin(a) * w * 0.12} x2={Math.cos(a) * w * 0.32} y2={Math.sin(a) * w * 0.32} stroke="#9a3412" strokeWidth={0.8} />;
+        })}
+        <circle r={1.3} fill="#374151" />
+      </g>
+    );
+  } else if (def.kind === 'mount') {
+    body = (
+      <g>
+        <rect x={x} y={y} width={w} height={h} rx={1.4} fill="#0ea5e9" stroke="#075985" strokeWidth={0.55} />
+        {[-w * 0.24, w * 0.24].map((cx) => (
+          <g key={cx}>
+            <circle cx={cx} cy={0} r={Math.min(w, h) * 0.3} fill="#e0f2fe" stroke="#075985" strokeWidth={0.5} />
+            <circle cx={cx} cy={0} r={Math.min(w, h) * 0.16} fill="#0369a1" />
+          </g>
+        ))}
+        <rect x={-w * 0.14} y={h * 0.28} width={w * 0.28} height={h * 0.2} rx={0.6} fill="#075985" />
       </g>
     );
   } else {
@@ -214,26 +301,62 @@ function ElecShape({ defId, name, ledOn }: { defId: string; name: string; ledOn?
   const isUno = defId.includes('uno') || defId.includes('esp32');
   const isSonic = defId === 'hc-sr04';
   const isMotor = defId === 'dc-motor';
-  const w = isUno ? 15 : isMotor ? 10 : 11, h = isUno ? 9 : isMotor ? 5.5 : 7;
+  const isDriver = defId.includes('l298n') || defId.includes('driver');
+  const isBattery = defId.includes('battery');
+  const w = isUno ? 16 : isMotor ? 11 : 12, h = isUno ? 10 : isMotor ? 6 : 8;
   return (
     <g>
+      <rect x={-w / 2 + 0.5} y={-h / 2 + 0.5} width={w} height={h} rx={1.6} fill="#000" opacity={0.15} />
       <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={1.6}
-        fill={isUno ? '#0e7490' : isSonic ? '#1d4ed8' : isMotor ? '#facc15' : '#334155'}
+        fill={isUno ? '#0e7490' : isSonic ? '#1d4ed8' : isMotor ? '#facc15' : isDriver ? '#b91c1c' : isBattery ? '#1f2937' : '#166534'}
         stroke="#0f172a" strokeWidth={0.6} />
       {isUno && (<>
-        <rect x={-6} y={-3.4} width={11} height={6.8} rx={0.8} fill="#111827" />
-        {[-10, -6, -2, 2, 6, 10].map((hx) => <rect key={hx} x={hx - 1.1} y={-h / 2 + 0.8} width={2.2} height={2} fill="#f8fafc" />)}
-        <circle cx={9.5} cy={4.4} r={1.3} fill="#22c55e" />
+        {[-6.4, -3.8, -1.2, 1.4, 4, 6.6].map((hx) => <rect key={hx} x={hx - 1} y={-h / 2 + 0.7} width={2} height={1.9} fill="#111827" stroke="#f8fafc" strokeWidth={0.25} />)}
+        {[-6.4, -3.8, -1.2, 1.4, 4].map((hx) => <rect key={'b' + hx} x={hx - 1} y={h / 2 - 2.6} width={2} height={1.9} fill="#111827" stroke="#f8fafc" strokeWidth={0.25} />)}
+        <rect x={-5.6} y={-2.2} width={9.5} height={4.6} rx={0.7} fill="#111827" />
+        {[-4.6, -2.6, -0.6, 1.4].map((hx) => <line key={hx} x1={hx} y1={-2.2} x2={hx} y2={-3.1} stroke="#d1d5db" strokeWidth={0.45} />)}
+        <rect x={-7.4} y={1.2} width={3.4} height={2.8} rx={0.5} fill="#d1d5db" stroke="#6b7280" strokeWidth={0.35} />
+        <circle cx={6.4} cy={3.2} r={1.15} fill="#22c55e" stroke="#14532d" strokeWidth={0.3} />
+        <circle cx={4} cy={3.2} r={0.8} fill="#facc15" />
+        <text x={1.2} y={1.4} textAnchor="middle" fontSize={2.5} fontWeight="bold" fill="#fff">UNO</text>
       </>)}
-      {isSonic && [-4.2, 4.2].map((cx) => (
-        <g key={cx}>
-          <circle cx={cx} cy={0} r={3.4} fill="#e5e7eb" stroke="#6b7280" strokeWidth={0.6} />
-          <circle cx={cx} cy={0} r={1.9} fill="#9ca3af" /><circle cx={cx} cy={0} r={0.9} fill="#374151" />
-        </g>
-      ))}
-      {isMotor && <text textAnchor="middle" y={1.5} fontSize={4.2} fontWeight="bold" fill="#713f12">MOTOR</text>}
-      {defId.startsWith('led') && <circle r={3.4} fill={ledOn ? '#fde047' : '#e2e8f0'} stroke="#f59e0b" strokeWidth={0.8} />}
-      <text textAnchor="middle" y={h / 2 + 3.4} fontSize={2.7} fontWeight="bold" fill="#0f172a">{name}</text>
+      {isSonic && (<>
+        {[-3.1, 3.1].map((cx) => (
+          <g key={cx}>
+            <circle cx={cx} cy={-0.6} r={2.7} fill="#e5e7eb" stroke="#6b7280" strokeWidth={0.55} />
+            <circle cx={cx} cy={-0.6} r={1.75} fill="#9ca3af" />
+            <circle cx={cx} cy={-0.6} r={0.85} fill="#374151" />
+            <circle cx={cx - 0.7} cy={-1.4} r={0.4} fill="#f8fafc" />
+          </g>
+        ))}
+        {[-3.6, -1.2, 1.2, 3.6].map((hx) => <line key={hx} x1={hx} y1={h / 2 - 0.6} x2={hx} y2={h / 2 + 1.8} stroke="#d1d5db" strokeWidth={0.55} />)}
+        <rect x={-1.7} y={2} width={3.4} height={1.7} rx={0.4} fill="#111827" />
+      </>)}
+      {isMotor && (<>
+        <rect x={w * 0.28} y={-h * 0.32} width={w * 0.2} height={h * 0.64} rx={0.7} fill="#e5e7eb" stroke="#9ca3af" strokeWidth={0.35} />
+        <line x1={0} y1={h / 2} x2={0} y2={h * 0.95} stroke="#6b7280" strokeWidth={1.2} />
+        <path d={`M ${-w / 2 + 1} ${h / 2} q -2 1.4 -2.6 3.6`} stroke="#ef4444" fill="none" strokeWidth={0.65} />
+        <text x={-w * 0.14} y={1.3} textAnchor="middle" fontSize={3.1} fontWeight="bold" fill="#713f12">TT</text>
+      </>)}
+      {isDriver && (<>
+        <rect x={-3.4} y={-3.2} width={6.8} height={5.2} rx={0.7} fill="#111827" />
+        {[-2.4, -0.8, 0.8, 2.4].map((hx) => <line key={hx} x1={hx} y1={-3.2} x2={hx} y2={-4.2} stroke="#d1d5db" strokeWidth={0.6} />)}
+        {[-4.8, 4.8].map((cx) => <rect key={cx} x={cx - 1.5} y={1.6} width={3} height={2.2} rx={0.4} fill="#15803d" stroke="#052e16" strokeWidth={0.3} />)}
+        <text y={0.9} textAnchor="middle" fontSize={2.3} fontWeight="bold" fill="#fff">L298N</text>
+      </>)}
+      {isBattery && (<>
+        <rect x={-w / 2 + 1} y={-h / 2 + 1} width={w - 2} height={2.6} rx={0.7} fill="#f97316" />
+        <text y={h * 0.3} textAnchor="middle" fontSize={3.4} fontWeight="bold" fill="#facc15">9V</text>
+        <circle cx={-2.4} cy={-h / 2 - 0.8} r={1} fill="#d1d5db" stroke="#6b7280" strokeWidth={0.3} />
+        <circle cx={2.4} cy={-h / 2 - 0.8} r={0.75} fill="#9ca3af" stroke="#6b7280" strokeWidth={0.3} />
+      </>)}
+      {!isUno && !isSonic && !isMotor && !isDriver && !isBattery && (<>
+        <rect x={-3.2} y={-2.4} width={6.4} height={4.8} rx={0.7} fill="#111827" />
+        {[-4.4, -2.2, 0, 2.2, 4.4].map((hx) => <line key={hx} x1={hx} y1={h / 2 - 0.5} x2={hx} y2={h / 2 + 1.7} stroke="#d1d5db" strokeWidth={0.55} />)}
+        <circle cx={4.4} cy={-2.6} r={0.85} fill="#ef4444" />
+      </>)}
+      {defId.startsWith('led') && <circle r={3.2} fill={ledOn ? '#fde047' : '#fecaca'} stroke="#dc2626" strokeWidth={0.8} />}
+      <text textAnchor="middle" y={h / 2 + 3.6} fontSize={2.6} fontWeight="bold" fill="#0f172a">{name}</text>
     </g>
   );
 }
@@ -510,7 +633,10 @@ export default function EngineeringStudio() {
                   onDragStart={(e) => e.dataTransfer.setData('text/eng-part', p.id)}
                   onClick={() => addPartAt(p.id)}
                   className="text-left bg-slate-800/70 hover:bg-slate-700/70 border border-slate-700 rounded-xl p-2 cursor-grab">
-                  <span className="block h-7 rounded-md mb-1 border border-black/30" style={{ background: p.color }} aria-hidden />
+                  <svg viewBox={`${-Math.max(p.widthCm, 10) * 0.72} ${-Math.max(p.heightCm, 7) * 0.85} ${Math.max(p.widthCm, 10) * 1.44} ${Math.max(p.heightCm, 7) * 1.7}`}
+                    className="block w-full h-14 rounded-md mb-1 bg-white" aria-hidden>
+                    <PartShape p={{ uid: 'lib-' + p.id, partId: p.id, widthCm: p.widthCm, heightCm: p.heightCm, qty: 1, fastener: 'none', fastenerCount: 0, shape: 'rect' }} />
+                  </svg>
                   <span className="block text-[11px] font-bold leading-tight">{p.name}</span>
                   <span className="block text-[10px] text-orange-300">{p.sizeLabel} · ~{p.priceEgp} EGP{p.cuttable ? ' · cuttable' : ''}</span>
                 </button>
