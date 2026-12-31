@@ -794,41 +794,6 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         isWhite ? "bg-white text-slate-800" : "bg-slate-950 text-slate-200"
       )}
     >
-      {/* Top Left: Informative floating hint badge */}
-      <div className={cn(
-        "absolute top-3 left-4 z-30 pointer-events-none flex items-center gap-2.5 text-[11px] px-3 py-1.5 rounded-2xl shadow-md backdrop-blur-md transition-colors max-w-[340px]",
-        isWhite 
-          ? "bg-white/95 text-slate-700 border border-slate-200/90 shadow-slate-200/50 ring-1 ring-slate-900/5"
-          : "bg-slate-900/85 text-slate-300 border border-slate-800 shadow-xl"
-      )}>
-        {activeWiringOrigin ? (
-          <>
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-400/50 animate-pulse" />
-            <span className="font-bold text-emerald-600 dark:text-emerald-400">
-              Wiring Mode {activeWiringWaypoints.length > 0 ? `(${activeWiringWaypoints.length} bend${activeWiringWaypoints.length === 1 ? '' : 's'})` : ''}
-            </span>
-            <span className={isWhite ? "text-slate-300" : "text-slate-600"}>|</span>
-            <span className={isWhite ? "text-slate-600 font-medium" : "text-slate-300 font-medium"}>
-              Click canvas to add bends · Click target pin to connect · Backspace to undo bend · Esc to cancel
-            </span>
-          </>
-        ) : (
-          <>
-            <span className={cn(
-              "w-2 h-2 rounded-full",
-              snapToGrid ? "bg-sky-500 ring-2 ring-sky-400/30 animate-pulse" : (isWhite ? "bg-slate-400" : "bg-slate-500")
-            )} />
-            <span className="font-medium">
-              Wire: {wireRoutingMode === 'orthogonal' ? '90° Manhattan' : 'Curved'}
-            </span>
-            <span className={isWhite ? "text-slate-300 hidden sm:inline" : "text-slate-500 hidden sm:inline"}>|</span>
-            <span className={isWhite ? "text-slate-500 hidden sm:inline" : "text-slate-400 hidden sm:inline"}>
-              Click pin to wire (click canvas to bend) · Select wire & drag handles to bend
-            </span>
-          </>
-        )}
-      </div>
-
       {/* Floating Canvas Grid & Wiring HUD Toolbar (Top Right) */}
       <div className={cn(
         "absolute top-3 right-4 z-20 flex flex-wrap justify-end items-center gap-2 backdrop-blur-md p-1 rounded-xl shadow-md transition-colors max-w-[calc(100%-380px)] min-w-[300px]",
