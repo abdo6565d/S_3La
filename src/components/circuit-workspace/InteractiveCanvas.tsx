@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { 
   Trash2, RotateCw, FlipHorizontal2, FlipVertical2, Palette, X, Sparkles, Check, Move, AlertTriangle,
-  Grid, Crosshair, CornerDownRight, Spline, SlidersHorizontal, Compass, Magnet,
-  Sun, Moon, PanelLeft, PanelRight, Maximize2, Minimize2, Plus
+  Grid, Crosshair, CornerDownRight, Spline, SlidersHorizontal, Compass,
+  PanelLeft, PanelRight, Maximize2, Minimize2, Plus
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { 
@@ -41,10 +41,9 @@ interface InteractiveCanvasProps {
   onDeleteWire: (wireId: string) => void;
   onDropComponentFromSidebar: (defId: string, x: number, y: number) => void;
   zoom: number;
+  onZoomChange?: (zoom: number) => void;
   snapToGrid: boolean;
   gridSize?: number;
-  onToggleSnap?: () => void;
-  onChangeGridSize?: (size: number) => void;
   wireRoutingMode?: 'curved' | 'orthogonal';
   onChangeRoutingMode?: (mode: 'curved' | 'orthogonal') => void;
   onSnapAllToGrid?: () => void;
@@ -55,7 +54,6 @@ interface InteractiveCanvasProps {
   avometerReadouts?: Record<string, any>;
   onUpdateComponentProperty?: (compId: string, key: string, value: any) => void;
   canvasTheme?: 'white' | 'dark';
-  onToggleCanvasTheme?: () => void;
   isLeftSidebarOpen?: boolean;
   isRightSidebarOpen?: boolean;
   onToggleLeftSidebar?: () => void;
@@ -85,10 +83,9 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   onDeleteWire,
   onDropComponentFromSidebar,
   zoom,
+  onZoomChange,
   snapToGrid,
   gridSize = 20,
-  onToggleSnap,
-  onChangeGridSize,
   wireRoutingMode = 'orthogonal',
   onChangeRoutingMode,
   onSnapAllToGrid,
@@ -99,7 +96,6 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   avometerReadouts,
   onUpdateComponentProperty,
   canvasTheme = 'white',
-  onToggleCanvasTheme,
   isLeftSidebarOpen = true,
   isRightSidebarOpen = true,
   onToggleLeftSidebar,
@@ -112,6 +108,33 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
 
   // Pan offset (canvas dragging)
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 40, y: 40 });
+  // Mouse wheel = zoom in/out toward the cursor (plain scroll, no
+  // scroll-click needed). Non-passive listener so the page itself
+  // never scrolls while zooming the canvas.
+  const zoomPanRef = useRef({ zoom, panOffset });
+  zoomPanRef.current = { zoom, panOffset };
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !onZoomChange) return;
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest?.('button, input, select, textarea, [role="dialog"]')) return;
+      e.preventDefault();
+      const { zoom: z, panOffset: pan } = zoomPanRef.current;
+      const next = Math.min(2.0, Math.max(0.4, z * Math.exp(-e.deltaY * 0.0015)));
+      if (next === z) return;
+      const rect = el.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      // Keep the canvas point under the cursor fixed while zooming.
+      setPanOffset({
+        x: cx - ((cx - pan.x) / z) * next,
+        y: cy - ((cy - pan.y) / z) * next,
+      });
+      onZoomChange(Number(next.toFixed(3)));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [onZoomChange]);
   const [isPanning, setIsPanning] = useState(false);
   const [panStart, setPanStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -442,7 +465,15 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       return;
     }
 
-    if (e.button === 1 || (e.button === 0 && e.target === containerRef.current)) {
+    // A plain left click on any clear/clean space deselects at once.
+    // Component/wire handlers stopPropagation, so anything reaching here
+    // is background (the wire/component layers cover the container, so
+    // e.target is rarely the container itself — that was why only a
+    // middle/scroll click used to clear the selection). HUD controls
+    // (buttons/inputs) keep the selection.
+    const onHudControl = (e.target as HTMLElement).closest?.(
+      'button, input, select, textarea, a, [role="dialog"]');
+    if (e.button === 1 || (e.button === 0 && !onHudControl)) {
       setIsPanning(true);
       setPanStart({ x: e.clientX - panOffset.x, y: e.clientY - panOffset.y });
       onSelectComponent(null);
@@ -768,19 +799,6 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         "flex-1 h-full relative overflow-hidden select-none cursor-crosshair transition-colors duration-200",
         isWhite ? "bg-white text-slate-800" : "bg-slate-950 text-slate-200"
       )}
-      style={{
-        backgroundImage: isWhite
-          ? (snapToGrid 
-              ? `radial-gradient(circle, #0284c7 1.5px, transparent 1.5px), radial-gradient(circle, #94a3b8 1.1px, transparent 1.1px)`
-              : `radial-gradient(circle, #cbd5e1 1.2px, transparent 1.2px)`)
-          : (snapToGrid 
-              ? `radial-gradient(circle, #38bdf8 1.4px, transparent 1.4px), radial-gradient(circle, #334155 1.1px, transparent 1.1px)`
-              : `radial-gradient(circle, #334155 1.2px, transparent 1.2px)`),
-        backgroundSize: snapToGrid
-          ? `${gridSize * 2 * zoom}px ${gridSize * 2 * zoom}px, ${gridSize * zoom}px ${gridSize * zoom}px`
-          : `${20 * zoom}px ${20 * zoom}px`,
-        backgroundPosition: `${panOffset.x}px ${panOffset.y}px`
-      }}
     >
       {/* Top Left: Informative floating hint badge */}
       <div className={cn(
@@ -807,7 +825,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
               snapToGrid ? "bg-sky-500 ring-2 ring-sky-400/30 animate-pulse" : (isWhite ? "bg-slate-400" : "bg-slate-500")
             )} />
             <span className="font-medium">
-              {snapToGrid ? `Grid Snap (${gridSize}px)` : 'Free Drag'} · Wire: {wireRoutingMode === 'orthogonal' ? '90° Manhattan' : 'Curved'}
+              Wire: {wireRoutingMode === 'orthogonal' ? '90° Manhattan' : 'Curved'}
             </span>
             <span className={isWhite ? "text-slate-300 hidden sm:inline" : "text-slate-500 hidden sm:inline"}>|</span>
             <span className={isWhite ? "text-slate-500 hidden sm:inline" : "text-slate-400 hidden sm:inline"}>
@@ -824,75 +842,6 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
           ? "bg-white/95 border border-slate-200/90 shadow-slate-200/50 ring-1 ring-slate-900/5 text-slate-700" 
           : "bg-slate-900/90 border border-slate-800 shadow-xl text-slate-300"
       )}>
-        {/* Canvas Theme Selector: White Workbench vs Dark Blueprint */}
-        {onToggleCanvasTheme && (
-          <button aria-label="Toggle Canvas Theme: White Lab Canvas (Default) / Dark Blueprint [Press T]" aria-pressed={!isWhite}
-            onClick={onToggleCanvasTheme}
-            className={cn(
-              "flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border",
-              isWhite 
-                ? "bg-sky-50 border-sky-300 text-sky-800 shadow-xs" 
-                : "bg-slate-800 border-slate-700 text-slate-300 hover:text-white"
-            )}
-            title="Toggle Canvas Theme: White Lab Canvas (Default) / Dark Blueprint [Press T]"
-          >
-            {isWhite ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
-                <span className="font-bold text-[11px]">White Canvas</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-sky-400" />
-                <span className="text-[11px]">Dark Canvas</span>
-              </>
-            )}
-          </button>
-        )}
-
-        <div className={cn("w-px h-4", isWhite ? "bg-slate-200" : "bg-slate-800")} />
-
-        {/* Snap Toggle Button */}
-        <button aria-label={`Toggle Grid Snapping (${snapToGrid ? 'Active' : 'Disabled'})`}
-          onClick={onToggleSnap} aria-pressed={snapToGrid}
-          className={cn(
-            "flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
-            snapToGrid 
-              ? "bg-sky-500/20 text-sky-500 border border-sky-500/40 shadow-xs" 
-              : (isWhite ? "text-slate-500 hover:text-slate-900 hover:bg-slate-100" : "text-slate-400 hover:text-white hover:bg-slate-800")
-          )}
-          title={`Toggle Grid Snapping (${snapToGrid ? 'Active' : 'Disabled'})`}
-        >
-          <Magnet className={cn("w-3.5 h-3.5", snapToGrid && "text-sky-500 animate-pulse")} />
-          <span>Snap {snapToGrid ? 'ON' : 'OFF'}</span>
-        </button>
-
-        {/* Grid Size Selectors */}
-        {snapToGrid && onChangeGridSize && (
-          <div className={cn(
-            "flex items-center rounded-lg p-0.5 border text-[11px]",
-            isWhite ? "bg-slate-100/90 border-slate-200" : "bg-slate-950/80 border-slate-800"
-          )}>
-            {[10, 20, 40].map(size => (
-              <button aria-label={`Snap resolution: ${size}px`}
-                key={size}
-                onClick={() => onChangeGridSize(size)} aria-pressed={gridSize === size}
-                className={cn(
-                  "px-2 py-0.5 rounded font-mono font-medium transition-colors",
-                  gridSize === size 
-                    ? "bg-sky-500 text-white font-bold" 
-                    : (isWhite ? "text-slate-600 hover:text-slate-900" : "text-slate-400 hover:text-slate-200")
-                )}
-                title={`Snap resolution: ${size}px`}
-              >
-                {size}px
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className={cn("w-px h-4", isWhite ? "bg-slate-200" : "bg-slate-800")} />
-
         {/* Wire Routing Mode Selector (90° Orthogonal vs Curved) */}
         {onChangeRoutingMode && (
           <div className={cn(

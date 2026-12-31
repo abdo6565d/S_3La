@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { 
   Play, Square, Save, Settings, RotateCcw, ZoomIn, ZoomOut, Maximize2, Minimize2,
-  Check, Grid, Keyboard, BookOpen,
-  PanelLeft, PanelRight, Sun, Moon, Undo2, Redo2, FolderOpen
+  Check, Keyboard, BookOpen,
+  PanelLeft, PanelRight, Undo2, Redo2, FolderOpen
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { STEAMIVORA_LOGO_DATA_URI } from './steamivoraLogo';
@@ -21,9 +21,6 @@ interface TopNavBarProps {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetZoom: () => void;
-  snapToGrid: boolean;
-  gridSize?: number;
-  onToggleSnap: () => void;
   onResetCanvas: () => void;
   onOpenSettings: () => void;
   onOpenShortcuts?: () => void;
@@ -34,8 +31,6 @@ interface TopNavBarProps {
   onToggleLeftSidebar?: () => void;
   onToggleRightSidebar?: () => void;
   onToggleMaximizeCanvas?: () => void;
-  canvasTheme?: 'white' | 'dark';
-  onToggleCanvasTheme?: () => void;
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
@@ -56,9 +51,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onZoomIn,
   onZoomOut,
   onResetZoom,
-  snapToGrid,
-  gridSize = 20,
-  onToggleSnap,
   onResetCanvas,
   onOpenSettings,
   onOpenShortcuts,
@@ -69,8 +61,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onToggleLeftSidebar,
   onToggleRightSidebar,
   onToggleMaximizeCanvas,
-  canvasTheme = 'white',
-  onToggleCanvasTheme,
   canUndo,
   canRedo,
   onUndo,
@@ -89,7 +79,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   };
 
   return (
-    <header className="h-16 bg-[linear-gradient(90deg,#03081f,#0a1a3f_55%,#050f2d)] border-b-2 border-[#ff5a00]/80 px-4 flex items-center justify-between select-none z-30 shrink-0">
+    <header className="h-16 xl:h-[88px] bg-[linear-gradient(90deg,#03081f,#0a1a3f_55%,#050f2d)] border-b-2 border-[#ff5a00]/80 px-4 flex items-center justify-between select-none z-30 shrink-0">
       {/* Left: Branding & Project Title */}
       <div className="flex items-center gap-3">
         {/* Steamivora logo: approved brand artwork, branding only (no external link) */}
@@ -97,7 +87,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           <img
             src={STEAMIVORA_LOGO_DATA_URI}
             alt="Steamivora"
-            className="h-[56px] w-[113px] min-w-[113px] object-contain shrink-0 block"
+            className="h-[54px] w-[109px] min-w-[109px] xl:h-[80px] xl:w-[162px] xl:min-w-[162px] object-contain shrink-0 block"
             draggable={false}
           />
         </div>
@@ -186,19 +176,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         <div className="w-px h-4 bg-white/10 mx-1" />
 
-        <button aria-pressed={snapToGrid} aria-label={`Toggle Snap to Grid (${gridSize}px)`}
-          onClick={onToggleSnap}
-          className={cn(
-            "p-1.5 rounded transition-colors text-xs flex items-center gap-1",
-            snapToGrid 
-              ? "bg-[#ff5a00]/15 text-[#ff8a3d] border border-[#ff5a00]/40" 
-              : "text-[#aebadd] hover:text-white hover:bg-white/10"
-          )}
-          title={`Toggle Snap to Grid (${gridSize}px)`}
-        >
-          <Grid className="w-3.5 h-3.5" />
-          <span className="text-[10px] hidden xl:inline">Snap ({gridSize}px)</span>
-        </button>
 
         <button aria-label="Clear / Reset Workspace"
           onClick={onResetCanvas}
@@ -210,33 +187,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
 
         <div className="w-px h-4 bg-white/10 mx-1" />
 
-        {/* Canvas Theme Toggle (White Workbench vs Dark Blueprint) */}
-        {onToggleCanvasTheme && (
-          <button aria-pressed={canvasTheme === 'dark'} aria-label="Toggle Canvas Theme (White Canvas / Dark Blueprint) [Press T]"
-            onClick={onToggleCanvasTheme}
-            className={cn(
-              "px-2 py-1 rounded text-xs flex items-center gap-1.5 transition-all font-semibold",
-              canvasTheme === 'white'
-                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                : "text-[#aebadd] hover:text-white hover:bg-white/10"
-            )}
-            title="Toggle Canvas Theme (White Canvas / Dark Blueprint) [Press T]"
-          >
-            {canvasTheme === 'white' ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-amber-400 fill-amber-400/40" />
-                <span className="text-[11px] hidden xl:inline">White Canvas</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-[#ff8a3d]" />
-                <span className="text-[11px] hidden xl:inline">Dark Canvas</span>
-              </>
-            )}
-          </button>
-        )}
-
-        <div className="w-px h-4 bg-white/10 mx-1" />
 
         {/* Left Sidebar (Component Library) Toggle */}
         {onToggleLeftSidebar && (

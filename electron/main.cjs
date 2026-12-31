@@ -1,7 +1,8 @@
 // Steamivora desktop (Electron) main process.
 // Same codebase as the web build: the renderer is the Vite bundle built
 // with VITE_BASE=./ VITE_DESKTOP=1 (relative paths, no 2D/3D switch).
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, shell, ipcMain, screen } = require('electron');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const { pingDevice, startHeartbeat } = require('./device-stats.cjs');
@@ -47,6 +48,8 @@ function createMain() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Keep rendering at the display's real refresh rate.
+      backgroundThrottling: false,
     },
   });
   mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
@@ -170,6 +173,43 @@ function setupAutoUpdate() {
     logUpdate(`auto-update unavailable: ${err && err.message}`);
   }
 }
+
+// Real device capabilities for the Settings panel. Everything here is
+// read from the actual machine; anything unavailable is reported as
+// null so the UI can say so instead of showing an invented number.
+// Hardware acceleration stays enabled (Electron default, never disabled
+// here) so rendering uses the GPU at the display's real refresh rate.
+ipcMain.handle('steamivora:device-info', async () => {
+  const cpus = os.cpus() || [];
+  let gpu = null;
+  try {
+    const info = await app.getGPUInfo('basic');
+    const dev = (info && info.gpuDevice && info.gpuDevice[0]) || null;
+    if (dev) gpu = dev.deviceString || dev.driverVendor || null;
+  } catch (_) { gpu = null; }
+  let display = null;
+  try {
+    const d = screen.getPrimaryDisplay();
+    display = {
+      width: d.size.width, height: d.size.height,
+      scaleFactor: d.scaleFactor,
+      refreshHz: typeof d.displayFrequency === 'number' && d.displayFrequency > 0
+        ? Math.round(d.displayFrequency) : null,
+    };
+  } catch (_) { display = null; }
+  return {
+    cpuModel: cpus[0] ? cpus[0].model.trim() : null,
+    cpuCores: cpus.length || null,
+    totalRamGb: Math.round((os.totalmem() / 1073741824) * 10) / 10,
+    freeRamGb: Math.round((os.freemem() / 1073741824) * 10) / 10,
+    gpu,
+    display,
+    hardwareAcceleration: typeof app.isHardwareAccelerationEnabled === 'function'
+      ? app.isHardwareAccelerationEnabled() : null,
+    platform: process.platform,
+    arch: process.arch,
+  };
+});
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {

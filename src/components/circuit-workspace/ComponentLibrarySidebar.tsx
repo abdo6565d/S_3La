@@ -9,14 +9,6 @@ import { COMPONENT_CATEGORIES, WORKSPACE_COMPONENTS } from './componentCatalog';
 import { ComponentSvgRenderer } from './ComponentSvgRenderer';
 
 // Pre-configured student quick-search suggestions
-const QUICK_SEARCH_PILLS = [
-  { label: 'Arduino', query: 'Arduino', icon: '⚡' },
-  { label: 'LED', query: 'LED', icon: '💡' },
-  { label: 'Sensor', query: 'Sensor', icon: '📡' },
-  { label: 'Resistor', query: 'Resistor', icon: '🎛️' },
-  { label: 'Servo', query: 'Servo', icon: '⚙️' },
-  { label: 'Power', query: 'Power', icon: '🔋' },
-];
 
 /**
  * Highlights matching search substrings inside text
@@ -168,39 +160,8 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
             )}
           </div>
 
-          {/* Quick Search Student Pills */}
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
-            <span className="text-[10px] text-slate-500 font-medium shrink-0 mr-0.5">Quick:</span>
-            {QUICK_SEARCH_PILLS.map(pill => {
-              const isPillActive = searchQuery.toLowerCase().trim() === pill.query.toLowerCase().trim();
-              return (
-                <button aria-label={`Filter by ${pill.label}`}
-                  key={pill.label}
-                  type="button" aria-pressed={isPillActive}
-                  onClick={() => {
-                    if (isPillActive) {
-                      setSearchQuery('');
-                    } else {
-                      setSearchQuery(pill.query);
-                    }
-                  }}
-                  className={cn(
-                    "px-2 py-0.5 rounded-full text-[10px] font-medium transition-all shrink-0 flex items-center gap-1 border",
-                    isPillActive
-                      ? "bg-sky-500/25 text-sky-200 border-sky-500/60 font-bold shadow-xs"
-                      : "bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700"
-                  )}
-                  title={`Filter by ${pill.label}`}
-                >
-                  <span className="text-[10px]">{pill.icon}</span>
-                  <span>{pill.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Category Quick Filter Chips */}
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none text-[11px] pt-0.5">
+          {/* Category filter chips: every category visible at once */}
+          <div className="flex flex-wrap items-center gap-1 pb-1 text-[11px] pt-0.5">
             <button
               onClick={() => setSelectedCategory('all')} aria-pressed={selectedCategory === 'all'}
               className={cn(
@@ -225,7 +186,7 @@ export const ComponentLibrarySidebar: React.FC<ComponentLibrarySidebarProps> = (
                       : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50"
                   )}
                 >
-                  {cat.name.split(' ')[0]} ({countInCat})
+                  {({ microcontrollers: 'Microcontrollers', sensors: 'Sensors', output: 'Actuators', basic: 'Basic', power: 'Power', wireless: 'Wireless' } as Record<string, string>)[cat.id] || cat.name} ({countInCat})
                 </button>
               );
             })}

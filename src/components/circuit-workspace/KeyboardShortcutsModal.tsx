@@ -42,8 +42,6 @@ const SHORTCUTS: ShortcutItem[] = [
   { keys: ['['], description: 'Toggle Left Sidebar (Component Library)', category: 'Canvas' },
   { keys: [']'], description: 'Toggle Right Sidebar (Inspector & Code Editor)', category: 'Canvas' },
   { keys: ['\\'], description: 'Maximize Canvas / Zen Mode (toggle both sidebars)', category: 'Canvas' },
-  { keys: ['T'], description: 'Toggle Canvas Theme (White Workbench / Dark Tech)', category: 'Canvas' },
-  { keys: ['G'], description: 'Toggle Grid Snapping ON / OFF', category: 'Canvas' },
   { keys: ['Shift', 'A'], description: 'Align all components into tidy rows (wires follow)', category: 'Canvas' },
   { keys: ['+ / ='], description: 'Zoom in canvas viewport', category: 'Canvas' },
   { keys: ['-'], description: 'Zoom out canvas viewport', category: 'Canvas' },

@@ -35,6 +35,8 @@ import { CircuitPhysicsEngine } from '../../lib/circuitPhysicsEngine';
 import { serialBridge } from '../../lib/serialCommunicationBridge';
 import { buzzerAudio } from '../../lib/buzzerAudio';
 import { dfSoundUrl } from '../../lib/dfSounds';
+import { getDeviceInfo } from '../../lib/deviceInfo';
+import type { DeviceInfo } from '../../lib/deviceInfo';
 
 // The library now has ONE Resistor (value editable on the canvas). Old
 // projects/templates used resistor-220 / resistor-10k: migrate them to the
@@ -215,8 +217,10 @@ export const CircuitWorkspace: React.FC = () => {
 
   // Canvas Viewport Controls
   const [zoom, setZoom] = useState(1);
-  const [snapToGrid, setSnapToGrid] = useState(true);
-  const [gridSize, setGridSize] = useState<number>(20);
+  // Snapping is always on internally (no user toggle): dragging and
+  // alignment keep working exactly as before, invisibly.
+  const snapToGrid = true;
+  const gridSize = 20;
   const [wireRoutingMode, setWireRoutingMode] = useState<'orthogonal' | 'curved'>('orthogonal');
 
   // User written Arduino/C++ code: one sketch per board on the canvas,
@@ -270,6 +274,13 @@ void loop() {
 
   // Settings, Shortcuts & Library Manager modal states
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
+  useEffect(() => {
+    if (!isSettingsOpen) return;
+    let alive = true;
+    getDeviceInfo().then(info => { if (alive) setDeviceInfo(info); }).catch(() => {});
+    return () => { alive = false; };
+  }, [isSettingsOpen]);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isLibrariesModalOpen, setIsLibrariesModalOpen] = useState(false);
   const [isProjectsOpen, setIsProjectsOpen] = useState(false);
@@ -294,10 +305,8 @@ void loop() {
   });
   // Simulation console (logs / serial / logic analyzer) is a tab inside
   // the right sidebar, hidden until its Console tab is pressed.
-  // Canvas Theme: default is 'white' as requested
-  const [canvasTheme, setCanvasTheme] = useState<'white' | 'dark'>(() => {
-    return (localStorage.getItem('steam_circuit_canvas_theme') as 'white' | 'dark') || 'white';
-  });
+  // Canvas is always plain white (no theme option).
+  const canvasTheme = 'white' as const;
 
   useEffect(() => {
     localStorage.setItem('steam_circuit_left_sidebar_open', String(isLeftSidebarOpen));
@@ -306,10 +315,6 @@ void loop() {
   useEffect(() => {
     localStorage.setItem('steam_circuit_right_sidebar_open', String(isRightSidebarOpen));
   }, [isRightSidebarOpen]);
-
-  useEffect(() => {
-    localStorage.setItem('steam_circuit_canvas_theme', canvasTheme);
-  }, [canvasTheme]);
 
   const handleToggleMaximizeCanvas = useCallback(() => {
     if (!isLeftSidebarOpen && !isRightSidebarOpen) {
@@ -1231,15 +1236,6 @@ void loop() {
         showShortcutFeedback('Compile & Simulate', 'Ctrl+Enter');
       }
 
-      // 8. Grid Snap Toggle: G
-      else if ((e.key === 'g' || e.key === 'G') && !isCmdOrCtrl) {
-        e.preventDefault();
-        setSnapToGrid(prev => {
-          const next = !prev;
-          showShortcutFeedback(next ? `Grid Snap ON (${gridSize}px)` : 'Grid Snap OFF', 'G');
-          return next;
-        });
-      }
 
       // 9. Wire Routing mode: M
       else if ((e.key === 'm' || e.key === 'M') && !isCmdOrCtrl) {
@@ -1327,15 +1323,6 @@ void loop() {
         handleToggleMaximizeCanvas();
       }
 
-      // 15. Canvas theme toggle: T (White workbench vs Dark tech)
-      else if ((e.key === 't' || e.key === 'T') && !isCmdOrCtrl && !e.shiftKey) {
-        e.preventDefault();
-        setCanvasTheme(prev => {
-          const next = prev === 'white' ? 'dark' : 'white';
-          showShortcutFeedback(next === 'white' ? 'White Canvas Workbench' : 'Dark Canvas Mode', 'T');
-          return next;
-        });
-      }
 
       // 16. Shortcuts modal: ? or Shift+/
       else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
@@ -1417,9 +1404,6 @@ void loop() {
         onZoomIn={() => setZoom(prev => Math.min(2.0, Number((prev + 0.15).toFixed(2))))}
         onZoomOut={() => setZoom(prev => Math.max(0.4, Number((prev - 0.15).toFixed(2))))}
         onResetZoom={() => setZoom(1.0)}
-        snapToGrid={snapToGrid}
-        gridSize={gridSize}
-        onToggleSnap={() => setSnapToGrid(!snapToGrid)}
         onResetCanvas={handleResetCanvas}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
@@ -1430,8 +1414,6 @@ void loop() {
         onToggleLeftSidebar={() => setIsLeftSidebarOpen(prev => !prev)}
         onToggleRightSidebar={() => setIsRightSidebarOpen(prev => !prev)}
         onToggleMaximizeCanvas={handleToggleMaximizeCanvas}
-        canvasTheme={canvasTheme}
-        onToggleCanvasTheme={() => setCanvasTheme(prev => prev === 'white' ? 'dark' : 'white')}
         canUndo={canUndo}
         canRedo={canRedo}
         onUndo={handleUndo}
@@ -1540,10 +1522,10 @@ void loop() {
             }
           }}
           zoom={zoom}
+          onZoomChange={setZoom}
           snapToGrid={snapToGrid}
           gridSize={gridSize}
-          onToggleSnap={() => setSnapToGrid(prev => !prev)}
-          onChangeGridSize={setGridSize}
+          canvasTheme={canvasTheme}
           wireRoutingMode={wireRoutingMode}
           onChangeRoutingMode={setWireRoutingMode}
           onSnapAllToGrid={handleSnapAllToGrid}
@@ -1564,9 +1546,7 @@ void loop() {
           wireStates={simulationState.wireStates}
           avometerReadouts={simulationState.avometerReadouts}
           onUpdateComponentProperty={handleUpdateComponentProperty}
-          canvasTheme={canvasTheme}
-          onToggleCanvasTheme={() => setCanvasTheme(prev => prev === 'white' ? 'dark' : 'white')}
-          isLeftSidebarOpen={isLeftSidebarOpen}
+              isLeftSidebarOpen={isLeftSidebarOpen}
           isRightSidebarOpen={isRightSidebarOpen}
           onToggleLeftSidebar={() => setIsLeftSidebarOpen(prev => !prev)}
           onToggleRightSidebar={() => setIsRightSidebarOpen(prev => !prev)}
@@ -1638,24 +1618,37 @@ void loop() {
             
             <div className="space-y-3 text-xs text-slate-300">
               <div className="flex items-center justify-between p-2.5 bg-slate-950 rounded-xl border border-slate-800">
-                <span>Snap to 20px Grid</span>
-                <input aria-label="Snap to 20px grid"
-                  type="checkbox"
-                  checked={snapToGrid}
-                  onChange={(e) => setSnapToGrid(e.target.checked)}
-                  className="rounded text-sky-500 focus:ring-0 cursor-pointer"
-                />
-              </div>
-
-              <div className="flex items-center justify-between p-2.5 bg-slate-950 rounded-xl border border-slate-800">
                 <span>Simulated Baud Rate</span>
                 <span className="font-mono text-sky-400 font-bold">9600 Baud</span>
               </div>
 
-              <div className="flex items-center justify-between p-2.5 bg-slate-950 rounded-xl border border-slate-800">
-                <span>Virtual Hardware Refresh</span>
-                <span className="font-mono text-emerald-400 font-bold">60 Hz</span>
-              </div>
+              {([
+                ['Processor', deviceInfo
+                  ? [deviceInfo.cpuModel, deviceInfo.cpuCores ? `${deviceInfo.cpuCores} cores` : null].filter(Boolean).join(' · ') || 'Not exposed by the browser'
+                  : 'Reading device…'],
+                ['Memory (RAM)', deviceInfo
+                  ? (deviceInfo.totalRamGb
+                      ? `${deviceInfo.totalRamGb} GB${deviceInfo.freeRamGb ? ` (${deviceInfo.freeRamGb} GB free)` : ''}`
+                      : 'Not exposed by the browser')
+                  : 'Reading device…'],
+                ['Graphics (GPU)', deviceInfo ? (deviceInfo.gpu || 'Not exposed') : 'Reading device…'],
+                ['Display', deviceInfo
+                  ? [deviceInfo.displayWidth && deviceInfo.displayHeight
+                      ? `${deviceInfo.displayWidth}×${deviceInfo.displayHeight}` : null,
+                     deviceInfo.refreshHz ? `${deviceInfo.refreshHz} Hz (real refresh)` : null]
+                      .filter(Boolean).join(' · ') || 'Not exposed'
+                  : 'Reading device…'],
+                ['Hardware Acceleration', deviceInfo
+                  ? (deviceInfo.hardwareAcceleration === null
+                      ? 'Managed by the browser'
+                      : deviceInfo.hardwareAcceleration ? 'On (GPU)' : 'Off')
+                  : 'Reading device…'],
+              ] as [string, string][]).map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between gap-3 p-2.5 bg-slate-950 rounded-xl border border-slate-800">
+                  <span className="shrink-0">{label}</span>
+                  <span className="font-mono text-emerald-400 font-bold text-right break-words">{value}</span>
+                </div>
+              ))}
             </div>
 
             <div className="flex justify-end pt-2">
