@@ -140,13 +140,21 @@ function setupAutoUpdate() {
       const { response } = await showUpdateDialog({
         type: 'info',
         title: 'Steamivora update ready',
-        message: `Steamivora ${info.version} has been downloaded.`,
-        detail: 'Restart now to install the update, or keep working and install it later — it will not install on its own.',
-        buttons: ['Restart now', 'Later'],
+        message: `تم تنزيل Steamivora ${info.version}.`,
+        detail: 'لو ضغطت إعادة التشغيل، التحديث هيتثبّت في الخلفية من غير أي نوافذ، في نفس مكان التثبيت الحالي، والبرنامج الجديد هيفتح لوحده أول ما يخلص. أو كمّل شغل وثبّته بعدين — مش هيتثبّت لوحده.',
+        buttons: ['إعادة التشغيل والتحديث', 'بعدين'],
         defaultId: 0,
         cancelId: 1,
       });
-      if (response === 0) autoUpdater.quitAndInstall();
+      if (response === 0) {
+        // Silent install in the background: isSilent=true runs the NSIS
+        // setup with /S (no wizard, no folder prompt — NSIS reuses the
+        // recorded installation directory, i.e. the same partition/folder
+        // the app already lives in), and isForceRunAfter=true relaunches
+        // the updated app as soon as the install finishes.
+        logUpdate(`user confirmed restart, silent-installing ${info.version} in place and relaunching`);
+        autoUpdater.quitAndInstall(true, true);
+      }
     });
     autoUpdater.on('error', (err) => logUpdate(`auto-update error: ${err && err.message}`));
     // Check GitHub Releases on launch. The first check runs in parallel
