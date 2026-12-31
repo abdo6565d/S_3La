@@ -313,6 +313,7 @@ interface Session {
   dfByComp: Map<string, { track: number; playing: boolean; paused: boolean; volume: number; nonce: number; folder: number }>;
   btByComp: Map<string, { tx: number; rx: number; lastMs: number }>; // HC-05 activity
   /** GY-87 tilt tracking: last angles seen + derived gyro rates. */
+  mqPoweredSinceByComp: Map<string, number>; // MQ heater warm-up start (virtual ms)
   gy87ByComp: Map<string, {
     pitchDeg: number; rollDeg: number; yawDeg: number;
     lastSeenMs: number; lastChangeMs: number; rates: Gy87Rates;
@@ -339,6 +340,7 @@ function freshSession(codeKey: string): Session {
     maxBeatByComp: new Map(),
     dfByComp: new Map(),
     btByComp: new Map(),
+    mqPoweredSinceByComp: new Map(),
     gy87ByComp: new Map(),
   };
 }
@@ -1498,6 +1500,29 @@ function pirOutputHigh(compId: string, p: Record<string, any>, powered: boolean,
   return st.triggered || s.clockMs < (s.pirHoldUntilByComp.get(compId) ?? 0);
 }
 
+/** MQ gas module model (MQ-2/135/7/3): ppm slider -> AO voltage
+ *  (0..1000 ppm -> 0..5V so map(analogRead,0,1023,0,1000) reads ppm),
+ *  DO comparator LOW at/above threshold, heater warm-up after power. */
+export const MQ_VARIANTS: Record<string, string> = {
+  'MQ-2': 'Smoke / LPG / methane', 'MQ-135': 'Air quality / CO2 / NH3',
+  'MQ-7': 'Carbon monoxide (CO)', 'MQ-3': 'Alcohol vapour',
+};
+export function mqState(p: Record<string, any>) {
+  const ppm = clamp(Number.isFinite(Number(p.sensorValue)) ? Number(p.sensorValue) : 120, 0, 1000);
+  const thresholdPpm = clamp(Number.isFinite(Number(p.mqThresholdPpm)) ? Number(p.mqThresholdPpm) : 350, 0, 1000);
+  const warmupSeconds = clamp(Number.isFinite(Number(p.mqWarmupSeconds)) ? Number(p.mqWarmupSeconds) : 20, 0, 300);
+  const variant = MQ_VARIANTS[String(p.mqVariant)] ? String(p.mqVariant) : 'MQ-2';
+  return { ppm, thresholdPpm, warmupSeconds, variant, gases: MQ_VARIANTS[variant] };
+}
+/** Warm-up fraction 0..1; records power-on, clears on real power loss. */
+function mqWarmupFraction(compId: string, p: Record<string, any>, powered: boolean, powerKnown: boolean, s: Session): number {
+  if (powerKnown && !powered) { s.mqPoweredSinceByComp.delete(compId); return 0; }
+  if (!s.mqPoweredSinceByComp.has(compId)) s.mqPoweredSinceByComp.set(compId, s.clockMs);
+  const { warmupSeconds } = mqState(p);
+  if (warmupSeconds <= 0) return 1;
+  return clamp((s.clockMs - (s.mqPoweredSinceByComp.get(compId) ?? s.clockMs)) / (warmupSeconds * 1000), 0, 1);
+}
+
 /** Resistance from properties: numeric value + unit (Ω/kΩ/MΩ) wins over legacy string. */
 export function resistanceOhms(p: Record<string, any>, fallback: number): number {
   const v = Number(p.resistanceValue);
@@ -2279,6 +2304,26 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           break;
         }
 
+        case 'mq-gas-sensor': {
+          // Heater + module load (educational load; real heater ~150mA).
+          R(`${comp.id}:load`, comp.id, 'vcc', comp.id, 'gnd', 500);
+          const mq = mqState(p);
+          const poweredPrev = voltageBetween(result, netIndexByRoot, referenceRoot, rootOf(comp.id, 'vcc'), rootOf(comp.id, 'gnd')) > 3;
+          if (poweredPrev || stampIteration === 0) {
+            const warm = mqWarmupFraction(comp.id, p, poweredPrev, stampIteration !== 0, s);
+            // During warm-up AO drifts up from a low baseline to the true
+            // ppm voltage; DO stays HIGH (no alarm) until warm + gas.
+            const aoVolts = (5 * mq.ppm / 1000) * warm + 0.4 * (1 - warm);
+            thevenin(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', aoVolts, 100);
+            thevenin(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', warm >= 1 && mq.ppm >= mq.thresholdPpm ? 0 : 5, 1);
+          } else {
+            mqWarmupFraction(comp.id, p, false, true, s);
+            R(`${comp.id}:ao`, comp.id, 'ao', comp.id, 'gnd', 10000);
+            R(`${comp.id}:do`, comp.id, 'do', comp.id, 'gnd', 10000);
+          }
+          break;
+        }
+
         case 'max30102-oximeter': {
           R(`${comp.id}:load`, comp.id, 'vin', comp.id, 'gnd', 3300);
           R(`${comp.id}:sda`, comp.id, 'sda', comp.id, 'vin', 4700);
@@ -3025,6 +3070,32 @@ function solveCircuit(env: SimulationEnvironmentInput, s: Session, stepMs: numbe
           doVoltage: Math.round((pinVoltage(comp.id, 'do') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
           adc: Math.round(clamp((pinVoltage(comp.id, 'ao') - pinVoltage(comp.id, 'gnd')) / 5, 0, 1) * 1023),
           doState: !state.isPowered ? 'OFF' : triggered ? 'HIGH' : 'LOW',
+        };
+        break;
+      }
+
+      case 'mq-gas-sensor': {
+        const v = pinVoltage(comp.id, 'vcc') - pinVoltage(comp.id, 'gnd');
+        const mq = mqState(p);
+        const powered = v >= 3;
+        const warm = powered ? mqWarmupFraction(comp.id, p, true, true, s) : 0;
+        if (!powered) mqWarmupFraction(comp.id, p, false, true, s);
+        const alarm = powered && warm >= 1 && mq.ppm >= mq.thresholdPpm;
+        state.voltageDrop = v;
+        state.isPowered = powered;
+        state.operatingRatio = powered ? warm : 0;
+        state.customMetrics = {
+          variant: mq.variant, gases: mq.gases,
+          gasPpm: Math.round(mq.ppm), thresholdPpm: Math.round(mq.thresholdPpm),
+          warmupPercent: Math.round(warm * 100),
+          warmupSecondsLeft: Math.ceil((1 - warm) * mq.warmupSeconds),
+          ready: powered && warm >= 1 ? 'yes' : 'no',
+          alarm: alarm ? 'yes' : 'no',
+          aoVoltage: Math.round((pinVoltage(comp.id, 'ao') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
+          doVoltage: Math.round((pinVoltage(comp.id, 'do') - pinVoltage(comp.id, 'gnd')) * 100) / 100,
+          adc: Math.round(clamp((pinVoltage(comp.id, 'ao') - pinVoltage(comp.id, 'gnd')) / 5, 0, 1) * 1023),
+          doState: !powered ? 'OFF' : alarm ? 'LOW' : 'HIGH',
+          powered: powered ? 'yes' : 'no',
         };
         break;
       }

@@ -42,6 +42,7 @@ export const COMPONENT_3D: Record<string, Component3DSpec> = {
   'keypad-4x4':         { l: 0.085, w: 0.110, h: 0.014, body: '#1e293b', accent: '#f1f5f9', detail: 'keypad', label: '4×4' },
   'ir-obstacle-sensor': { l: 0.075, w: 0.040, h: 0.032, body: '#123c63', accent: '#f97316', detail: 'eyes', label: 'IR' },
   'flame-sensor':       { l: 0.075, w: 0.040, h: 0.035, body: '#123c63', accent: '#ef4444', detail: 'eyes', label: 'FLAME' },
+  'mq-gas-sensor':      { l: 0.075, w: 0.045, h: 0.045, body: '#123c63', accent: '#c3cedb', detail: 'board', label: 'MQ GAS' },
   'sound-sensor-ky038': { l: 0.070, w: 0.040, h: 0.035, body: '#172554', accent: '#c3cedb', detail: 'board', label: 'KY-038' },
   'max30102-oximeter':  { l: 0.060, w: 0.045, h: 0.018, body: '#1e1b4b', accent: '#ef4444', detail: 'oximeter', label: 'MAX30102' },
   'gy87-imu':           { l: 0.090, w: 0.060, h: 0.020, body: '#123c63', accent: '#f59e0b', detail: 'board', label: 'GY-87' },

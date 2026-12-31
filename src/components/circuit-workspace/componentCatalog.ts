@@ -593,6 +593,33 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
 
 
   {
+    id: 'mq-gas-sensor',
+    name: 'Gas Sensor (MQ Series)',
+    category: 'sensors',
+    description: 'MQ gas module (MQ-2 smoke/LPG, MQ-135 air quality, MQ-7 carbon monoxide, MQ-3 alcohol): AO rises with gas concentration in ppm, DO goes LOW when gas passes the threshold potentiometer. The heater must warm up after power is connected before readings are trusted.',
+    width: 130, height: 132,
+    tags: ['MQ-2', 'MQ-135', 'MQ-7', 'MQ-3', 'Gas', 'Smoke', 'PPM', 'Air Quality'],
+    defaultProperties: {
+      sensorValue: 120, mqThresholdPpm: 350, mqWarmupSeconds: 20, mqVariant: 'MQ-2',
+      sensorControl: {
+        enabled: true, widgetType: 'slider',
+        label: 'Gas Concentration / Threshold',
+        description: 'Gas in the air (ppm). AO voltage rises with ppm: analogRead(A0) mapped 0-1023 -> 0-1000 ppm. DO = LOW when gas reaches the threshold (like the real comparator module). Wait for the heater warm-up bar to finish after wiring VCC+GND.',
+        sliderConfig: { label: 'Gas concentration', minValue: 0, maxValue: 1000, defaultValue: 120, step: 5, unit: 'ppm' },
+        secondarySliderConfig: { label: 'DO threshold (pot)', propertyKey: 'mqThresholdPpm', minValue: 50, maxValue: 1000, defaultValue: 350, step: 5, unit: 'ppm' },
+        extraSliders: [{ label: 'Heater warm-up', propertyKey: 'mqWarmupSeconds', minValue: 0, maxValue: 60, defaultValue: 20, step: 1, unit: 's' }],
+        signalMapping: { targetPinId: 'ao', signalFormat: 'raw_analog', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'analogRead(A0)', variableBindingName: 'gasPpm' }
+      }
+    },
+    pins: [
+      { id: 'vcc', name: 'VCC (5V heater)', label: 'VCC', type: 'power', x: 30, y: 122, description: '5V Supply (heater)' },
+      { id: 'gnd', name: 'GND', label: 'GND', type: 'gnd', x: 52, y: 122, description: 'Ground' },
+      { id: 'do', name: 'DO (LOW = gas alarm)', label: 'DO', type: 'digital', x: 74, y: 122, description: 'LOW when gas >= threshold' },
+      { id: 'ao', name: 'AO (Analog ppm)', label: 'AO', type: 'analog', x: 96, y: 122, description: 'Analog gas concentration output' }
+    ]
+  },
+
+  {
     id: 'sound-sensor-ky038',
     name: 'Sound Sensor — Microphone (KY-038)',
     category: 'sensors',
@@ -1465,6 +1492,75 @@ void loop() {
         { id: 'wire-dht-6', fromComponentId: 'comp-uno-dht', fromPinId: 'd11', toComponentId: 'comp-r220-dht', toPinId: 'pin-a', color: '#3b82f6' },
         { id: 'wire-dht-7', fromComponentId: 'comp-r220-dht', fromPinId: 'pin-b', toComponentId: 'comp-led-dht', toPinId: 'anode', color: '#3b82f6' },
         { id: 'wire-dht-8', fromComponentId: 'comp-led-dht', fromPinId: 'cathode', toComponentId: 'comp-uno-dht', toPinId: 'gnd-2', color: '#0f172a' }
+      ]
+    }
+  },
+  {
+    id: 'mq-gas-alarm',
+    title: 'MQ Gas Alarm (MQ-2 + LED + Buzzer)',
+    description: 'Ready circuit placed & wired: MQ VCC->5V GND->GND AO->A0 DO->D3, LED D11, buzzer D8. Move the gas ppm slider: after heater warm-up, ppm prints in Serial and LED+buzzer alarm at 350 ppm. Change MQ type in Properties (MQ-2/MQ-135/MQ-7/MQ-3).',
+    language: 'cpp',
+    code: `// --- STEAM Lab: MQ Gas Sensor Alarm ---
+// WIRING (placed & wired for you):
+//   MQ module VCC->5V, GND->GND, AO->A0, DO->D3
+//   LED: D11 -> 220 ohm -> LED anode(+), cathode(-)->GND
+//   Buzzer: D8 -> buzzer(+), buzzer(-)->GND
+// HOW IT WORKS:
+//   1) The MQ heater warms up first (watch the bar on the module).
+//   2) AO gives an analog voltage that rises with gas (ppm).
+//   3) DO is the module comparator: LOW means gas >= threshold pot.
+const int MQ_AO = A0;
+const int MQ_DO = 3;
+const int LED_PIN = 11;
+const int BUZZER_PIN = 8;
+const int GAS_LIMIT_PPM = 350;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(MQ_DO, INPUT);
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  Serial.println("MQ gas sensor warming up...");
+}
+
+void loop() {
+  int raw = analogRead(MQ_AO);              // 0..1023
+  int gasPpm = map(raw, 0, 1023, 0, 1000);  // educational ppm scale
+  bool gasAlarm = digitalRead(MQ_DO) == LOW; // DO LOW = gas detected
+
+  Serial.print("Gas: ");
+  Serial.print(gasPpm);
+  Serial.print(" ppm | DO: ");
+  Serial.println(gasAlarm ? "LOW - ALARM" : "HIGH - safe");
+
+  if (gasPpm >= GAS_LIMIT_PPM || gasAlarm) {
+    digitalWrite(LED_PIN, HIGH);
+    tone(BUZZER_PIN, 1200);
+  } else {
+    digitalWrite(LED_PIN, LOW);
+    noTone(BUZZER_PIN);
+  }
+  delay(300);
+}
+`,
+    circuit: {
+      components: [
+        { id: 'comp-uno-mq', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 60, y: 120, rotation: 0, properties: { operatingVoltage: '5V' } },
+        { id: 'comp-mq', defId: 'mq-gas-sensor', name: 'Gas Sensor (MQ Series)', category: 'sensors', x: 410, y: 60, rotation: 0, properties: { sensorValue: 120, mqThresholdPpm: 350, mqWarmupSeconds: 20, mqVariant: 'MQ-2' } },
+        { id: 'comp-r220-mq', defId: 'resistor', name: 'Resistor', category: 'basic', x: 580, y: 230, rotation: 0, properties: { resistance: '220Ω', resistanceValue: 220, resistanceUnit: 'Ω' } },
+        { id: 'comp-led-mq', defId: 'led-5mm', name: 'LED (5mm)', category: 'output', x: 650, y: 70, rotation: 0, properties: { color: 'Red', state: 'OFF', blinkRateMs: 500 } },
+        { id: 'comp-buzzer-mq', defId: 'piezo-buzzer', name: 'Piezo Buzzer', category: 'output', x: 650, y: 300, rotation: 0, properties: {} }
+      ],
+      wires: [
+        { id: 'wire-mq-1', fromComponentId: 'comp-mq', fromPinId: 'vcc', toComponentId: 'comp-uno-mq', toPinId: '5v', color: '#ef4444' },
+        { id: 'wire-mq-2', fromComponentId: 'comp-mq', fromPinId: 'gnd', toComponentId: 'comp-uno-mq', toPinId: 'gnd-1', color: '#0f172a' },
+        { id: 'wire-mq-3', fromComponentId: 'comp-mq', fromPinId: 'ao', toComponentId: 'comp-uno-mq', toPinId: 'a0', color: '#f59e0b' },
+        { id: 'wire-mq-4', fromComponentId: 'comp-mq', fromPinId: 'do', toComponentId: 'comp-uno-mq', toPinId: 'd3', color: '#0284c7' },
+        { id: 'wire-mq-5', fromComponentId: 'comp-uno-mq', fromPinId: 'd11', toComponentId: 'comp-r220-mq', toPinId: 'pin-a', color: '#3b82f6' },
+        { id: 'wire-mq-6', fromComponentId: 'comp-r220-mq', fromPinId: 'pin-b', toComponentId: 'comp-led-mq', toPinId: 'anode', color: '#3b82f6' },
+        { id: 'wire-mq-7', fromComponentId: 'comp-led-mq', fromPinId: 'cathode', toComponentId: 'comp-uno-mq', toPinId: 'gnd-2', color: '#0f172a' },
+        { id: 'wire-mq-8', fromComponentId: 'comp-uno-mq', fromPinId: 'd8', toComponentId: 'comp-buzzer-mq', toPinId: 'pos', color: '#a855f7' },
+        { id: 'wire-mq-9', fromComponentId: 'comp-buzzer-mq', fromPinId: 'neg', toComponentId: 'comp-uno-mq', toPinId: 'gnd-l', color: '#0f172a' }
       ]
     }
   },

@@ -711,6 +711,27 @@ while True:
                   </div>
                 )}
 
+                {selectedComponent.defId === 'mq-gas-sensor' && (
+                  <div className="space-y-2 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                    <label className="block text-xs font-semibold text-slate-300">MQ Sensor Type</label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {([['MQ-2', 'Smoke / LPG'], ['MQ-135', 'Air quality'], ['MQ-7', 'Carbon monoxide'], ['MQ-3', 'Alcohol']] as Array<[string, string]>).map(([v, label]) => (
+                        <button key={v} onClick={() => onUpdateComponentProperty(selectedComponent.id, 'mqVariant', v)}
+                          className={cn('px-2 py-1.5 rounded-lg text-[11px] font-bold border text-left',
+                            (selectedComponent.properties.mqVariant || 'MQ-2') === v
+                              ? 'border-orange-500 bg-slate-800 text-white' : 'border-slate-800 text-slate-400')}>
+                          {v}<span className="block font-normal text-[10px] opacity-80">{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      Wire VCC→5V (heater), GND→GND, AO→A0, DO→D3. After power the heater warms up
+                      (bar on the module) before readings settle. AO rises with gas ppm;
+                      DO goes LOW when gas reaches the threshold pot.
+                    </p>
+                  </div>
+                )}
+
                 {selectedComponent.defId === 'sound-sensor-ky038' && (
                   <MicSensorPanel componentId={selectedComponent.id} onUpdateComponentProperty={onUpdateComponentProperty} />
                 )}

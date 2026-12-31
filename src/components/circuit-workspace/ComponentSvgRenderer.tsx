@@ -2018,6 +2018,65 @@ export const ComponentSvgRenderer: React.FC<ComponentSvgRendererProps> = ({
     }
 
 
+    case 'mq-gas-sensor': {
+      const ppm = Math.min(1000, Math.max(0, Number(props.sensorValue ?? 120)));
+      const threshold = Math.min(1000, Math.max(0, Number(props.mqThresholdPpm ?? 350)));
+      const variant = String(props.mqVariant || 'MQ-2');
+      const gases = variant === 'MQ-135' ? 'AIR QUALITY' : variant === 'MQ-7' ? 'CO GAS' : variant === 'MQ-3' ? 'ALCOHOL' : 'SMOKE · LPG';
+      const warmPct = typeof metrics.warmupPercent === 'number' ? metrics.warmupPercent : null;
+      const ready = metrics.ready === 'yes';
+      const alarm = metrics.alarm === 'yes' || (warmPct === null && ppm >= threshold);
+      const doLive = metrics.doState === 'HIGH' || metrics.doState === 'LOW';
+      const barX = 12, barW = 106, barY = 104;
+      const thrX = barX + (threshold / 1000) * barW;
+      art = (
+        <svg {...svgProps}>
+          {defs}
+          {/* gas wisps rising into the mesh cap, stronger with ppm */}
+          {[0, 1, 2].map(i => (
+            <path key={i} d={`M${92 + i * 10} ${58 - i * 4} q6 -12 0 -22 q-6 -10 0 -20`}
+              fill="none" stroke={alarm ? '#ef4444' : '#38bdf8'} strokeWidth="2.4" strokeLinecap="round"
+              opacity={ppm > 120 + i * 260 ? 0.9 : 0.15} className={alarm ? 'animate-pulse' : undefined} />
+          ))}
+          {/* real MQ module: blue PCB, frameless */}
+          <rect x="10" y="34" width="74" height="66" rx="4" fill={`url(#${uid}-pcb-blue)`} stroke="#123c63" strokeWidth="1.5" />
+          {/* silver mesh sensor can on black base (the market MQ cap) */}
+          <rect x="22" y="52" width="34" height="10" rx="2" fill="#111827" stroke="#374151" />
+          <path d="M24 52 V30 a15 12 0 0 1 30 0 V52 Z" fill={`url(#${uid}-metal)`} stroke="#64798e" strokeWidth="1.6" />
+          {[30, 35, 40, 45, 50].map(x => <line key={x} x1={x} y1="24" x2={x} y2="52" stroke="#94a3b8" strokeWidth="1" opacity="0.75" />)}
+          {[30, 37, 44].map(y => <path key={y} d={`M24 ${y} q15 6 30 0`} fill="none" stroke="#94a3b8" strokeWidth="1" opacity="0.75" />)}
+          {warmPct !== null && warmPct < 100 && <circle cx="39" cy="38" r="17" fill="#f97316" opacity="0.28" className="animate-pulse" />}
+          {silk(39, 72, variant, 7)}
+          {silk(39, 80, gases, 4.6)}
+          {/* comparator + threshold pot */}
+          <rect x="60" y="40" width="16" height="10" rx="1.5" fill="#111827" stroke="#374151" />
+          {silk(68, 47, 'LM393', 3.8)}
+          <rect x="59" y="62" width="18" height="18" rx="2" fill="#2563eb" stroke="#172554" />
+          <circle cx="68" cy="71" r="5" fill="#dbeafe" stroke="#172554" />
+          <line x1="68" y1="71" x2={68 + Math.cos((threshold / 1000) * 4 - 2) * 4} y2={71 + Math.sin((threshold / 1000) * 4 - 2) * 4} stroke="#172554" strokeWidth="1.6" />
+          {silk(68, 88, 'THR', 4.6)}
+          {/* power + alarm LEDs */}
+          <circle cx="18" cy="42" r="3.6" fill={doLive ? '#22c55e' : '#14532d'} stroke="#052e16" />
+          {silk(18, 51, 'PWR', 4)}
+          {alarm && doLive && <circle cx="68" cy="94" r="8" fill="#ef4444" opacity="0.35" className="animate-pulse" />}
+          <circle cx="68" cy="94" r="4.2" fill={alarm ? '#ef4444' : '#450a0a'} stroke={alarm ? '#fecaca' : '#2a0505'} className={alarm ? 'animate-pulse' : undefined} />
+          {([[30, 'VCC'], [52, 'GND'], [74, 'DO'], [96, 'AO']] as Array<[number, string]>).map(([x, label]) => (
+            <g key={label}><line x1={x} y1="100" x2={x} y2="123" stroke={GOLD} strokeWidth="2.2" />{hole(x, 122, 2)}{silk(x, 98, label, 5.4, 'middle', '#33506b')}</g>
+          ))}
+          {/* ppm bar + threshold + warm-up state */}
+          {silk(barX, barY - 3, `GAS ${Math.round(ppm)} ppm`, 5.6, 'start', '#33506b')}
+          {silk(thrX, barY - 3, `THR ${Math.round(threshold)}`, 5.2, 'middle', '#b91c1c')}
+          <rect x={barX} y={barY} width={barW} height="8" rx="3" fill="#0b1220" stroke="#33506b" />
+          <rect x={barX + 1} y={barY + 1} width={Math.max(0, (ppm / 1000) * barW - 2)} height="6" rx="2" fill={alarm ? '#ef4444' : '#38bdf8'} />
+          <line x1={thrX} y1={barY - 2} x2={thrX} y2={barY + 10} stroke="#ef4444" strokeWidth="2" />
+          {silk(65, 128, !doLive ? 'wire VCC+GND · heater warms up'
+            : !ready ? `HEATER WARMING ${warmPct ?? 0}% · wait…`
+            : alarm ? 'GAS ALARM! · DO LOW 0V' : 'READY · safe · DO HIGH 5V', 6.4, 'middle', alarm && ready ? '#b91c1c' : '#33506b')}
+        </svg>
+      );
+      break;
+    }
+
     case 'sound-sensor-ky038': {
       const level = Math.min(100, Math.max(0, Number(props.sensorValue ?? 20)));
       const threshold = Math.min(100, Math.max(0, Number(props.soundThreshold ?? 60)));

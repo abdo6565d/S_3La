@@ -205,6 +205,7 @@ export function generateAutoCode(
   const flameComp = first(['flame-sensor']);
   const pumpComp = first(['water-pump']);
   const micComp = first(['sound-sensor-ky038']);
+  const mqComp = first(['mq-gas-sensor']);
   const maxComp = first(['max30102-oximeter']);
   const nrfComp = first(['nrf24l01']);
   const hc05Comp = first(['hc05-bluetooth']);
@@ -254,6 +255,8 @@ export function generateAutoCode(
   const pump = detect(pumpComp, 'pos', '5');
   const micAo = detect(micComp, 'ao', 'A0');
   const micDo = detect(micComp, 'do', '3');
+  const mqAo = detect(mqComp, 'ao', 'A0');
+  const mqDo = detect(mqComp, 'do', '3');
   const nrfCe = detect(nrfComp, 'ce', '7');
   const nrfCsn = detect(nrfComp, 'csn', '8');
   const hc05Rx = detect(hc05Comp, 'txd', '10'); // module TXD -> Arduino RX pin
@@ -374,6 +377,8 @@ export function generateAutoCode(
   if (pump) lines.push(`const int PUMP_PIN = ${pump.pin};${note(pump, 'Pump (via transistor/relay/L298N)')}`);
   if (micAo) lines.push(`const int MIC_AO = ${micAo.pin};${note(micAo, 'Sound AO')}`);
   if (micDo) lines.push(`const int MIC_DO = ${micDo.pin};${note(micDo, 'Sound DO (HIGH = loud)')}`);
+  if (mqAo) lines.push(`const int MQ_AO = ${mqAo.pin};${note(mqAo, 'MQ gas AO')}`);
+  if (mqDo) lines.push(`const int MQ_DO = ${mqDo.pin};${note(mqDo, 'MQ gas DO (LOW = gas alarm)')}`);
   const nrfChannel = Math.max(0, Math.min(125, Math.trunc(Number(nrfComp?.properties?.channel ?? 76)) || 0));
   const nrfAddress = String(nrfComp?.properties?.pipeAddress ?? '00001').replace(/["\\]/g, '') || '00001';
   const nrfIsReceiver = String(nrfComp?.properties?.role || 'transmitter') === 'receiver';
@@ -459,6 +464,7 @@ export function generateAutoCode(
   if (joySw) lines.push('  pinMode(JOY_SW_PIN, INPUT_PULLUP);');
   if (switchIn) lines.push('  pinMode(SWITCH_PIN, INPUT_PULLUP);');
   if (waterDo) lines.push('  pinMode(WATER_DO_PIN, INPUT);');
+  if (mqDo) lines.push('  pinMode(MQ_DO, INPUT);');
   if (colorComp) {
     lines.push('  pinMode(TCS_S0, OUTPUT); pinMode(TCS_S1, OUTPUT);');
     lines.push('  pinMode(TCS_S2, OUTPUT); pinMode(TCS_S3, OUTPUT);');
@@ -701,6 +707,13 @@ export function generateAutoCode(
     body.push('  Serial.print("Sound level: "); Serial.println(soundRaw);');
     if (micDo) body.push('  bool loud = digitalRead(MIC_DO) == HIGH;');
   }
+  if (mqAo) {
+    body.push('  // MQ gas: wait for heater warm-up after power, then AO rises with ppm');
+    body.push('  int gasRaw = analogRead(MQ_AO);');
+    body.push('  int gasPpm = map(gasRaw, 0, 1023, 0, 1000);');
+    body.push('  Serial.print("Gas: "); Serial.print(gasPpm); Serial.println(" ppm");');
+    if (mqDo) body.push('  bool gasAlarm = digitalRead(MQ_DO) == LOW; // DO LOW = gas >= threshold');
+  }
   if (pump) {
     if (water) {
       body.push('  // Fill while water level is low, stop when high');
@@ -765,7 +778,10 @@ export function generateAutoCode(
 
   // One driver for the LED, in priority order, so sections never fight.
   if (led) {
-    if (micComp && micDo) {
+    if (mqAo && mqDo) {
+      body.push('  digitalWrite(LED_PIN, gasAlarm ? HIGH : LOW);');
+      if (buzzer) body.push('  if (gasAlarm) tone(BUZZER_PIN, 1200); else noTone(BUZZER_PIN);');
+    } else if (micComp && micDo) {
       body.push('  // Clap to toggle the LED');
       body.push('  if (loud && !lastLoud) clapLightOn = !clapLightOn;');
       body.push('  lastLoud = loud;');

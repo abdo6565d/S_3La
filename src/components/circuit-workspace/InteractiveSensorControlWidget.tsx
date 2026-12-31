@@ -63,7 +63,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
   const { widgetType, label, sliderConfig, secondarySliderConfig, extraSliders, toggleProperty, toggleConfig, numericalConfig, dropdownConfig, signalMapping } = controlConfig;
   // Multi-quantity physical sensors (PIR: distance/range/hold/motion) have
   // no meaningful ADC number; their OUT is a plain digital HIGH/LOW.
-  const hideAdc = Boolean(extraSliders?.length || toggleProperty || defId === 'flame-sensor' || defId === 'ir-obstacle-sensor' || defId === 'sound-sensor-ky038' || defId === 'water-level-sensor');
+  const hideAdc = Boolean(extraSliders?.length || toggleProperty || defId === 'flame-sensor' || defId === 'ir-obstacle-sensor' || defId === 'sound-sensor-ky038' || defId === 'water-level-sensor' || defId === 'mq-gas-sensor');
   const secondaryDisplayValue = typeof secondaryValue === 'number'
     ? secondaryValue
     : secondarySliderConfig?.defaultValue;
@@ -114,6 +114,15 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
         const level = cur ?? 40;
         return mk('DO', level >= 50, 'S (analog)', level / 100 * 5,
           level >= 50 ? 'Level above half: DO = HIGH 5V' : 'Level below half: DO = LOW 0V');
+      }
+      case 'mq-gas-sensor': {
+        const ppm = cur ?? 120, thr = sec ?? 350;
+        const warm = typeof m.warmupPercent === 'number' ? m.warmupPercent : 100;
+        const alarm = m.alarm === 'yes' || (m.alarm === undefined && ppm >= thr);
+        return mk('DO', !alarm, 'AO', Math.min(1000, ppm) / 1000 * 5,
+          warm < 100 ? `Heater warming up ${warm}% — readings settle when ready`
+            : alarm ? 'Gas at/above threshold: DO = LOW 0V (alarm), AO rises with ppm'
+            : 'Safe air: DO = HIGH 5V, AO follows ppm');
       }
       case 'pir-sensor': {
         const high = typeof m.outVoltage === 'number' ? m.outVoltage > 2.5
