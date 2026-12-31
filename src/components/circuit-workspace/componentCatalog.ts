@@ -1032,7 +1032,6 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
         label: 'Sensor reading',
         description: 'Slide the switch to connect or disconnect the circuit.',
         toggleProperty: { propertyKey: 'switchOn', label: 'Switch state', onLabel: 'Circuit connected', offLabel: 'Circuit disconnected' },
-        toggleConfig: { activeState: 'HIGH', highLabel: 'Circuit connected', lowLabel: 'Circuit disconnected', defaultState: false },
         signalMapping: { targetPinId: 'pin-b', signalFormat: 'signal_state', adcResolution: 1023, voltageScale: 5.0, codeFunctionName: 'digitalRead(switchPin)', variableBindingName: 'switchState' }
       }
     },
@@ -1103,11 +1102,11 @@ export const WORKSPACE_COMPONENTS: ComponentDefinition[] = [
   },
   {
     id: 'regulator-3v3',
-    name: '3.3V Voltage Regulator (AMS1117-3.3)',
+    name: '3.3V Voltage Regulator',
     category: 'power',
-    description: 'AMS1117-3.3 module: feed IN with 5V (4.5-12V), OUT gives a stable 3.3V for RFID, ESP and 3.3V sensors. Below ~4.4V input the output sags (dropout); no input = no output.',
+    description: 'Normal TO-220 3.3V regulator (like LM7805): feed IN with 5V (4.5-12V), OUT gives a stable 3.3V for RFID, ESP and 3.3V sensors. Below ~4.4V input the output sags (dropout); no input = no output.',
     width: 90, height: 70,
-    tags: ['Regulator', 'AMS1117', '3.3V', 'Power', 'RFID'],
+    tags: ['Regulator', 'TO-220', '3.3V', 'Power', 'RFID'],
     defaultProperties: { inputVoltage: '4.5-12V', outputVoltage: '3.3V', maxCurrent: '800mA' },
     pins: [
       { id: 'in', name: 'Input (IN 4.5-12V)', label: 'IN', type: 'power', x: 22, y: 58, description: 'Voltage input, 5V typical' },
@@ -1580,15 +1579,15 @@ void loop() {
   },
   {
     id: 'ams1117-rfid-power',
-    title: 'AMS1117-3.3 Powers RFID (5V in, 3.3V out)',
-    description: 'Ready circuit: Arduino 5V -> AMS1117 IN, OUT 3.3V -> RFID VCC, common GND. RFID needs 3.3V, never 5V. Tap a card and watch Serial.',
+    title: '3.3V Regulator Powers RFID (5V in, 3.3V out)',
+    description: 'Ready circuit: Arduino 5V -> regulator IN, OUT 3.3V -> RFID VCC, common GND. RFID needs 3.3V, never 5V. Tap a card and watch Serial.',
     language: 'cpp',
-    code: `// --- STEAM Lab: AMS1117-3.3 regulator powering RFID ---
+    code: `// --- STEAM Lab: 3.3V TO-220 regulator powering RFID ---
 // WIRING (placed & wired for you):
-//   Arduino 5V -> AMS1117 IN | AMS1117 OUT (3.3V) -> RFID VCC
-//   Arduino GND -> AMS1117 GND -> RFID GND (common ground)
+//   Arduino 5V -> regulator IN | regulator OUT (3.3V) -> RFID VCC
+//   Arduino GND -> regulator GND -> RFID GND (common ground)
 //   RFID: SDA=D10 SCK=D13 MOSI=D11 MISO=D12 RST=D9
-// WHY: RC522 runs on 3.3V only. The AMS1117 turns 5V into stable
+// WHY: RC522 runs on 3.3V only. The TO-220 regulator turns 5V into stable
 // 3.3V. Input must stay above ~4.4V or the output sags (dropout).
 #include <SPI.h>
 #include <MFRC522.h>
@@ -1597,7 +1596,7 @@ void setup() {
   Serial.begin(9600);
   SPI.begin();
   rfid.PCD_Init();
-  Serial.println("RFID powered by AMS1117 3.3V - tap a card...");
+  Serial.println("RFID powered by 3.3V regulator - tap a card...");
 }
 void loop() {
   if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
@@ -1612,7 +1611,7 @@ void loop() {
     circuit: {
       components: [
         { id: 'comp-uno-reg33', defId: 'arduino-uno', name: 'Arduino Uno R3', category: 'microcontrollers', x: 60, y: 120, rotation: 0, properties: { operatingVoltage: '5V' } },
-        { id: 'comp-reg33', defId: 'regulator-3v3', name: '3.3V Voltage Regulator (AMS1117-3.3)', category: 'power', x: 400, y: 90, rotation: 0, properties: {} },
+        { id: 'comp-reg33', defId: 'regulator-3v3', name: '3.3V Voltage Regulator', category: 'power', x: 400, y: 90, rotation: 0, properties: {} },
         { id: 'comp-rfid-reg33', defId: 'rfid-rc522', name: 'RFID Reader (RC522)', category: 'sensors', x: 600, y: 90, rotation: 0, properties: {} }
       ],
       wires: [

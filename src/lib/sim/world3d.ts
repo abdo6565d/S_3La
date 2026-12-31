@@ -68,7 +68,7 @@ export const COMPONENT_3D: Record<string, Component3DSpec> = {
   'breadboard-full':    { l: 0.240, w: 0.130, h: 0.025, body: '#f7f5ef', accent: '#2a6db0', detail: 'breadboard', label: '830' },
   'battery-9v':         { l: 0.055, w: 0.035, h: 0.095, body: '#17181a', accent: '#c77b2d', detail: 'battery', label: '9V' },
   'regulator-5v':       { l: 0.045, w: 0.035, h: 0.045, body: '#1c1c1e', accent: '#b8c6d4', detail: 'board', label: '7805' },
-  'regulator-3v3':     { l: 0.045, w: 0.035, h: 0.012, body: '#144a75', accent: '#f97316', detail: 'board', label: 'AMS1117 3.3V' },
+  'regulator-3v3':     { l: 0.045, w: 0.035, h: 0.012, body: '#144a75', accent: '#f97316', detail: 'regulator', label: '3.3V REG' },
   'usb-power-5v':       { l: 0.070, w: 0.045, h: 0.030, body: '#144a75', accent: '#34d399', detail: 'board', label: 'USB 5V' },
   'solar-panel-5v':     { l: 0.140, w: 0.095, h: 0.014, body: '#0f2a52', accent: '#facc15', detail: 'solar', label: 'SOLAR' },
   'avometer-dmm':       { l: 0.095, w: 0.060, h: 0.035, body: '#d98e06', accent: '#0d151d', detail: 'avometer', label: 'DMM' },

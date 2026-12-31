@@ -1,4 +1,4 @@
-/** AMS1117-3.3 regulator: 5V->3.3V, dropout sag, no input, RFID power template. */
+/** TO-220 3.3V regulator: 5V->3.3V, dropout sag, no input, RFID power template. */
 import { CircuitPhysicsEngine, resetSimulationSession } from '../src/lib/sim/engine.ts';
 import { WORKSPACE_COMPONENTS, STARTER_CODE_TEMPLATES } from '../src/components/circuit-workspace/componentCatalog.ts';
 import fs from 'node:fs';
@@ -27,8 +27,14 @@ check('dropout warning shown',(r.warnings||[]).some(x=>/dropout/i.test(x)),JSON.
 r=run([comp('reg','regulator-3v3')],[]);
 check('no input -> 0V out, not powered',r.elementStates.reg.customMetrics.vout<0.1&&!r.elementStates.reg.isPowered,JSON.stringify(r.elementStates.reg.customMetrics));
 const tpl=STARTER_CODE_TEMPLATES.find(t=>t.id==='ams1117-rfid-power');
-check('ready template wires regulator to RFID vcc33',!!tpl&&tpl.circuit.wires.some(x=>x.toPinId==='vcc33')&&tpl.code.includes('AMS1117'));
+check('ready template wires regulator to RFID vcc33',!!tpl&&tpl.circuit.wires.some(x=>x.toPinId==='vcc33')&&tpl.code.includes('3.3V'));
 const art=fs.readFileSync(new URL('../src/components/circuit-workspace/ComponentSvgRenderer.tsx',import.meta.url),'utf8');
-check('frameless AMS1117 module artwork',art.includes("case 'regulator-3v3'")&&art.includes('AMS1117'));
+check('normal TO-220 regulator artwork, no SMD module',art.includes("case 'regulator-3v3'")&&art.includes('LD33V')&&!art.includes('AMS1117'));
+const widget=fs.readFileSync(new URL('../src/components/circuit-workspace/InteractiveSensorControlWidget.tsx',import.meta.url),'utf8');
+const catalog=fs.readFileSync(new URL('../src/components/circuit-workspace/componentCatalog.ts',import.meta.url),'utf8');
+const swDef=WORKSPACE_COMPONENTS.find(c=>c.id==='on-off-switch');
+check('switch has one state control only, no duplicate toggleConfig',!!swDef&&!!swDef.defaultProperties.sensorControl.toggleProperty&&!swDef.defaultProperties.sensorControl.toggleConfig);
+check('widget suppresses duplicate binary buttons when toggleProperty exists',widget.includes('toggleConfig && !toggleProperty'));
+check('full panel toggleProperty is a single toggling button',widget.includes('onUpdateToggleValue(!toggleValue)')&&!widget.includes('grid grid-cols-2 gap-2">\n            <button type="button" onClick={() => onUpdateToggleValue(false)}'));
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed?1:0);

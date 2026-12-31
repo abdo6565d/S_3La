@@ -33,6 +33,6 @@ assert.match(canvas, /Align all components into tidy rows/);
 assert.match(shortcuts, /Align all components into tidy rows \(wires follow\)/);
 
 // Release 1.0.4 carries the fix.
-assert.strictEqual(pkg.version, '1.0.5-beta.5');
+assert.strictEqual(pkg.version, '1.0.5-beta.6');
 
 console.log('align-all: ok');

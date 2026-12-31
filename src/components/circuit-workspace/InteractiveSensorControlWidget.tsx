@@ -415,7 +415,7 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
         )}
 
         {/* Binary Toggle Alternative for Digital Sensors (PIR, Button) */}
-        {widgetType === 'toggle' && toggleConfig && (
+        {widgetType === 'toggle' && toggleConfig && !toggleProperty && (
           <div className="pt-1">
             <button
               type="button"
@@ -615,23 +615,17 @@ export const InteractiveSensorControlWidget: React.FC<InteractiveSensorControlWi
       {toggleProperty && onUpdateToggleValue && (
         <div className="space-y-2 pt-1">
           <label className="block text-xs font-semibold text-slate-300">{toggleProperty.label}</label>
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => onUpdateToggleValue(false)}
-              className={cn("py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer",
-                !toggleValue ? "bg-slate-800 border-slate-600 text-white shadow-xs" : "bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300")}>
-              {toggleProperty.offLabel}
-            </button>
-            <button type="button" onClick={() => onUpdateToggleValue(true)}
-              className={cn("py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer",
-                toggleValue ? "bg-orange-600 border-orange-500 text-white shadow-md shadow-orange-600/30" : "bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300")}>
-              {toggleProperty.onLabel}
-            </button>
-          </div>
+          <button type="button" onClick={() => onUpdateToggleValue(!toggleValue)}
+            className={cn("w-full py-2 px-3 rounded-lg border text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2",
+              toggleValue ? "bg-orange-600 border-orange-500 text-white shadow-md shadow-orange-600/30" : "bg-slate-800 border-slate-600 text-white shadow-xs")}>
+            {toggleValue ? <ToggleRight className="w-4 h-4" /> : <ToggleLeft className="w-4 h-4" />}
+            {toggleValue ? toggleProperty.onLabel : toggleProperty.offLabel}
+          </button>
         </div>
       )}
 
       {/* Binary / Digital Switch Alternative */}
-      {widgetType === 'toggle' && toggleConfig && (
+      {widgetType === 'toggle' && toggleConfig && !toggleProperty && (
         <div className="space-y-2 pt-1">
           <label className="block text-xs font-semibold text-slate-300">
             Digital Binary Logic State
